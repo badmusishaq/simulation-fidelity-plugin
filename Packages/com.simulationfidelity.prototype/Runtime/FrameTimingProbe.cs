@@ -1,7 +1,6 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections;
-using System.Linq;
 using UnityEngine;
 
 namespace SimulationFidelity
@@ -14,6 +13,9 @@ namespace SimulationFidelity
         {
             var intervals = new double[FrameCount];
             double previous = Time.realtimeSinceStartupAsDouble;
+            int overBudget = 0;
+            int currentMissStreak = 0;
+            int longestMissStreak = 0;
             for (int i = 0; i < intervals.Length; i++)
             {
                 yield return null;
@@ -21,14 +23,23 @@ namespace SimulationFidelity
                 double now = Time.realtimeSinceStartupAsDouble;
                 intervals[i] = (now - previous) * 1000;
                 previous = now;
+                if (intervals[i] > budget)
+                {
+                    overBudget++;
+                    longestMissStreak = Math.Max(longestMissStreak, ++currentMissStreak);
+                }
+                else
+                {
+                    currentMissStreak = 0;
+                }
             }
-            int over = intervals.Count(interval => interval > budget);
             Array.Sort(intervals);
-            double overBudgetFraction = (double)over / intervals.Length;
+            double overBudgetFraction = (double)overBudget / intervals.Length;
             check.Record(overBudgetFraction <= passingRate,
                 1 - (float)overBudgetFraction / zeroScoreRate,
-                $"{over}/{FrameCount} intervals over budget ({overBudgetFraction:P1}). p95 {intervals[569]:F2} ms, p99 {intervals[593]:F2} ms.");
-
+                $"{overBudget}/{FrameCount} intervals over budget ({overBudgetFraction:P1}). " +
+                $"p50 {intervals[299]:F2} ms, p95 {intervals[569]:F2} ms, p99 {intervals[593]:F2} ms, " +
+                $"worst {intervals[599]:F2} ms. Longest over-budget streak: {longestMissStreak}.");
         }
 
     }

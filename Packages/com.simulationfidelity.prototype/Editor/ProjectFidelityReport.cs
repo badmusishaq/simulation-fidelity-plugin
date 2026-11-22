@@ -31,11 +31,17 @@ namespace SimulationFidelity
                         profile.ApplyModifiedProperties();
                     }
                 }
-                if (GUILayout.Button(new GUIContent("Generate · Capture Baseline",
-                    "Capture the selected scene in Game view, save visual reference ranges, and use them to score this run.")))
-                    GenerateProjectBaseline(target);
-                if (projectProfile != null && GUILayout.Button("Run project profile"))
-                    RunProjectProfile(target);
+                bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
+                if (!validWeights)
+                    XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
+                using (new EditorGUI.DisabledScope(!validWeights))
+                {
+                    if (GUILayout.Button(new GUIContent("Generate · Capture Baseline",
+                        "Capture the selected scene in Game view, save visual reference ranges, and use them to score this run.")))
+                        GenerateProjectBaseline(target);
+                    if (projectProfile != null && GUILayout.Button("Run project profile"))
+                        RunProjectProfile(target);
+                }
             }
             if (!string.IsNullOrEmpty(message))
                 EditorGUILayout.HelpBox(message, MessageType.Info);
@@ -84,7 +90,7 @@ namespace SimulationFidelity
         {
             if (projectProfile == null)
                 CreateProjectProfile();
-            if (projectProfile == null)
+            if (projectProfile == null || !XfamWeightPresets.IsValid(projectProfile.weights))
                 return;
             if (projectProfile.scene == null)
             {
@@ -114,17 +120,20 @@ namespace SimulationFidelity
             var references = generateBaseline ? Array.Empty<VisualReferenceCheck>()
                 : p.visualReferences ?? Array.Empty<VisualReferenceCheck>();
             float[] weights = { p.weights.x, p.weights.y, p.weights.z, p.weights.w };
-            float totalWeight = weights.Sum();
+            if (!XfamWeightPresets.IsValid(p.weights))
+            {
+                message = XfamWeightPresets.TotalWarning;
+                return;
+            }
             if (p.scene == null || !ValidChecklist(p.visual) || !ValidChecklist(p.interaction) ||
-                !ValidChecklist(p.procedural) || weights.Any(w => !Finite(w) || w < 0) ||
-                !Finite(totalWeight) || totalWeight <= 0 ||
+                !ValidChecklist(p.procedural) ||
                 !Finite(p.warmupSeconds) || p.warmupSeconds < 0 || !Finite(p.targetHz) || p.targetHz < 1 ||
                 !Finite(p.maximumMissPercent) || !Finite(p.zeroScoreMissPercent) ||
                 p.maximumMissPercent < 0 || p.zeroScoreMissPercent > 100 || p.zeroScoreMissPercent <= p.maximumMissPercent ||
                 references.Any(r => r == null || !Finite(r.referenceMinimum) || !Finite(r.referenceMaximum) ||
                     !Finite(r.distanceToZero) || r.referenceMinimum < 0 || r.referenceMaximum < r.referenceMinimum || r.distanceToZero <= 0))
             {
-                message = "Choose a scene, fill every checklist, and check the weights, timing thresholds, and optional visual reference ranges.";
+                message = "Choose a scene, fill every checklist, and check the timing thresholds and optional visual reference ranges.";
                 return;
             }
             float budget = 1000 / p.targetHz;
@@ -137,7 +146,7 @@ namespace SimulationFidelity
                 frameBudget = budget,
                 passingMissRate = p.maximumMissPercent / 100,
                 zeroScoreMissRate = p.zeroScoreMissPercent / 100,
-                weights = weights.Select(w => w / totalWeight).ToArray(),
+                weights = weights.Select(w => w / 100).ToArray(),
                 visual = p.visual, interaction = p.interaction, procedural = p.procedural,
                 visualReferences = references,
                 visualVerdicts = new int[p.visual.Length], interactionVerdicts = new int[p.interaction.Length],

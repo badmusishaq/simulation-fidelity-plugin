@@ -20,7 +20,9 @@ namespace SimulationFidelity
             EditorGUILayout.HelpBox("SampleScene · Starting HUD, forward movement, Game Over, and frame pacing. Ready to test in Editor Play Mode.", MessageType.Info);
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
                 sceneVariant = GUILayout.Toolbar(sceneVariant, SceneVariants);
-            using (new EditorGUI.DisabledScope(scene == null || EditorApplication.isPlayingOrWillChangePlaymode))
+            float[] weights = ReadSampleWeights();
+            bool validWeights = XfamWeightPresets.IsValid(weights[0], weights[1], weights[2], weights[3]);
+            using (new EditorGUI.DisabledScope(scene == null || !validWeights || EditorApplication.isPlayingOrWillChangePlaymode))
                 if (GUILayout.Button("Measure SampleScene"))
                     StartSampleSceneRun(scene, target, SceneVariants[sceneVariant]);
             if (scene == null)
@@ -55,12 +57,11 @@ namespace SimulationFidelity
             if (selected != preset)
                 EditorPrefs.SetInt(PresetKey, selected);
             showWeightDetails = EditorGUILayout.Foldout(showWeightDetails, "View or edit weights", true);
-            var weights = new float[Dimensions.Length];
+            var weights = ReadSampleWeights(selected);
             bool edited = false;
             for (int i = 0; i < weights.Length; i++)
             {
-                float value = selected == presetWeights.Length
-                    ? EditorPrefs.GetFloat(WeightKey + i, presetWeights[0][i]) : presetWeights[selected][i];
+                float value = weights[i];
                 float next = showWeightDetails ? EditorGUILayout.DelayedFloatField(Dimensions[i], value) : value;
                 weights[i] = float.IsNaN(next) || float.IsInfinity(next) ? value : Mathf.Clamp(next, 0, 100);
                 edited |= next != value;
@@ -71,18 +72,27 @@ namespace SimulationFidelity
                 for (int i = 0; i < weights.Length; i++)
                     EditorPrefs.SetFloat(WeightKey + i, weights[i]);
             }
-            float sum = 0;
-            foreach (float weight in weights)
-                sum += weight;
             if (showWeightDetails)
                 EditorGUILayout.LabelField("Presets are provisional. Edit any value to set custom weights.", EditorStyles.wordWrappedLabel);
-            if (sum <= 0)
+            if (!XfamWeightPresets.IsValid(weights[0], weights[1], weights[2], weights[3]))
             {
-                EditorGUILayout.HelpBox("Enter at least one positive weight to calculate XFAM.", MessageType.Warning);
+                XfamWeightPresets.DrawTotalWarning(new Vector4(weights[0], weights[1], weights[2], weights[3]));
                 return null;
             }
             for (int i = 0; i < weights.Length; i++)
-                weights[i] /= sum;
+                weights[i] /= 100;
+            return weights;
+        }
+
+        private static float[] ReadSampleWeights(int preset = -1)
+        {
+            var values = XfamWeightPresets.Values;
+            if (preset < 0)
+                preset = Mathf.Clamp(EditorPrefs.GetInt(PresetKey, 0), 0, values.Length);
+            var weights = (float[])values[preset == values.Length ? 0 : preset].Clone();
+            if (preset == values.Length)
+                for (int i = 0; i < weights.Length; i++)
+                    weights[i] = EditorPrefs.GetFloat(WeightKey + i, weights[i]);
             return weights;
         }
 

@@ -21,6 +21,24 @@ namespace SimulationFidelity
 
     internal static class XfamWeightPresets
     {
+        internal const string TotalWarning = "XFAM weights must be non-negative and total 100 before you can run.";
+
+        internal static bool IsValid(float visual, float interaction, float procedural, float performance)
+        {
+            double total = (double)visual + interaction + procedural + performance;
+            return visual >= 0 && interaction >= 0 && procedural >= 0 && performance >= 0 &&
+                System.Math.Abs(total - 100) <= 0.00001;
+        }
+
+        internal static bool IsValid(Vector4 weights) => IsValid(weights.x, weights.y, weights.z, weights.w);
+
+        internal static void DrawTotalWarning(Vector4 weights)
+        {
+            if (!IsValid(weights))
+                EditorGUILayout.HelpBox($"{TotalWarning} Current total: {(double)weights.x + weights.y + weights.z + weights.w:G8}.",
+                    MessageType.Warning);
+        }
+
         internal static readonly string[] Names = { "Gameplay controls", "Balanced", "Procedure training", "Visual recognition", "Custom" };
         internal static readonly float[][] Values =
         {
@@ -70,6 +88,7 @@ namespace SimulationFidelity
             DrawPropertiesExcluding(serializedObject, nameof(ProjectFidelityProfile.weights));
             XfamWeightPresets.Draw(serializedObject);
             serializedObject.ApplyModifiedProperties();
+            XfamWeightPresets.DrawTotalWarning(((ProjectFidelityProfile)target).weights);
         }
     }
 }

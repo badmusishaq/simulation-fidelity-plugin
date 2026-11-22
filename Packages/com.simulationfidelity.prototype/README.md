@@ -6,7 +6,7 @@ Open **Window → Simulation Fidelity → Project profile**, create a profile as
 
 Use **Generate · Capture Baseline** to measure the assigned scene and generate editable references for texture pixels, drawn triangles, and drawn vertices. With no assigned scene, Generate uses the active saved scene. Keep Game view on the reference viewpoint until the capture finishes, then exercise the checklist and stop Play Mode. Unity saves the ranges to the profile and applies them to that same run. Generated ranges allow 5% on either side of the baseline and reach zero credit 25% of the baseline value beyond either edge, with a minimum of one unit for each distance. Use **Run project profile** to compare later captures against those saved ranges. For projects with multiple scenes or distinct camera states, use a profile per reference view.
 
-Choose an **XFAM weight preset** in the window or profile Inspector. New profiles start at Balanced. Selecting a preset sets the four named weights, and editing a weight switches the profile to Custom. Generate uses the selected weights and the existing checklist. Choose weights based on the experience's purpose and review the checklist in Play Mode.
+Choose an **XFAM weight preset** in the window or profile Inspector. New profiles start at Balanced. Selecting a preset sets the four named weights, and editing a weight switches the profile to Custom. The four weights must total 100 before Generate or Run is available. Generate uses the selected weights and existing checklist. Unity evaluates numeric references and frame timing from the capture. Pass or Fail on each written checklist item records the tester's observations, which are required for the full XFAM score.
 
 ## Measure SampleScene
 
