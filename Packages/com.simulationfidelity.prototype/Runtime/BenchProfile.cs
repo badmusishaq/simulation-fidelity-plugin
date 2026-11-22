@@ -60,7 +60,7 @@ namespace SimulationFidelity
     }
 
     [Serializable]
-    public sealed class CheckResult
+    public class CheckResult
     {
         public string status, expected, observed;
 

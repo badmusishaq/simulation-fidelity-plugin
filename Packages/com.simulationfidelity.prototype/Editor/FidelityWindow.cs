@@ -6,13 +6,14 @@ using UnityEngine;
 
 namespace SimulationFidelity
 {
-    public sealed class FidelityWindow : EditorWindow
+    public sealed partial class FidelityWindow : EditorWindow
     {
         private const string ScenePath = "Packages/com.simulationfidelity.prototype/Sample/BenchAssembly.unity";
         private const string PreviousStartScene = "SimulationFidelity.PreviousStartScene";
         private static readonly string[] Targets = { "Active build target", "StandaloneWindows64", "WebGL", "Android", "iOS" };
 
         private int targetIndex;
+        [SerializeField] private int scenarioIndex;
         private FidelityReport report;
         private string reportFile, message;
         private Vector2 scroll;
@@ -31,6 +32,8 @@ namespace SimulationFidelity
         {
             if (preview != null)
                 DestroyImmediate(preview);
+            if (scenePreview != null)
+                DestroyImmediate(scenePreview);
         }
 
         private static string ReportRoot => Path.GetFullPath("Library/SimulationFidelity");
@@ -47,10 +50,20 @@ namespace SimulationFidelity
 
         private void OnGUI()
         {
-            EditorGUILayout.LabelField("Bench assembly", EditorStyles.boldLabel);
+            scenarioIndex = GUILayout.Toolbar(scenarioIndex, new[] { "Project profile", "SampleScene QA", "Bench assembly" });
             targetIndex = EditorGUILayout.Popup("Report target", targetIndex, Targets);
             string target = targetIndex == 0 ? EditorUserBuildSettings.activeBuildTarget.ToString() : Targets[targetIndex];
             EditorGUILayout.LabelField("Selected target", target);
+            if (scenarioIndex == 0)
+            {
+                DrawProjectProfile(target);
+                return;
+            }
+            if (scenarioIndex == 1)
+            {
+                DrawSceneProfile(target);
+                return;
+            }
             EditorGUILayout.HelpBox("The Editor suite runs in Play Mode. Select a target to label the report. Target timing requires a player capture.", MessageType.Info);
 
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
@@ -234,6 +247,19 @@ namespace SimulationFidelity
 
         private static void PlayModeChanged(PlayModeStateChange state)
         {
+            if (SceneRunLauncher.HandlePlayMode(state, out Type completedObserver))
+            {
+                if (completedObserver != null && !Application.isBatchMode)
+                {
+                    var windowForRun = GetWindow<FidelityWindow>("Simulation Fidelity");
+                    if (completedObserver == typeof(ProjectTimingProbe))
+                        windowForRun.CompleteProjectRun();
+                    if (completedObserver == typeof(SampleSceneProbe))
+                        windowForRun.CompleteSampleSceneRun();
+                    windowForRun.Repaint();
+                }
+                return;
+            }
             if (state != PlayModeStateChange.EnteredEditMode)
                 return;
             string folder = SessionState.GetString(BenchAssembly.EditorFolderKey, "");
