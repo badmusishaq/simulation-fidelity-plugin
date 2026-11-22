@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "profileId": "bench-assembly",
+  "profileVersion": "0.1.0",
+  "selectedTarget": "StandaloneWindows64",
+  "observedEnvironment": "Unity Editor Play Mode / WindowsEditor",
+  "buildVersion": "1.0 / 00000000000000000000000000000000",
+  "unityVersion": "6000.3.2f1",
+  "hardware": "Windows 11  (10.0.26300) 64bit / 13th Gen Intel(R) Core(TM) i9-13900HX / NVIDIA GeForce RTX 4080 Laptop GPU",
+  "graphicsApi": "Direct3D12",
+  "capturedUtc": "2026-11-22T15:13:19.5577537Z",
+  "refreshRateHz": "240",
+  "width": 679,
+  "height": 396,
+  "targetFrameRate": -1,
+  "vSyncCount": 1,
+  "runs": [
+    {
+      "id": "baseline",
+      "screenshot": "baseline.png",
+      "expectedFailures": [],
+      "visual": {
+        "status": "pass",
+        "expected": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution.",
+        "observed": "QA screenshot review: arrow and notch are distinct and fully visible."
+      },
+      "interaction": {
+        "status": "pass",
+        "expected": "E → 1 Rotate action, 90° ± 0.5°.",
+        "observed": "Simulated key E through the sample binding. Rotate count 1, angle 90°."
+      },
+      "procedural": {
+        "status": "pass",
+        "expected": "Accept valid transitions and reject early lock and early seat.",
+        "observed": "3/3 paths matched. "
+      },
+      "performance": {
+        "status": "pass",
+        "expected": "At most 5 % of 600 intervals above 16.666667 ms.",
+        "observed": "10/600 over budget (1.7 %). p95 15.88 ms, p99 17.82 ms. Editor pacing only."
+      }
+    },
+    {
+      "id": "hidden-alignment-cue",
+      "screenshot": "hidden-alignment-cue.png",
+      "expectedFailures": [
+        "VIS-01"
+      ],
+      "visual": {
+        "status": "fail",
+        "expected": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution.",
+        "observed": "QA screenshot review: the alignment arrow is absent and the socket notch is visible."
+      },
+      "interaction": {
+        "status": "pass",
+        "expected": "E → 1 Rotate action, 90° ± 0.5°.",
+        "observed": "Simulated key E through the sample binding. Rotate count 1, angle 90°."
+      },
+      "procedural": {
+        "status": "pass",
+        "expected": "Accept valid transitions and reject early lock and early seat.",
+        "observed": "3/3 paths matched. "
+      },
+      "performance": {
+        "status": "pass",
+        "expected": "At most 5 % of 600 intervals above 16.666667 ms.",
+        "observed": "7/600 over budget (1.2 %). p95 15.30 ms, p99 16.69 ms. Editor pacing only."
+      }
+    },
+    {
+      "id": "wrong-rotation-binding",
+      "screenshot": "wrong-rotation-binding.png",
+      "expectedFailures": [
+        "INT-01"
+      ],
+      "visual": {
+        "status": "pass",
+        "expected": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution.",
+        "observed": "QA screenshot review: arrow and notch are distinct and fully visible."
+      },
+      "interaction": {
+        "status": "fail",
+        "expected": "E → 1 Rotate action, 90° ± 0.5°.",
+        "observed": "Simulated key E through the sample binding. Rotate count 0, angle 0°."
+      },
+      "procedural": {
+        "status": "pass",
+        "expected": "Accept valid transitions and reject early lock and early seat.",
+        "observed": "3/3 paths matched. "
+      },
+      "performance": {
+        "status": "pass",
+        "expected": "At most 5 % of 600 intervals above 16.666667 ms.",
+        "observed": "10/600 over budget (1.7 %). p95 15.76 ms, p99 16.81 ms. Editor pacing only."
+      }
+    },
+    {
+      "id": "lock-before-seat",
+      "screenshot": "lock-before-seat.png",
+      "expectedFailures": [
+        "PROC-01"
+      ],
+      "visual": {
+        "status": "pass",
+        "expected": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution.",
+        "observed": "QA screenshot review: arrow and notch are distinct and fully visible."
+      },
+      "interaction": {
+        "status": "pass",
+        "expected": "E → 1 Rotate action, 90° ± 0.5°.",
+        "observed": "Simulated key E through the sample binding. Rotate count 1, angle 90°."
+      },
+      "procedural": {
+        "status": "fail",
+        "expected": "Accept valid transitions and reject early lock and early seat.",
+        "observed": "2/3 paths matched. early-lock, Lock: expected rejected / Aligned, observed accepted / Locked."
+      },
+      "performance": {
+        "status": "pass",
+        "expected": "At most 5 % of 600 intervals above 16.666667 ms.",
+        "observed": "1/600 over budget (0.2 %). p95 14.63 ms, p99 15.72 ms. Editor pacing only."
+      }
+    },
+    {
+      "id": "repeated-frame-spikes",
+      "screenshot": "repeated-frame-spikes.png",
+      "expectedFailures": [
+        "PERF-01"
+      ],
+      "visual": {
+        "status": "pass",
+        "expected": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution.",
+        "observed": "QA screenshot review: arrow and notch are distinct and fully visible."
+      },
+      "interaction": {
+        "status": "pass",
+        "expected": "E → 1 Rotate action, 90° ± 0.5°.",
+        "observed": "Simulated key E through the sample binding. Rotate count 1, angle 90°."
+      },
+      "procedural": {
+        "status": "pass",
+        "expected": "Accept valid transitions and reject early lock and early seat.",
+        "observed": "3/3 paths matched. "
+      },
+      "performance": {
+        "status": "fail",
+        "expected": "At most 5 % of 600 intervals above 16.666667 ms.",
+        "observed": "61/600 over budget (10.2 %). p95 38.05 ms, p99 44.76 ms. Editor pacing only."
+      }
+    }
+  ]
+}

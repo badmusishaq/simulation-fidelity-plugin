@@ -1,0 +1,44 @@
+{
+    "schemaVersion": 1,
+    "profileId": "bench-assembly",
+    "profileVersion": "0.1.0",
+    "selectedTarget": "WindowsPlayer",
+    "observedEnvironment": "Target player / WindowsPlayer",
+    "buildVersion": "1.0 / e5e708ef72d049fb9408e4238d9f2c85",
+    "unityVersion": "6000.3.2f1",
+    "hardware": "Windows 11  (10.0.26300) 64bit / 13th Gen Intel(R) Core(TM) i9-13900HX / NVIDIA GeForce RTX 4080 Laptop GPU",
+    "graphicsApi": "Direct3D12",
+    "capturedUtc": "2026-11-22T15:15:00.4261964Z",
+    "refreshRateHz": "240",
+    "width": 1280,
+    "height": 720,
+    "targetFrameRate": -1,
+    "vSyncCount": 1,
+    "runs": [
+        {
+            "id": "baseline",
+            "screenshot": "baseline.png",
+            "expectedFailures": [],
+            "visual": {
+                "status": "pass",
+                "expected": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution.",
+                "observed": "Reviewer confirmed both cues are visible."
+            },
+            "interaction": {
+                "status": "pass",
+                "expected": "E → 1 Rotate action, 90° ± 0.5°.",
+                "observed": "Simulated key E through the sample binding. Rotate count 1, angle 90°."
+            },
+            "procedural": {
+                "status": "pass",
+                "expected": "Accept valid transitions and reject early lock and early seat.",
+                "observed": "3/3 paths matched. "
+            },
+            "performance": {
+                "status": "pass",
+                "expected": "At most 5 % of 600 intervals above 16.666667 ms.",
+                "observed": "0/600 over budget (0.0 %). p95 12.49 ms, p99 12.91 ms. Engine-observed player pacing."
+            }
+        }
+    ]
+}

@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "id": "bench-assembly",
+  "version": "0.1.0",
+  "title": "Bench assembly",
+  "purpose": "Verify that a player can identify the alignment cue, rotate a keyed insert, seat it, and lock it.",
+  "reference": {
+    "type": "authored-design-specification",
+    "ownerRole": "project maintainer",
+    "revision": "0.1.0",
+    "status": "draft",
+    "details": "bench-assembly.md"
+  },
+  "target": {
+    "platform": "Windows desktop",
+    "build": "Unity standalone development player",
+    "input": "keyboard",
+    "resolution": [
+      1920,
+      1080
+    ],
+    "nominalHz": 60
+  },
+  "setup": {
+    "camera": "inspection",
+    "initialState": "Unaligned",
+    "initialAngleDeg": 0,
+    "stepDeg": 90,
+    "targetAngleDeg": 90,
+    "toleranceDeg": 5
+  },
+  "actions": {
+    "rotate": "E",
+    "seat": "Space",
+    "lock": "L",
+    "reset": "R"
+  },
+  "states": [
+    "Unaligned",
+    "Aligned",
+    "Seated",
+    "Locked"
+  ],
+  "checks": [
+    {
+      "id": "VIS-01",
+      "dimension": "visual",
+      "critical": true,
+      "method": "manual-screenshot-review",
+      "reference": "inspection view with alignment arrow and target notch",
+      "passCondition": "Both cue shapes are fully visible and distinguishable in the inspection capture at native resolution."
+    },
+    {
+      "id": "INT-01",
+      "dimension": "interaction",
+      "critical": true,
+      "method": "runtime-event-assertion",
+      "inputKey": "E",
+      "expectedAction": "Rotate",
+      "expectedActionCount": 1,
+      "expectedAngleDeg": 90,
+      "toleranceDeg": 0.5
+    },
+    {
+      "id": "PROC-01",
+      "dimension": "procedural",
+      "critical": true,
+      "method": "runtime-event-assertion",
+      "expectedPaths": [
+        {
+          "id": "happy",
+          "steps": [
+            {
+              "action": "Rotate",
+              "outcome": "accepted",
+              "state": "Aligned"
+            },
+            {
+              "action": "Seat",
+              "outcome": "accepted",
+              "state": "Seated"
+            },
+            {
+              "action": "Lock",
+              "outcome": "accepted",
+              "state": "Locked"
+            }
+          ]
+        },
+        {
+          "id": "early-lock",
+          "steps": [
+            {
+              "action": "Rotate",
+              "outcome": "accepted",
+              "state": "Aligned"
+            },
+            {
+              "action": "Lock",
+              "outcome": "rejected",
+              "state": "Aligned"
+            },
+            {
+              "action": "Seat",
+              "outcome": "accepted",
+              "state": "Seated"
+            },
+            {
+              "action": "Lock",
+              "outcome": "accepted",
+              "state": "Locked"
+            }
+          ]
+        },
+        {
+          "id": "early-seat",
+          "steps": [
+            {
+              "action": "Seat",
+              "outcome": "rejected",
+              "state": "Unaligned"
+            },
+            {
+              "action": "Rotate",
+              "outcome": "accepted",
+              "state": "Aligned"
+            },
+            {
+              "action": "Seat",
+              "outcome": "accepted",
+              "state": "Seated"
+            },
+            {
+              "action": "Lock",
+              "outcome": "accepted",
+              "state": "Locked"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PERF-01",
+      "dimension": "performance",
+      "critical": true,
+      "method": "runtime-frame-intervals",
+      "warmupSeconds": 5,
+      "sampleCount": 600,
+      "budgetMs": 16.666666666666668,
+      "maxOverBudgetFraction": 0.05,
+      "reportPercentiles": [
+        95,
+        99
+      ],
+      "percentileMethod": "nearest-rank"
+    }
+  ],
+  "resultStates": [
+    "pass",
+    "fail",
+    "untested",
+    "unsupported",
+    "inapplicable"
+  ],
+  "runs": [
+    {
+      "id": "baseline",
+      "change": {
+        "kind": "none"
+      },
+      "expectedFailures": []
+    },
+    {
+      "id": "hidden-alignment-cue",
+      "change": {
+        "kind": "hide-renderer",
+        "target": "alignment-arrow"
+      },
+      "expectedFailures": [
+        "VIS-01"
+      ]
+    },
+    {
+      "id": "wrong-rotation-binding",
+      "change": {
+        "kind": "rebind-key",
+        "action": "Rotate",
+        "from": "E",
+        "to": "Q"
+      },
+      "expectedFailures": [
+        "INT-01"
+      ]
+    },
+    {
+      "id": "lock-before-seat",
+      "change": {
+        "kind": "relax-transition",
+        "action": "Lock",
+        "allowFrom": "Aligned",
+        "to": "Locked"
+      },
+      "expectedFailures": [
+        "PROC-01"
+      ]
+    },
+    {
+      "id": "repeated-frame-spikes",
+      "change": {
+        "kind": "inject-frame-delay",
+        "scope": "performance-segment",
+        "everyNthInterval": 10,
+        "delayMs": 35
+      },
+      "expectedFailures": [
+        "PERF-01"
+      ]
+    }
+  ]
+}
