@@ -60,6 +60,12 @@ namespace SimulationFidelity
                 LoadLatest();
         }
 
+        private void OnInspectorUpdate()
+        {
+            if (view == View.Project && EditorApplication.isPlayingOrWillChangePlaymode)
+                Repaint();
+        }
+
         private void OnDisable()
         {
             if (preview != null)
@@ -141,30 +147,10 @@ namespace SimulationFidelity
                 EditorGUILayout.LabelField("Expected failures",
                     run.expectedFailures.Length == 0 ? "None" : string.Join(", ", run.expectedFailures));
                 EditorGUILayout.LabelField("Fixture expectation", FixtureStatus(run));
-                ShowCheck("VIS-01 · Visual", run.visual);
-                string filename = run.screenshot;
-                if (!string.IsNullOrEmpty(filename) && Path.GetFileName(filename) == filename)
-                {
-                    string path = Path.Combine(Path.GetDirectoryName(reportFile), filename);
-                    if (File.Exists(path))
-                    {
-                        if (GUILayout.Button("View screenshot"))
-                            WithErrorHandling(() => LoadPreview(path));
-                        if (GUILayout.Button("Open full-size screenshot"))
-                            EditorUtility.OpenWithDefaultApp(path);
-                        if (preview != null && previewPath == path)
-                            GUILayout.Label(preview, GUILayout.Width(320), GUILayout.Height(180));
-                        EditorGUILayout.BeginHorizontal();
-                        if (GUILayout.Button("Cue visible"))
-                            Review(run.visual, true);
-                        if (GUILayout.Button("Cue obscured"))
-                            Review(run.visual, false);
-                        EditorGUILayout.EndHorizontal();
-                    }
-                }
-                ShowCheck("INT-01 · Interaction", run.interaction);
-                ShowCheck("PROC-01 · Procedural", run.procedural);
-                ShowCheck("PERF-01 · Performance", run.performance);
+                DrawReportDetails(run.id, "Visual", "VIS-01 · Visual", run.visual, () => DrawBenchScreenshot(run));
+                DrawReportDetails(run.id, "Interaction", "INT-01 · Interaction", run.interaction);
+                DrawReportDetails(run.id, "Procedural", "PROC-01 · Procedural", run.procedural);
+                DrawReportDetails(run.id, "Performance", "PERF-01 · Performance", run.performance);
             }
             EditorGUILayout.EndScrollView();
         }
@@ -200,11 +186,28 @@ namespace SimulationFidelity
             return incomplete ? "Evidence pending" : "Matched";
         }
 
-        private static void ShowCheck(string label, CheckResult result)
+        private void DrawBenchScreenshot(VariantResult run)
         {
-            EditorGUILayout.LabelField($"{label} — {result.status}", EditorStyles.miniBoldLabel);
-            EditorGUILayout.LabelField("Expected: " + result.expected, EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField("Observed: " + result.observed, EditorStyles.wordWrappedLabel);
+            string filename = run.screenshot;
+            if (string.IsNullOrEmpty(filename) || Path.GetFileName(filename) != filename)
+                return;
+            string path = Path.Combine(Path.GetDirectoryName(reportFile), filename);
+            if (!File.Exists(path))
+                return;
+
+            if (GUILayout.Button("View screenshot"))
+                WithErrorHandling(() => LoadPreview(path));
+            if (GUILayout.Button("Open full-size screenshot"))
+                EditorUtility.OpenWithDefaultApp(path);
+            if (preview != null && previewPath == path)
+                GUILayout.Label(preview, GUILayout.Width(320), GUILayout.Height(180));
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Cue visible"))
+                    Review(run.visual, true);
+                if (GUILayout.Button("Cue obscured"))
+                    Review(run.visual, false);
+            }
         }
 
         private void Review(CheckResult result, bool visible)

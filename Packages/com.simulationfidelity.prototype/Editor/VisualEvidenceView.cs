@@ -5,16 +5,12 @@ namespace SimulationFidelity
 {
     public sealed partial class FidelityWindow
     {
-        private bool showVisualEvidence;
-
         private void DrawVisualEvidence(ProjectTimingProbe.ProjectRun run)
         {
             var evidence = run.visualEvidence;
             if (evidence == null)
                 return;
-            showVisualEvidence = EditorGUILayout.Foldout(showVisualEvidence, "Visual evidence and reference checks", true);
-            if (!showVisualEvidence)
-                return;
+            EditorGUILayout.Space();
             EditorGUILayout.LabelField("Rendered frame", EditorStyles.boldLabel);
             EditorGUILayout.LabelField($"{evidence.triangles:N0} triangles · {evidence.vertices:N0} vertices",
                 EditorStyles.wordWrappedLabel);
@@ -38,9 +34,9 @@ namespace SimulationFidelity
                     float value = evidence.Value(reference.metric);
                     float gap = reference.DistanceOutside(value);
                     float score = Mathf.Clamp01(1 - gap / reference.distanceToZero);
-                    EditorGUILayout.LabelField(
+                    DrawObservation(
                         $"{ObjectNames.NicifyVariableName(reference.metric.ToString())}: {value:N0} · reference {reference.referenceMinimum:N0}–{reference.referenceMaximum:N0} · {score:P0} · {(gap == 0 ? "pass" : "fail")}",
-                        EditorStyles.wordWrappedLabel);
+                        gap != 0);
                 }
         }
     }

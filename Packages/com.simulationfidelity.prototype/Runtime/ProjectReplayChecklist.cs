@@ -69,7 +69,7 @@ namespace SimulationFidelity
             return match;
         }
 
-        internal IEnumerator MeasureProcedure(ScoredCheck result)
+        internal IEnumerator MeasureProcedure(ScoredCheck result, Action<string> progress)
         {
             if (milestones == null || milestones.Length == 0)
             {
@@ -80,8 +80,14 @@ namespace SimulationFidelity
             Array.Fill(observedAt, double.PositiveInfinity);
             double start = Time.realtimeSinceStartupAsDouble;
             int passed = 0;
+            int announced = -1;
             while (Time.realtimeSinceStartupAsDouble - start < milestoneTimeoutSeconds)
             {
+                if (passed != announced)
+                {
+                    announced = passed;
+                    progress($"Procedural {passed + 1}/{milestones.Length} · waiting for {milestones[passed]} to activate");
+                }
                 double now = Time.realtimeSinceStartupAsDouble;
                 for (int i = 0; i < milestones.Length; i++)
                 {
@@ -98,6 +104,29 @@ namespace SimulationFidelity
             string next = passed == milestones.Length ? "" : $" Next expected milestone: {milestones[passed]}.";
             result.Record(passed == milestones.Length, (float)passed / milestones.Length,
                 $"{passed}/{milestones.Length} milestones became active in order.{next}");
+            result.observations = new ReportObservation[milestones.Length];
+            for (int i = 0; i < milestones.Length; i++)
+            {
+                string evidence;
+                string status;
+                if (i < passed)
+                {
+                    evidence = $"Activated at {observedAt[i] - start:F2} s in the expected order.";
+                    status = "pass";
+                }
+                else if (i == passed)
+                {
+                    evidence = double.IsPositiveInfinity(observedAt[i]) ? "Did not activate before the deadline." :
+                        "Activated before the preceding milestone.";
+                    status = "fail";
+                }
+                else
+                {
+                    evidence = "Order unverified after the preceding failure.";
+                    status = "untested";
+                }
+                result.observations[i] = new ReportObservation($"{milestones[i]} · {evidence}", status);
+            }
         }
 
         internal static bool GraphicVisible(string graphicPath, out string observation)
@@ -124,30 +153,50 @@ namespace SimulationFidelity
         }
     }
 
-    public enum MovementAxis { GroundXZ, VerticalUp, VerticalDown, HorizontalX, AnyDirection }
-    public enum ReplayBackend { WindowsKeyboard, InputSystem }
+    public enum MovementAxis { GroundXZ, VerticalUp, VerticalDown, HorizontalX, AnyDirection, Forward, Backward, Left, Right }
+    public enum ReplayBackend { WindowsKeyboard, InputSystem, WindowsMouse, Unavailable }
+    public enum ReplayExpectation { Movement, InputDelivery, Rotation }
 
     [Serializable]
     public sealed class MovementReplay
     {
+        public string name;
         [Tooltip("Hierarchy path of the object expected to move when this input is replayed.")]
         public string targetPath;
+        public ReplayExpectation expectation;
         public MovementAxis measure = MovementAxis.GroundXZ;
         public ReplayBackend backend;
+        [HideInInspector] public string legacyAxis;
         [Tooltip("A keyboard key such as W, Space or LeftArrow, or an Input System path such as <Gamepad>/buttonSouth.")]
         public string input = "W";
         [Tooltip("Scalar controls use X. Stick controls use both X and Y.")]
         public Vector2 controlValue = Vector2.right;
+        [Tooltip("Maximum hold duration. Releases early when the movement threshold is reached.")]
         [Min(0.05f)] public float holdSeconds = 0.75f;
         [Min(0.001f)] public float minimumDistance = 0.25f;
         [Min(1)] public float maximumResponseMilliseconds = 250;
 
-        public bool HasSupportedInputSyntax => backend == ReplayBackend.WindowsKeyboard
-            ? ProjectReplayKeyboard.TryVirtualKey(input, out _)
-            : !string.IsNullOrWhiteSpace(input) && input.StartsWith("<", StringComparison.Ordinal) &&
-                input.IndexOf('>') > 1 && input.LastIndexOf('/') > input.IndexOf('>');
+        public bool HasSupportedInputSyntax
+        {
+            get
+            {
+                switch (backend)
+                {
+                    case ReplayBackend.WindowsKeyboard: return ProjectReplayKeyboard.TryVirtualKey(input, out _);
+                    case ReplayBackend.WindowsMouse: return ProjectReplayMouse.IsSupported(input);
+                    case ReplayBackend.Unavailable: return expectation == ReplayExpectation.InputDelivery && !string.IsNullOrWhiteSpace(input);
+                    default: return !string.IsNullOrWhiteSpace(input) && input.StartsWith("<", StringComparison.Ordinal) &&
+                        input.IndexOf('>') > 1 && input.LastIndexOf('/') > input.IndexOf('>');
+                }
+            }
+        }
 
-        internal float Displacement(Vector3 delta)
+        public string BindingIdentity =>
+            backend == ReplayBackend.WindowsKeyboard && ProjectReplayKeyboard.TryVirtualKey(input, out byte code)
+                ? $"keyboard|{targetPath}|{code}"
+                : FormattableString.Invariant($"{(backend == ReplayBackend.InputSystem ? "device" : backend.ToString())}|{targetPath}|{input}|{controlValue.x:R}|{controlValue.y:R}");
+
+        internal float Displacement(Vector3 delta, Quaternion initialRotation)
         {
             switch (measure)
             {
@@ -155,14 +204,22 @@ namespace SimulationFidelity
                 case MovementAxis.VerticalDown: return -delta.y;
                 case MovementAxis.HorizontalX: return Mathf.Abs(delta.x);
                 case MovementAxis.AnyDirection: return delta.magnitude;
+                case MovementAxis.Forward: return Along(delta, initialRotation * Vector3.forward);
+                case MovementAxis.Backward: return Along(delta, initialRotation * Vector3.back);
+                case MovementAxis.Left: return Along(delta, initialRotation * Vector3.left);
+                case MovementAxis.Right: return Along(delta, initialRotation * Vector3.right);
                 default: return new Vector2(delta.x, delta.z).magnitude;
             }
         }
+
+        private static float Along(Vector3 delta, Vector3 direction) =>
+            Vector3.Dot(delta, Vector3.ProjectOnPlane(direction, Vector3.up).normalized);
     }
 
     internal sealed class ProjectReplayDevice : IDisposable
     {
         private InputDevice device;
+        private InputControl control;
 
         internal bool TryPress(string path, Vector2 value, out string reason)
         {
@@ -179,7 +236,7 @@ namespace SimulationFidelity
                     InputSystem.SetDeviceUsage(device, path.Substring(layoutEnd + 2, usageEnd - layoutEnd - 2));
                 }
                 int slash = path.IndexOf('/', layoutEnd);
-                var control = device.TryGetChildControl(path.Substring(slash + 1));
+                control = device.TryGetChildControl(path.Substring(slash + 1));
                 using (StateEvent.From(device, out var eventPtr))
                 {
                     if (control is AxisControl axis)
@@ -205,7 +262,11 @@ namespace SimulationFidelity
             if (device != null && device.added)
                 InputSystem.RemoveDevice(device);
             device = null;
+            control = null;
         }
+
+        internal bool Observe() => (control is AxisControl axis && Mathf.Abs(axis.ReadValue()) > 0.001f) ||
+            (control is Vector2Control vector && vector.ReadValue().sqrMagnitude > 0.000001f);
     }
 
     internal sealed class ProjectReplayKeyboard
@@ -220,10 +281,15 @@ namespace SimulationFidelity
 
         internal bool IsGameFocused()
         {
+            return IsEditorForeground() &&
+                UnityEditor.EditorWindow.focusedWindow?.GetType().FullName == "UnityEditor.GameView";
+        }
+
+        internal bool IsEditorForeground()
+        {
 #if UNITY_EDITOR_WIN
             GetWindowThreadProcessId(GetForegroundWindow(), out uint process);
-            return process == GetCurrentProcessId() &&
-                UnityEditor.EditorWindow.focusedWindow?.GetType().FullName == "UnityEditor.GameView";
+            return process == GetCurrentProcessId();
 #else
             return false;
 #endif
@@ -233,7 +299,7 @@ namespace SimulationFidelity
         {
 #if UNITY_EDITOR_WIN
             if (!IsGameFocused() || !TryVirtualKey(key, out pressed)) return false;
-            keybd_event(pressed, 0, 0, UIntPtr.Zero);
+            keybd_event(pressed, 0, KeyFlags(pressed), UIntPtr.Zero);
             return true;
 #else
             return false;
@@ -276,6 +342,8 @@ namespace SimulationFidelity
 #if ENABLE_LEGACY_INPUT_MANAGER
             if (pressed >= 0x41 && pressed <= 0x5A)
                 held = UnityEngine.Input.GetKey((KeyCode)(pressed + 32));
+            else if (pressed >= 0x30 && pressed <= 0x39)
+                held = UnityEngine.Input.GetKey((KeyCode)pressed);
             else if (pressed == 0x20)
                 held = UnityEngine.Input.GetKey(KeyCode.Space);
             else
@@ -290,9 +358,135 @@ namespace SimulationFidelity
         {
 #if UNITY_EDITOR_WIN
             if (pressed != 0)
-                keybd_event(pressed, 0, 2, UIntPtr.Zero);
+                keybd_event(pressed, 0, KeyFlags(pressed) | 2, UIntPtr.Zero);
 #endif
             pressed = 0;
+        }
+
+        private static uint KeyFlags(byte code) => code >= 0x21 && code <= 0x28 || code == 0xA3 || code == 0xA5 ? 1u : 0u;
+    }
+
+    internal sealed class ProjectReplayMouse
+    {
+#if UNITY_EDITOR_WIN
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CursorPoint { public int x, y; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WindowBounds { public int left, top, right, bottom; }
+        [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+        [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out CursorPoint point);
+        [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(CursorPoint point);
+        [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out WindowBounds bounds);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentProcessId();
+#endif
+        private uint releaseFlag;
+        private int button = -1;
+        private string motion;
+        private Vector3 initialPosition;
+
+        internal static bool IsSupported(string input) => Button(input) >= 0 ||
+            input == "mouse delta x" || input == "mouse delta y" || input == "mouse scroll";
+
+        private static int Button(string input) =>
+            input != null && input.StartsWith("mouse ", StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(input.Substring(6), out int index) && index >= 0 && index <= 4 ? index : -1;
+
+        internal void Prepare()
+        {
+#if UNITY_EDITOR_WIN
+            var game = UnityEditor.EditorWindow.focusedWindow;
+            if (game == null || PointerInGame(game))
+                return;
+            Vector2 center = game.position.center * UnityEditor.EditorGUIUtility.pixelsPerPoint;
+            SetCursorPos(Mathf.RoundToInt(center.x), Mathf.RoundToInt(center.y));
+#endif
+        }
+
+        internal bool Press(string input)
+        {
+#if UNITY_EDITOR_WIN
+            var game = UnityEditor.EditorWindow.focusedWindow;
+            if (!PointerInGame(game))
+            {
+                Prepare();
+                if (!PointerInGame(game))
+                    return false;
+            }
+            button = Button(input);
+            if (button >= 0)
+            {
+                var flags = button == 0 ? (2u, 4u) : button == 1 ? (8u, 16u) : button == 2 ? (32u, 64u) : (128u, 256u);
+                releaseFlag = flags.Item2;
+                mouse_event(flags.Item1, 0, 0, button >= 3 ? button - 2 : 0, UIntPtr.Zero);
+                return true;
+            }
+            motion = input;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            initialPosition = UnityEngine.Input.mousePosition;
+#endif
+            if (input == "mouse scroll")
+                mouse_event(0x0800, 0, 0, 120, UIntPtr.Zero);
+            else
+                mouse_event(1, input == "mouse delta x" ? 24 : 0, input == "mouse delta y" ? -24 : 0, 0, UIntPtr.Zero);
+            return true;
+#else
+            return false;
+#endif
+        }
+
+#if UNITY_EDITOR_WIN
+        private static bool PointerInGame(UnityEditor.EditorWindow game)
+        {
+            if (game == null || !GetCursorPos(out var point))
+                return false;
+            var hit = GetAncestor(WindowFromPoint(point), 2);
+            if (hit == IntPtr.Zero || !GetWindowRect(hit, out var window))
+                return false;
+            GetWindowThreadProcessId(hit, out uint process);
+            if (process != GetCurrentProcessId())
+                return false;
+            float scale = UnityEditor.EditorGUIUtility.pixelsPerPoint;
+            Rect bounds = game.position;
+            bounds.yMin += 40;
+            const int edgeTolerance = 8;
+            return bounds.Contains(new Vector2(point.x / scale, point.y / scale)) &&
+                window.left <= bounds.xMin * scale + edgeTolerance && window.top <= bounds.yMin * scale + edgeTolerance &&
+                window.right >= bounds.xMax * scale - edgeTolerance && window.bottom >= bounds.yMax * scale - edgeTolerance;
+        }
+#endif
+
+        internal bool TryObserve(string legacyAxis, out bool observed)
+        {
+            observed = false;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (button >= 0)
+                observed = UnityEngine.Input.GetMouseButton(button);
+            else if (motion == "mouse scroll")
+                observed = UnityEngine.Input.mouseScrollDelta.sqrMagnitude > 0;
+            else if (!string.IsNullOrEmpty(legacyAxis))
+                observed = Mathf.Abs(UnityEngine.Input.GetAxisRaw(legacyAxis)) > 0.001f;
+            else if (motion == "mouse delta x" || motion == "mouse delta y")
+                observed = (UnityEngine.Input.mousePosition - initialPosition).sqrMagnitude > 0.001f;
+            else
+                return false;
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        internal void Release()
+        {
+#if UNITY_EDITOR_WIN
+            if (releaseFlag != 0)
+                mouse_event(releaseFlag, 0, 0, button >= 3 ? button - 2 : 0, UIntPtr.Zero);
+#endif
+            releaseFlag = 0;
+            button = -1;
+            motion = null;
         }
     }
 }

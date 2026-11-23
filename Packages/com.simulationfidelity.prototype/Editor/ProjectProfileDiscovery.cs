@@ -22,14 +22,24 @@ namespace SimulationFidelity
             {
                 var graphics = new List<(string path, bool active)>();
                 var canvases = new List<(string path, bool active)>();
-                var movers = new List<string>();
-                foreach (var root in scene.GetRootGameObjects())
+                var movers = new List<(Transform transform, string path)>();
+                var roots = scene.GetRootGameObjects();
+                foreach (var root in roots)
                     Inspect(root.transform, root.name, graphics, canvases, movers);
 
                 string[] bindings = DiscoverBindings();
+                var interactionDiscovery = new InteractionDiscovery(roots);
+                var generatedChecks = movers.SelectMany(mover => interactionDiscovery.ForTarget(mover.transform, mover.path))
+                    .Concat(interactionDiscovery.InputDeliveryChecks()).ToArray();
                 Undo.RecordObject(profile, "Generate fidelity profile");
                 profile.checklist ??= new ProjectReplayChecklist();
                 profile.checklist.Upgrade();
+                var known = new HashSet<string>(profile.previouslyGeneratedInteractions ?? Array.Empty<string>(), StringComparer.Ordinal);
+                var existing = new HashSet<string>(profile.checklist.interactionChecks.Where(check => check != null)
+                    .Select(check => check.BindingIdentity), StringComparer.Ordinal);
+                var additions = generatedChecks.Where(check => known.Add(check.BindingIdentity) && existing.Add(check.BindingIdentity)).ToArray();
+                profile.checklist.interactionChecks = profile.checklist.interactionChecks.Concat(additions).ToArray();
+                profile.previouslyGeneratedInteractions = known.OrderBy(value => value, StringComparer.Ordinal).ToArray();
                 if (!profile.generated)
                 {
                     if (profile.checklist.graphicPaths.Length == 0)
@@ -41,7 +51,7 @@ namespace SimulationFidelity
                 profile.discoveredInputs = bindings;
                 profile.discoveredGraphics = graphics.Select(item => item.path).Distinct().ToArray();
                 profile.discoveredCanvases = canvases.Select(item => item.path).Distinct().ToArray();
-                profile.discoveredMovementTargets = movers.Distinct().ToArray();
+                profile.discoveredMovementTargets = movers.Select(mover => mover.path).Distinct().ToArray();
                 EditorUtility.SetDirty(profile);
                 AssetDatabase.SaveAssetIfDirty(profile);
             }
@@ -53,16 +63,15 @@ namespace SimulationFidelity
         }
 
         private static void Inspect(Transform item, string path, List<(string path, bool active)> graphics,
-            List<(string path, bool active)> canvases, List<string> movers)
+            List<(string path, bool active)> canvases, List<(Transform transform, string path)> movers)
         {
             var canvas = item.GetComponentInParent<Canvas>(true);
             if (item.TryGetComponent<CanvasRenderer>(out _) && canvas != null)
                 graphics.Add((path, item.gameObject.activeInHierarchy && canvas.isActiveAndEnabled));
             if (item.TryGetComponent<Canvas>(out var ownCanvas))
                 canvases.Add((path, ownCanvas.isActiveAndEnabled));
-            if (item.TryGetComponent<CharacterController>(out _) || item.TryGetComponent<Rigidbody>(out _) ||
-                item.TryGetComponent<Rigidbody2D>(out _))
-                movers.Add(path);
+            if (InteractionDiscovery.IsMover(item))
+                movers.Add((item, path));
             foreach (Transform child in item)
                 Inspect(child, path + "/" + child.name, graphics, canvases, movers);
         }
@@ -81,23 +90,8 @@ namespace SimulationFidelity
                             bindings.Add($"{map.name}/{binding.action}: {binding.effectivePath}");
             }
 
-            var manager = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/InputManager.asset").FirstOrDefault();
-            if (manager != null)
-            {
-                using var input = new SerializedObject(manager);
-                var axes = input.FindProperty("m_Axes");
-                if (axes != null)
-                    for (int i = 0; i < axes.arraySize; i++)
-                    {
-                        var axis = axes.GetArrayElementAtIndex(i);
-                        foreach (string property in new[] { "negativeButton", "positiveButton", "altNegativeButton", "altPositiveButton" })
-                        {
-                            string key = axis.FindPropertyRelative(property)?.stringValue;
-                            if (!string.IsNullOrWhiteSpace(key))
-                                bindings.Add($"Legacy {axis.FindPropertyRelative("m_Name")?.stringValue}: {key}");
-                        }
-                    }
-            }
+            foreach (var binding in InteractionDiscovery.ReadLegacyBindings())
+                bindings.Add($"Legacy {binding.action}: {binding.input}");
             return bindings.ToArray();
         }
     }

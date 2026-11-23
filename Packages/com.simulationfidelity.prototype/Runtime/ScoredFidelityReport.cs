@@ -5,6 +5,19 @@ using UnityEngine;
 namespace SimulationFidelity
 {
     [Serializable]
+    public sealed class ReportObservation
+    {
+        public string text;
+        public string status;
+
+        public ReportObservation(string text, string status)
+        {
+            this.text = text;
+            this.status = status;
+        }
+    }
+
+    [Serializable]
     public class ScoredFidelityReport
     {
         public string target, unity, graphics, capturedUtc;
@@ -15,6 +28,7 @@ namespace SimulationFidelity
     public sealed class ScoredCheck : CheckResult
     {
         public float score;
+        public ReportObservation[] observations;
         public bool HasScore => status == "pass" || status == "fail";
 
         public ScoredCheck(string expected) : base("untested", expected, "Evidence unavailable.") { }

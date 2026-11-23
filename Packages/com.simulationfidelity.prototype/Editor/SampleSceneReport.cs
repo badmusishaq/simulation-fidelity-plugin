@@ -121,6 +121,11 @@ namespace SimulationFidelity
                 return;
             result.healthReadability = health;
             result.gameOverVisibility = gameOver;
+            result.visual.observations = new[]
+            {
+                new ReportObservation($"Health readability · {VisualVerdicts[health]}", VerdictStatus(health)),
+                new ReportObservation($"Game Over hidden · {VisualVerdicts[gameOver]}", VerdictStatus(gameOver))
+            };
             if (health == 0 || gameOver == 0)
             {
                 result.visual.status = "untested";
@@ -129,11 +134,12 @@ namespace SimulationFidelity
             else
             {
                 int passed = (health == 1 ? 1 : 0) + (gameOver == 1 ? 1 : 0);
-                result.visual.Record(passed == 2, passed / 2f,
-                    $"{passed}/2 requirements met. Health readability: {VisualVerdicts[health]}. Game Over hidden: {VisualVerdicts[gameOver]}.");
+                result.visual.Record(passed == 2, passed / 2f, $"{passed}/2 requirements met.");
             }
             SessionState.SetString(SampleSceneProbe.ResultKey, JsonUtility.ToJson(result));
         }
+
+        private static string VerdictStatus(int verdict) => verdict == 1 ? "pass" : verdict == 2 ? "fail" : "untested";
 
         private void StartSampleSceneRun(SceneAsset scene, string target, string variant)
         {

@@ -2,6 +2,7 @@ using System;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace SimulationFidelity
 {
@@ -12,7 +13,9 @@ namespace SimulationFidelity
 
         public static void Start(SceneAsset scene, string target, Type observer, Action configure)
         {
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            bool useOpenScene = SceneManager.sceneCount == 1 &&
+                SceneManager.GetActiveScene().path == AssetDatabase.GetAssetPath(scene);
+            if (!useOpenScene && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
             if (!Application.isBatchMode)
@@ -22,7 +25,7 @@ namespace SimulationFidelity
             SessionState.SetString(ObserverKey, observer.AssemblyQualifiedName);
             SessionState.SetString(ScenePlayModeSession.TargetKey, target);
             SessionState.SetString(StartSceneKey, AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene));
-            EditorSceneManager.playModeStartScene = scene;
+            EditorSceneManager.playModeStartScene = useOpenScene ? null : scene;
             EditorApplication.EnterPlaymode();
         }
 

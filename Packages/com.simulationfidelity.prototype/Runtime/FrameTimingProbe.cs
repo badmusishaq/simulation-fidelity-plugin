@@ -7,11 +7,12 @@ namespace SimulationFidelity
 {
     public static class FrameTimingProbe
     {
-        private const int FrameCount = 600;
+        public const int DefaultSampleCount = 600;
 
-        public static IEnumerator Measure(ScoredCheck check, double budget, double passingRate, float zeroScoreRate, Action<int> beforeSample = null)
+        public static IEnumerator Measure(ScoredCheck check, double budget, double passingRate, float zeroScoreRate,
+            Action<int> beforeSample = null, int sampleCount = DefaultSampleCount, Action<int> sampled = null)
         {
-            var intervals = new double[FrameCount];
+            var intervals = new double[sampleCount];
             double previous = Time.realtimeSinceStartupAsDouble;
             int overBudget = 0;
             int currentMissStreak = 0;
@@ -31,16 +32,24 @@ namespace SimulationFidelity
                 else
                 {
                     currentMissStreak = 0;
+                sampled?.Invoke(i + 1);
                 }
             }
             Array.Sort(intervals);
             double overBudgetFraction = (double)overBudget / intervals.Length;
-            check.Record(overBudgetFraction <= passingRate,
-                1 - (float)overBudgetFraction / zeroScoreRate,
-                $"{overBudget}/{FrameCount} intervals over budget ({overBudgetFraction:P1}). " +
-                $"p50 {intervals[299]:F2} ms, p95 {intervals[569]:F2} ms, p99 {intervals[593]:F2} ms, " +
-                $"worst {intervals[599]:F2} ms. Longest over-budget streak: {longestMissStreak}.");
+            bool passed = overBudgetFraction <= passingRate;
+            check.Record(passed, 1 - (float)overBudgetFraction / zeroScoreRate, null);
+            check.observations = new[]
+            {
+                new ReportObservation($"{overBudget}/{sampleCount} intervals over budget ({overBudgetFraction:P1}).", check.status),
+                new ReportObservation($"p50 {Percentile(intervals, .50):F2} ms, p95 {Percentile(intervals, .95):F2} ms, " +
+                    $"p99 {Percentile(intervals, .99):F2} ms, worst {intervals[sampleCount - 1]:F2} ms. " +
+                    $"Longest over-budget streak: {longestMissStreak}.", null)
+            };
         }
+
+        private static double Percentile(double[] sorted, double fraction) =>
+            sorted[(int)Math.Ceiling(sorted.Length * fraction) - 1];
 
     }
 }

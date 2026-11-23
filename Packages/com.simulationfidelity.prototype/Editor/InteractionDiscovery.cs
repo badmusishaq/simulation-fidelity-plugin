@@ -1,0 +1,266 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace SimulationFidelity
+{
+    internal sealed class InteractionDiscovery
+    {
+        private static readonly Regex LegacyRead = new Regex(
+            @"\bInput\s*\.\s*Get(?:Axis(?:Raw)?|Button(?:Down|Up)?)\s*\(\s*""([^""]+)""",
+            RegexOptions.CultureInvariant);
+        private static readonly string[] LegacyButtons = { "positiveButton", "altPositiveButton", "negativeButton", "altNegativeButton" };
+        private static readonly Regex DirectRead = new Regex(
+            @"\bInput\s*\.\s*Get(?:(?:Key(?:Down|Up)?)\s*\(\s*(?:KeyCode\.([A-Za-z0-9_]+)|""([^""]+)"")|MouseButton(?:Down|Up)?\s*\(\s*([0-6]))",
+            RegexOptions.CultureInvariant);
+        private static readonly Regex PointerRead = new Regex(@"\bInput\s*\.\s*(mousePosition|mouseScrollDelta)\b", RegexOptions.CultureInvariant);
+        private static readonly Regex Assignment = new Regex(@"\b([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)[^;\r\n]*$", RegexOptions.CultureInvariant);
+        private readonly ILookup<Type, MonoBehaviour> scriptsByType;
+        private readonly Dictionary<MonoScript, string[]> legacyReads = new Dictionary<MonoScript, string[]>();
+        private readonly ILookup<string, (string input, bool positive)> legacyBindings;
+
+        internal InteractionDiscovery(GameObject[] roots)
+        {
+            scriptsByType = roots.SelectMany(root => root.GetComponentsInChildren<MonoBehaviour>(true))
+                .Where(script => script != null && script.enabled).ToLookup(script => script.GetType());
+            legacyBindings = ReadLegacyBindings().ToLookup(binding => binding.action,
+                binding => (binding.input, binding.positive), StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal IEnumerable<MovementReplay> InputDeliveryChecks()
+        {
+            foreach (var owner in scriptsByType.SelectMany(group => group))
+            {
+                string path = owner.name;
+                for (Transform parent = owner.transform.parent; parent != null; parent = parent.parent)
+                    path = parent.name + "/" + path;
+
+                if (owner is PlayerInput player && player.actions != null)
+                {
+                    foreach (var map in player.actions.actionMaps)
+                        foreach (var binding in map.bindings)
+                            if (!binding.isComposite && !string.IsNullOrWhiteSpace(binding.effectivePath))
+                                yield return Delivery(path, $"{map.name}/{binding.action}", binding.effectivePath);
+                }
+                for (Type type = owner.GetType(); type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+                {
+                    foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    {
+                        InputAction action = null;
+                        if (field.FieldType == typeof(InputActionReference) && field.GetValue(owner) is InputActionReference reference && reference != null)
+                            action = reference.action;
+                        if (field.FieldType == typeof(InputAction))
+                            action = field.GetValue(owner) as InputAction;
+                        if (action == null) continue;
+                        foreach (var binding in action.bindings)
+                            if (!binding.isComposite && !string.IsNullOrWhiteSpace(binding.effectivePath))
+                                yield return Delivery(path, action.name, binding.effectivePath);
+                    }
+                }
+
+                var script = MonoScript.FromMonoBehaviour(owner);
+                if (script == null) continue;
+                string source = script.text;
+                foreach (Match match in DirectRead.Matches(source))
+                {
+                    string key = match.Groups[1].Success ? KeyCodeName(match.Groups[1].Value) : match.Groups[2].Value;
+                    if (match.Groups[3].Success) key = "mouse " + match.Groups[3].Value;
+                    int line = source.LastIndexOf('\n', match.Index);
+                    var name = Assignment.Match(source.Substring(line + 1, match.Index - line - 1));
+                    yield return Delivery(path, name.Success ? ObjectNames.NicifyVariableName(name.Groups[1].Value) : "Direct input", key);
+                }
+                foreach (Match match in PointerRead.Matches(source))
+                    yield return Delivery(path, match.Groups[1].Value == "mouseScrollDelta" ? "Scroll wheel" : "Pointer movement",
+                        match.Groups[1].Value == "mouseScrollDelta" ? "mouse scroll" : "mouse delta x");
+                foreach (Match match in LegacyRead.Matches(source))
+                {
+                    string action = match.Groups[1].Value;
+                    foreach (var binding in legacyBindings[action])
+                    {
+                        if (Direction(action, binding.positive) != null && !binding.input.StartsWith("joystick ", StringComparison.Ordinal))
+                            continue;
+                        var check = Delivery(path, action, binding.input);
+                        if (binding.input == "mouse delta x" || binding.input == "mouse delta y")
+                            check.legacyAxis = action;
+                        yield return check;
+                    }
+                }
+            }
+        }
+
+        private static string KeyCodeName(string input)
+        {
+            if (input.StartsWith("Alpha", StringComparison.Ordinal) && input.Length == 6)
+                return input.Substring(5);
+            return input.StartsWith("Mouse", StringComparison.Ordinal) ? "mouse " + input.Substring(5) : input;
+        }
+
+        internal static MovementReplay Delivery(string path, string action, string input)
+        {
+            var check = new MovementReplay
+            {
+                name = action,
+                targetPath = path,
+                input = input,
+                expectation = ReplayExpectation.InputDelivery,
+                backend = input.StartsWith("<", StringComparison.Ordinal) ? ReplayBackend.InputSystem :
+                    input.StartsWith("mouse ", StringComparison.OrdinalIgnoreCase) ? ReplayBackend.WindowsMouse : ReplayBackend.WindowsKeyboard,
+                holdSeconds = 0.25f
+            };
+            if (!check.HasSupportedInputSyntax)
+                check.backend = ReplayBackend.Unavailable;
+            if (input.StartsWith("<Mouse>/delta", StringComparison.OrdinalIgnoreCase) ||
+                input.StartsWith("<Mouse>/scroll", StringComparison.OrdinalIgnoreCase))
+                check.controlValue = new Vector2(24, 24);
+            return check;
+        }
+
+        internal IEnumerable<MovementReplay> ForTarget(Transform target, string path)
+        {
+            bool is2D = target.TryGetComponent<Rigidbody2D>(out _);
+            var sources = new HashSet<MonoBehaviour>();
+            FindLocalSources(target, sources);
+            foreach (var script in sources.ToArray())
+                for (Type type = script.GetType(); type != typeof(MonoBehaviour) && type != null; type = type.BaseType)
+                    foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    {
+                        if (!typeof(MonoBehaviour).IsAssignableFrom(field.FieldType)) continue;
+                        if (field.GetValue(script) is MonoBehaviour assigned && assigned != null && assigned.enabled)
+                            sources.Add(assigned);
+                        else if (scriptsByType[field.FieldType].Count() == 1)
+                            sources.Add(scriptsByType[field.FieldType].First());
+                    }
+
+            foreach (var source in sources.OrderBy(source => source.GetType().FullName, StringComparer.Ordinal))
+            {
+                if (source is PlayerInput input && input.actions != null && !string.IsNullOrEmpty(input.defaultActionMap))
+                {
+                    var map = input.actions.FindActionMap(input.defaultActionMap);
+                    if (map != null)
+                        foreach (var replay in FromActions(map, path, is2D))
+                            yield return replay;
+                    continue;
+                }
+
+                var script = MonoScript.FromMonoBehaviour(source);
+                if (script == null) continue;
+                if (!legacyReads.TryGetValue(script, out string[] names))
+                {
+                    names = LegacyRead.Matches(script.text).Cast<Match>().Select(match => match.Groups[1].Value).Distinct().ToArray();
+                    legacyReads.Add(script, names);
+                }
+                foreach (string action in names)
+                    foreach (var binding in legacyBindings[action])
+                    {
+                        var direction = Direction(action, binding.positive);
+                        if (direction == null) continue;
+                        var replay = Make(path, direction.Value, ReplayBackend.WindowsKeyboard, binding.input, is2D);
+                        if (replay.HasSupportedInputSyntax)
+                            yield return replay;
+                    }
+            }
+        }
+
+        private static void FindLocalSources(Transform node, HashSet<MonoBehaviour> sources)
+        {
+            foreach (var script in node.GetComponents<MonoBehaviour>())
+                if (script != null && script.enabled)
+                    sources.Add(script);
+            foreach (Transform child in node)
+                if (!IsMover(child))
+                    FindLocalSources(child, sources);
+        }
+
+        internal static bool IsMover(Transform node) =>
+            node.TryGetComponent<CharacterController>(out _) || node.TryGetComponent<Rigidbody>(out _) ||
+            node.TryGetComponent<Rigidbody2D>(out _) || node.GetComponent("NavMeshAgent") != null;
+
+        private static IEnumerable<MovementReplay> FromActions(InputActionMap map, string path, bool is2D)
+        {
+            foreach (var action in map.actions)
+            {
+                var direction = Direction(action.name, true);
+                if (direction == null) continue;
+                foreach (var binding in action.bindings)
+                {
+                    if (binding.isComposite || string.IsNullOrWhiteSpace(binding.effectivePath)) continue;
+                    var measurement = binding.isPartOfComposite ? Direction(binding.name, true) : direction;
+                    if (measurement == null) continue;
+                    var replay = Make(path, measurement.Value, ReplayBackend.InputSystem, binding.effectivePath, is2D);
+                    if (!replay.HasSupportedInputSyntax) continue;
+                    if (!binding.isPartOfComposite && direction == MovementAxis.GroundXZ && action.expectedControlType == "Vector2")
+                    {
+                        foreach (var stick in new[] { (Vector2.up, MovementAxis.Forward), (Vector2.down, MovementAxis.Backward),
+                            (Vector2.left, MovementAxis.Left), (Vector2.right, MovementAxis.Right) })
+                        {
+                            var check = Make(path, stick.Item2, ReplayBackend.InputSystem, binding.effectivePath, is2D);
+                            check.controlValue = stick.Item1;
+                            yield return check;
+                        }
+                    }
+                    else
+                        yield return replay;
+                }
+            }
+        }
+
+        private static MovementReplay Make(string path, MovementAxis direction, ReplayBackend backend, string input, bool is2D) =>
+            new MovementReplay
+            {
+                name = direction == MovementAxis.VerticalUp ? "Jump" : $"Move {direction}",
+                targetPath = path,
+                measure = is2D && direction == MovementAxis.Forward ? MovementAxis.VerticalUp :
+                    is2D && direction == MovementAxis.Backward ? MovementAxis.VerticalDown :
+                    is2D && direction == MovementAxis.GroundXZ ? MovementAxis.AnyDirection : direction,
+                backend = backend,
+                input = input
+            };
+
+        private static MovementAxis? Direction(string action, bool positive)
+        {
+            switch (Regex.Replace(action ?? "", "[ _-]", "").ToLowerInvariant())
+            {
+                case "jump": return MovementAxis.VerticalUp;
+                case "horizontal": case "strafe": return positive ? MovementAxis.Right : MovementAxis.Left;
+                case "vertical": return positive ? MovementAxis.Forward : MovementAxis.Backward;
+                case "move": case "movement": case "locomotion": return MovementAxis.GroundXZ;
+                case "forward": case "moveforward": case "up": return MovementAxis.Forward;
+                case "back": case "backward": case "movebackward": case "down": return MovementAxis.Backward;
+                case "moveleft": case "left": return MovementAxis.Left;
+                case "moveright": case "right": return MovementAxis.Right;
+                default: return null;
+            }
+        }
+
+        internal static IEnumerable<(string action, string input, bool positive)> ReadLegacyBindings()
+        {
+            var manager = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/InputManager.asset").FirstOrDefault();
+            if (manager == null) yield break;
+            using var input = new SerializedObject(manager);
+            var axes = input.FindProperty("m_Axes");
+            if (axes == null) yield break;
+            for (int i = 0; i < axes.arraySize; i++)
+            {
+                var axis = axes.GetArrayElementAtIndex(i);
+                string action = axis.FindPropertyRelative("m_Name").stringValue;
+                int type = axis.FindPropertyRelative("type").intValue;
+                int index = axis.FindPropertyRelative("axis").intValue;
+                if (type == 1 && index >= 0 && index <= 2)
+                    yield return (action, index == 0 ? "mouse delta x" : index == 1 ? "mouse delta y" : "mouse scroll", true);
+                if (type == 2)
+                    yield return (action, $"joystick axis {index + 1}", true);
+                for (int button = 0; button < LegacyButtons.Length; button++)
+                {
+                    string key = axis.FindPropertyRelative(LegacyButtons[button]).stringValue;
+                    if (!string.IsNullOrWhiteSpace(key))
+                        yield return (action, key, button < 2);
+                }
+            }
+        }
+    }
+}

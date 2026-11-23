@@ -12,12 +12,15 @@ namespace SimulationFidelity
         public VisualReferenceCheck[] visualReferences = new VisualReferenceCheck[0];
         [HideInInspector] public string[] interaction;
         [HideInInspector] public string[] procedural;
+        public bool useWarmup;
         [Min(0)] public float warmupSeconds = 2;
+        [Range(30, 3600)] public int frameSamples = FrameTimingProbe.DefaultSampleCount;
         [Min(1)] public float targetHz = 60;
         [Range(0, 100)] public float maximumMissPercent = 5;
         [Range(0.01f, 100)] public float zeroScoreMissPercent = 20;
         public Vector4 weights = new Vector4(25, 25, 25, 25);
         [SerializeField, HideInInspector] internal bool generated;
+        [SerializeField, HideInInspector] internal string[] previouslyGeneratedInteractions;
         [SerializeField, HideInInspector] internal string[] discoveredInputs;
         [SerializeField, HideInInspector] internal string[] discoveredMovementTargets;
         [SerializeField, HideInInspector] internal string[] discoveredGraphics;
@@ -112,7 +115,11 @@ namespace SimulationFidelity
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.targetHz)));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.maximumMissPercent)));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.zeroScoreMissPercent)));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.warmupSeconds)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.frameSamples)));
+                    var warmup = serializedObject.FindProperty(nameof(ProjectFidelityProfile.useWarmup));
+                    EditorGUILayout.PropertyField(warmup);
+                    if (warmup.boolValue)
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.warmupSeconds)));
                 }
             }
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualReferences)),
@@ -134,19 +141,22 @@ namespace SimulationFidelity
                 if (inputs.Length > 0)
                     inputCandidate = EditorGUILayout.Popup("Input binding", Mathf.Clamp(inputCandidate, 0, inputs.Length - 1), inputs);
                 using (new EditorGUI.DisabledScope(targets.Length == 0 || inputs.Length == 0))
-                    if (GUILayout.Button("Add movement check"))
+                    if (GUILayout.Button("Add interaction check"))
                     {
                         var checks = checklist.FindPropertyRelative(nameof(ProjectReplayChecklist.interactionChecks));
                         var entry = checks.GetArrayElementAtIndex(checks.arraySize++);
                         string binding = inputs[inputCandidate];
                         string key = binding.Substring(binding.LastIndexOf(": ", System.StringComparison.Ordinal) + 2);
+                        var candidate = InteractionDiscovery.Delivery(targets[movementCandidate], binding, key);
+                        entry.FindPropertyRelative(nameof(MovementReplay.name)).stringValue = binding;
                         entry.FindPropertyRelative(nameof(MovementReplay.targetPath)).stringValue = targets[movementCandidate];
                         entry.FindPropertyRelative(nameof(MovementReplay.input)).stringValue = key;
-                        entry.FindPropertyRelative(nameof(MovementReplay.backend)).enumValueIndex =
-                            (int)(key.StartsWith("<", System.StringComparison.Ordinal) ? ReplayBackend.InputSystem : ReplayBackend.WindowsKeyboard);
+                        entry.FindPropertyRelative(nameof(MovementReplay.backend)).enumValueIndex = (int)candidate.backend;
+                        entry.FindPropertyRelative(nameof(MovementReplay.expectation)).enumValueIndex = (int)candidate.expectation;
                         entry.FindPropertyRelative(nameof(MovementReplay.measure)).enumValueIndex = (int)MovementAxis.GroundXZ;
-                        entry.FindPropertyRelative(nameof(MovementReplay.controlValue)).vector2Value = Vector2.right;
-                        entry.FindPropertyRelative(nameof(MovementReplay.holdSeconds)).floatValue = 0.75f;
+                        entry.FindPropertyRelative(nameof(MovementReplay.controlValue)).vector2Value = candidate.controlValue;
+                        entry.FindPropertyRelative(nameof(MovementReplay.legacyAxis)).stringValue = "";
+                        entry.FindPropertyRelative(nameof(MovementReplay.holdSeconds)).floatValue = candidate.holdSeconds;
                         entry.FindPropertyRelative(nameof(MovementReplay.minimumDistance)).floatValue = 0.25f;
                         entry.FindPropertyRelative(nameof(MovementReplay.maximumResponseMilliseconds)).floatValue = 250;
                     }

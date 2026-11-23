@@ -36,6 +36,12 @@ namespace SimulationFidelity
             }
             if (!string.IsNullOrEmpty(message))
                 EditorGUILayout.HelpBox(message, MessageType.Info);
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                string progress = SessionState.GetString(ProjectTimingProbe.ProgressKey, "");
+                if (!string.IsNullOrEmpty(progress))
+                    EditorGUILayout.HelpBox(progress, MessageType.Info);
+            }
             if (projectProfile == null || EditorApplication.isPlayingOrWillChangePlaymode)
                 return;
 
@@ -48,8 +54,20 @@ namespace SimulationFidelity
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll);
             try
             {
-                DrawVisualEvidence(run);
-                DrawSceneResult(run.result, run.weights, $"{run.scene} results", null);
+                DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
+                {
+                    if (dimension == 0)
+                        DrawVisualEvidence(run);
+                    if (dimension != 1 || (run.inputObservations?.Length ?? run.inputEvidence?.Length ?? 0) == 0)
+                        return;
+                    EditorGUILayout.LabelField("Input delivery diagnostics", EditorStyles.boldLabel);
+                    if (run.inputObservations != null)
+                        foreach (var evidence in run.inputObservations)
+                            DrawObservation(evidence.text, evidence.status == "fail");
+                    else
+                        foreach (string evidence in run.inputEvidence)
+                            DrawLegacyObservations(evidence);
+                });
             }
             finally { EditorGUILayout.EndScrollView(); }
         }
@@ -115,7 +133,7 @@ namespace SimulationFidelity
             {
                 ProjectProfileDiscovery.Generate(projectProfile);
                 Selection.activeObject = projectProfile;
-                message = "Discovery saved. Review the generated graphics and milestones, then pair inputs with movement targets in the Inspector.";
+                message = "Discovery saved. Review the generated interaction, graphic, and milestone checks in the Inspector.";
             });
         }
 
@@ -131,7 +149,8 @@ namespace SimulationFidelity
                 return;
             }
             if (p.scene == null || !ValidChecklist(p.checklist) ||
-                !Finite(p.warmupSeconds) || p.warmupSeconds < 0 || !Finite(p.targetHz) || p.targetHz < 1 ||
+                (p.useWarmup && (!Finite(p.warmupSeconds) || p.warmupSeconds < 0)) ||
+                p.frameSamples < 30 || p.frameSamples > 3600 || !Finite(p.targetHz) || p.targetHz < 1 ||
                 !Finite(p.maximumMissPercent) || !Finite(p.zeroScoreMissPercent) ||
                 p.maximumMissPercent < 0 || p.zeroScoreMissPercent > 100 || p.zeroScoreMissPercent <= p.maximumMissPercent ||
                 references.Any(r => r == null || !Finite(r.referenceMinimum) || !Finite(r.referenceMaximum) ||
@@ -146,7 +165,8 @@ namespace SimulationFidelity
                 scene = p.scene.name,
                 profileId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(p)),
                 generateBaseline = generateBaseline,
-                warmup = p.warmupSeconds,
+                warmup = p.useWarmup ? p.warmupSeconds : 0,
+                frameSamples = p.frameSamples,
                 frameBudget = budget,
                 passingMissRate = p.maximumMissPercent / 100,
                 zeroScoreMissRate = p.zeroScoreMissPercent / 100,
@@ -168,12 +188,14 @@ namespace SimulationFidelity
                 string data = JsonUtility.ToJson(run);
                 SessionState.SetString(ProjectTimingProbe.ProjectRunKey, data);
                 SessionState.SetString(ProjectTimingProbe.ProjectResultKey, data);
+                SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing the scene in Play Mode");
             }));
         }
 
         private void CompleteProjectRun()
         {
             SessionState.EraseString(ProjectTimingProbe.ProjectRunKey);
+            SessionState.EraseString(ProjectTimingProbe.ProgressKey);
             projectScroll = Vector2.zero;
             string data = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
             if (string.IsNullOrEmpty(data))

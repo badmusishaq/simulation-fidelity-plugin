@@ -212,8 +212,13 @@ namespace SimulationFidelity
         private void RecordProcedure(bool transition, string evidence)
         {
             int passed = (startedAlive.Value ? 1 : 0) + (transition ? 1 : 0);
-            result.procedural.Record(passed == 2, passed / 2f,
-                $"{passed}/2 requirements met. {result.procedural.observed} {evidence}");
+            string startingEvidence = result.procedural.observed;
+            result.procedural.Record(passed == 2, passed / 2f, $"{passed}/2 requirements met.");
+            result.procedural.observations = new[]
+            {
+                new ReportObservation(startingEvidence, startedAlive.Value ? "pass" : "fail"),
+                new ReportObservation(evidence, transition ? "pass" : "fail")
+            };
         }
 
         private string HudText() => Property(Field(hud, "txtHealth"), "text") as string ?? "(missing)";
