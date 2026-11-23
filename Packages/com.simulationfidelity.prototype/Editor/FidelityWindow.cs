@@ -13,7 +13,8 @@ namespace SimulationFidelity
         private static readonly string[] Targets = { "Active build target", "StandaloneWindows64", "WebGL", "Android", "iOS" };
 
         private int targetIndex;
-        [SerializeField] private int scenarioIndex;
+        private enum View { Project, SampleScene, Bench }
+        [SerializeField] private View view;
         private FidelityReport report;
         private string reportFile, message;
         private Vector2 scroll;
@@ -21,12 +22,43 @@ namespace SimulationFidelity
         private string previewPath;
 
         [MenuItem("Window/Simulation Fidelity")]
-        private static void Open() => GetWindow<FidelityWindow>("Simulation Fidelity");
+        private static void Open() => OpenView(View.Project);
+
+        [MenuItem("Window/Simulation Fidelity QA/SampleScene")]
+        private static void OpenSampleScene() => OpenView(View.SampleScene);
+
+        [MenuItem("Window/Simulation Fidelity QA/Bench Assembly")]
+        private static void OpenBench() => OpenView(View.Bench);
+
+        private static FidelityWindow OpenView(View requestedView)
+        {
+            foreach (var window in Resources.FindObjectsOfTypeAll<FidelityWindow>())
+            {
+                if (window.view == requestedView)
+                {
+                    window.Focus();
+                    return window;
+                }
+            }
+
+            var created = CreateInstance<FidelityWindow>();
+            created.view = requestedView;
+            created.titleContent = new GUIContent(requestedView == View.Project ? "Simulation Fidelity" :
+                requestedView == View.SampleScene ? "SampleScene QA" : "Bench Assembly QA");
+            if (requestedView == View.Bench)
+                created.LoadLatest();
+            created.Show();
+            return created;
+        }
 
         [InitializeOnLoadMethod]
         private static void Register() => EditorApplication.playModeStateChanged += PlayModeChanged;
 
-        private void OnEnable() => LoadLatest();
+        private void OnEnable()
+        {
+            if (view == View.Bench)
+                LoadLatest();
+        }
 
         private void OnDisable()
         {
@@ -50,16 +82,15 @@ namespace SimulationFidelity
 
         private void OnGUI()
         {
-            scenarioIndex = GUILayout.Toolbar(scenarioIndex, new[] { "Project profile", "SampleScene QA", "Bench assembly" });
             targetIndex = EditorGUILayout.Popup("Report target", targetIndex, Targets);
             string target = targetIndex == 0 ? EditorUserBuildSettings.activeBuildTarget.ToString() : Targets[targetIndex];
             EditorGUILayout.LabelField("Selected target", target);
-            if (scenarioIndex == 0)
+            if (view == View.Project)
             {
                 DrawProjectProfile(target);
                 return;
             }
-            if (scenarioIndex == 1)
+            if (view == View.SampleScene)
             {
                 DrawSceneProfile(target);
                 return;
@@ -251,7 +282,7 @@ namespace SimulationFidelity
             {
                 if (completedObserver != null && !Application.isBatchMode)
                 {
-                    var windowForRun = GetWindow<FidelityWindow>("Simulation Fidelity");
+                    var windowForRun = OpenView(completedObserver == typeof(ProjectTimingProbe) ? View.Project : View.SampleScene);
                     if (completedObserver == typeof(ProjectTimingProbe))
                         windowForRun.CompleteProjectRun();
                     if (completedObserver == typeof(SampleSceneProbe))
@@ -272,7 +303,7 @@ namespace SimulationFidelity
             SessionState.EraseString(BenchAssembly.EditorTargetKey);
             if (Application.isBatchMode)
                 return;
-            var window = GetWindow<FidelityWindow>();
+            var window = OpenView(View.Bench);
             string path = Path.Combine(folder, BenchAssembly.ReportName);
             if (File.Exists(path))
                 window.LoadReport(path);

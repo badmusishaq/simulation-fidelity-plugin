@@ -9,11 +9,9 @@ namespace SimulationFidelity
     {
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll;
-        [SerializeField] private bool showProjectWeights;
 
         private void DrawProjectProfile(string target)
         {
-            EditorGUILayout.HelpBox("Choose a scene and describe what a tester should see, do, and complete. Timing is sampled automatically in Game view.", MessageType.Info);
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
             {
                 projectProfile = (ProjectFidelityProfile)EditorGUILayout.ObjectField("Profile", projectProfile, typeof(ProjectFidelityProfile), false);
@@ -21,16 +19,6 @@ namespace SimulationFidelity
                     CreateProjectProfile();
                 if (projectProfile != null && GUILayout.Button("Edit profile in Inspector"))
                     Selection.activeObject = projectProfile;
-                if (projectProfile != null)
-                {
-                    showProjectWeights = EditorGUILayout.Foldout(showProjectWeights, "XFAM weights", true);
-                    if (showProjectWeights)
-                    {
-                        using var profile = new SerializedObject(projectProfile);
-                        XfamWeightPresets.Draw(profile);
-                        profile.ApplyModifiedProperties();
-                    }
-                }
                 bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
                 if (!validWeights)
                     XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
@@ -207,7 +195,6 @@ namespace SimulationFidelity
         private void CompleteProjectRun()
         {
             SessionState.EraseString(ProjectTimingProbe.ProjectRunKey);
-            scenarioIndex = 0;
             projectScroll = Vector2.zero;
             string data = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
             if (string.IsNullOrEmpty(data))

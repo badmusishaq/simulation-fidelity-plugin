@@ -82,11 +82,37 @@ namespace SimulationFidelity
     [CustomEditor(typeof(ProjectFidelityProfile))]
     internal sealed class ProjectFidelityProfileInspector : UnityEditor.Editor
     {
+        private bool showTiming;
+
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
-            DrawPropertiesExcluding(serializedObject, nameof(ProjectFidelityProfile.weights));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.scene)));
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Checklist", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visual)));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interaction)));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.procedural)));
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("XFAM weights (%)", EditorStyles.boldLabel);
             XfamWeightPresets.Draw(serializedObject);
+
+            EditorGUILayout.Space();
+            showTiming = EditorGUILayout.Foldout(showTiming, "Performance timing", true);
+            if (showTiming)
+            {
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.targetHz)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.maximumMissPercent)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.zeroScoreMissPercent)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.warmupSeconds)));
+                }
+            }
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualReferences)),
+                new GUIContent("Visual reference ranges"), true);
+
             serializedObject.ApplyModifiedProperties();
             XfamWeightPresets.DrawTotalWarning(((ProjectFidelityProfile)target).weights);
         }

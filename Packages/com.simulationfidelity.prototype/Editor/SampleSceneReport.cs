@@ -150,7 +150,6 @@ namespace SimulationFidelity
         private void CompleteSampleSceneRun()
         {
             SessionState.EraseString(SampleSceneProbe.VariantKey);
-            scenarioIndex = 1;
             sceneScroll = Vector2.zero;
             message = string.IsNullOrEmpty(SessionState.GetString(SampleSceneProbe.ResultKey, ""))
                 ? "The measurement ended before the scene report was ready." : null;

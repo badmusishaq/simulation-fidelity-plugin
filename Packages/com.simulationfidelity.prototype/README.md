@@ -2,7 +2,7 @@
 
 ## Measure your own scene
 
-Open **Window → Simulation Fidelity → Project profile**, create a profile asset, and assign a scene in the Inspector. Write the visual, interaction, and procedural requirements to verify, then set the performance targets and XFAM weights. **Run project profile** measures timing in Game view. Play through the requirements, stop Play Mode once timing is captured, and record your verdicts in the window. Follow the [project profile workflow](../../XFAM-SCORING.md#use-the-package-in-another-unity-project) for details.
+Open **Window → Simulation Fidelity**, create a profile asset, and assign a scene in the Inspector. Write the visual, interaction, and procedural requirements to verify, then set the performance targets and XFAM weights. **Run project profile** measures timing in Game view. Play through the requirements, stop Play Mode once timing is captured, and record your verdicts in the window. Follow the [project profile workflow](../../XFAM-SCORING.md#use-the-package-in-another-unity-project) for details.
 
 Use **Generate · Capture Baseline** to measure the assigned scene and generate editable references for texture pixels, drawn triangles, and drawn vertices. With no assigned scene, Generate uses the active saved scene. Keep Game view on the reference viewpoint until the capture finishes, then exercise the checklist and stop Play Mode. Unity saves the ranges to the profile and applies them to that same run. Generated ranges allow 5% on either side of the baseline and reach zero credit 25% of the baseline value beyond either edge, with a minimum of one unit for each distance. Use **Run project profile** to compare later captures against those saved ranges. For projects with multiple scenes or distinct camera states, use a profile per reference view.
 
@@ -10,7 +10,7 @@ Choose an **XFAM weight preset** in the window or profile Inspector. New profile
 
 ## Measure SampleScene
 
-In the bootcamp project, choose **Window → Simulation Fidelity → SampleScene → Measure SampleScene**. Keep Game view visible. The profile waits for the briefing to finish and the player and HUD to activate. When the prompt appears, hold **W**, then review the screenshot and record whether the health text is readable and Game Over is hidden. The game runs in a temporary Play Mode session. The report and screenshot stay in the Editor session.
+In the bootcamp project, choose **Window → Simulation Fidelity QA → SampleScene**, then click **Measure SampleScene**. Keep Game view visible. The profile waits for the briefing to finish and the player and HUD to activate. When the prompt appears, hold **W**, then review the screenshot and record whether the health text is readable and Game Over is hidden. The game runs in a temporary Play Mode session. The report and screenshot stay in the Editor session.
 
 The profile scores HUD readability and Game Over visibility, net forward travel while forward input is active, the health and Game Over sequence, and the fraction of 600 Editor frame intervals above the 60 Hz budget. The transition uses the game's health API if the player is still alive. An untested check leaves the weighted total pending. The report shows each dimension's points and flags failed requirements independently of the weighted total. See [XFAM scoring](../../XFAM-SCORING.md) for the equations and thresholds.
 
@@ -21,7 +21,7 @@ This local Unity package runs the bench assembly scenario and displays evidence 
 ## Run in Unity
 
 1. In a Unity 2022.3 or newer project, open **Window → Package Manager**, choose **Add package from disk**, and select this folder's `package.json`. Unity 6 labels the action **Install package from disk** in some versions.
-2. Open **Window → Simulation Fidelity**. Leave **Report target** on **Active build target** or choose a target for the report. The picker leaves the project's build target and settings intact.
+2. Open **Window → Simulation Fidelity QA → Bench Assembly**. Leave **Report target** on **Active build target** or choose a target for the report. The picker leaves the project's build target and settings intact.
 3. Click **Run in Editor**. The package opens its bundled `Sample/BenchAssembly.unity` scene in Play Mode and runs the baseline and four variants. Keep Game view visible for screenshot capture. The suite returns to Edit Mode and opens the report.
 4. For each visual check, click **View screenshot** and mark **Cue visible** if both the arrow and notch are fully visible and distinguishable, or **Cue obscured** otherwise. Visual verdicts are saved to the report. Use **Load latest Editor report** to reopen it later. Unity stores reports and screenshots under `Library/SimulationFidelity`.
 
