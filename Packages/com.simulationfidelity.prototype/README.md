@@ -14,6 +14,16 @@ Choose **Capture rendered baseline** to save editable texture, triangle, and ver
 
 Game view and the plugin window display the current procedural milestone, frame sample count, visual check, or input replay. Performance timing defaults to 600 frames and supports an optional warm-up. The run waits for configured readiness milestones and ends automatically after the checks. Use comparable frame sample counts and scene states when comparing performance scores.
 
+## Benchmark geometry in Edit Mode
+
+Set the intended device, budget source, main-pass triangle or vertex limits, and resolution under **Geometry Benchmark** in the profile Inspector. A zero budget leaves that metric unscored. Add repeatable camera checkpoints in the Inspector or capture the current Scene View. An empty checkpoint list samples enabled scene cameras at their authored positions.
+
+Choose **Run geometry benchmark in Edit Mode**. The **Performance · Geometry benchmark** report shows p95, sampled peak, camera details, mesh and sprite counts, and LOD reductions. The mesh and LOD checks use provisional thresholds. Budget rows use passing limits of 85% of budget for p95 and 110% for sampled peak, with failures above 100% and 125% respectively. Warning bands are between those limits.
+
+The estimate counts supported active renderer instances inside each checkpoint frustum and selects an approximate LOD. It covers the assigned scene's placed meshes and sprites. Runtime spawns, terrain geometry, Canvas geometry, occlusion, render-pass overhead, and LOD cross-fades require separate measurement. A small set of viewpoints provides correspondingly limited coverage. Geometry benchmark results are reported alongside XFAM. Performance scoring continues to use sampled frame timing while the geometry estimates are validated.
+
+Triangle and vertex counts from the Play Mode report are diagnostic by default. Enable **Score Visual Geometry** to apply explicit geometry reference ranges to Visual Fidelity. Rendered baseline capture preserves existing geometry ranges when that option is off.
+
 ## Measure SampleScene
 
 In the bootcamp project, choose **Window → Simulation Fidelity QA → SampleScene**, then click **Measure SampleScene**. Keep Game view visible. The profile waits for the briefing to finish and the player and HUD to activate. When the prompt appears, hold **W**, then review the screenshot and record whether the health text is readable and Game Over is hidden. The game runs in a temporary Play Mode session. The report and screenshot stay in the Editor session.

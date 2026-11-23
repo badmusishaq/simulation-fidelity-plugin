@@ -22,6 +22,9 @@ namespace SimulationFidelity
                 if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
                     "Discover Canvas graphics, milestone candidates, movement targets and project input bindings without entering Play Mode.")))
                     GenerateProjectProfile();
+                using (new EditorGUI.DisabledScope(projectProfile == null || projectProfile.scene == null))
+                    if (GUILayout.Button("Run geometry benchmark in Edit Mode"))
+                        RunGeometryBenchmark(target);
                 bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
                 if (!validWeights)
                     XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
@@ -46,14 +49,15 @@ namespace SimulationFidelity
                 return;
 
             string data = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
-            if (string.IsNullOrEmpty(data))
-                return;
-            var run = JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
-            if (run.profileId != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile)))
-                return;
+            var run = string.IsNullOrEmpty(data) ? null : JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
+            if (run != null && run.profileId != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile)))
+                run = null;
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll);
             try
             {
+                DrawGeometryBenchmark();
+                if (run == null)
+                    return;
                 DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
                 {
                     if (dimension == 0)
@@ -112,7 +116,7 @@ namespace SimulationFidelity
             }
             if (projectProfile.visualReferences?.Length > 0 &&
                 !EditorUtility.DisplayDialog("Replace visual references?",
-                    "Generating a baseline replaces this profile's visual reference ranges. Checklist items and XFAM weights are retained.",
+                    "Capturing replaces the generated visual ranges. Existing triangle and vertex ranges are kept when visual geometry scoring is off.",
                     "Generate", "Cancel"))
                 return;
             RunProjectProfile(target, generateBaseline: true);
@@ -142,6 +146,9 @@ namespace SimulationFidelity
             var p = projectProfile;
             var references = generateBaseline ? Array.Empty<VisualReferenceCheck>()
                 : p.visualReferences ?? Array.Empty<VisualReferenceCheck>();
+            if (!p.scoreVisualGeometry)
+                references = references.Where(reference => reference == null ||
+                    (reference.metric != VisualMetric.DrawnTriangles && reference.metric != VisualMetric.DrawnVertices)).ToArray();
             float[] weights = { p.weights.x, p.weights.y, p.weights.z, p.weights.w };
             if (!XfamWeightPresets.IsValid(p.weights))
             {
@@ -165,6 +172,7 @@ namespace SimulationFidelity
                 scene = p.scene.name,
                 profileId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(p)),
                 generateBaseline = generateBaseline,
+                scoreVisualGeometry = p.scoreVisualGeometry,
                 warmup = p.useWarmup ? p.warmupSeconds : 0,
                 frameSamples = p.frameSamples,
                 frameBudget = budget,
@@ -218,7 +226,9 @@ namespace SimulationFidelity
             WithErrorHandling(() =>
             {
                 Undo.RecordObject(profile, "Generate visual reference ranges");
-                profile.visualReferences = run.visualReferences;
+                var savedGeometry = (profile.visualReferences ?? Array.Empty<VisualReferenceCheck>()).Where(reference =>
+                    reference != null && (reference.metric == VisualMetric.DrawnTriangles || reference.metric == VisualMetric.DrawnVertices));
+                profile.visualReferences = run.scoreVisualGeometry ? run.visualReferences : run.visualReferences.Concat(savedGeometry).ToArray();
                 EditorUtility.SetDirty(profile);
                 AssetDatabase.SaveAssetIfDirty(profile);
                 message = "Baseline ranges saved to the profile.";

@@ -55,9 +55,11 @@ namespace SimulationFidelity
             _ => throw new ArgumentOutOfRangeException(nameof(metric))
         };
 
-        public VisualReferenceCheck[] CreateBaselineReferences()
+        public VisualReferenceCheck[] CreateBaselineReferences(bool includeGeometry = true)
         {
-            var metrics = new[] { VisualMetric.TexturePixels, VisualMetric.DrawnTriangles, VisualMetric.DrawnVertices };
+            var metrics = includeGeometry
+                ? new[] { VisualMetric.TexturePixels, VisualMetric.DrawnTriangles, VisualMetric.DrawnVertices }
+                : new[] { VisualMetric.TexturePixels };
             return Array.ConvertAll(metrics, metric =>
             {
                 float baseline = Value(metric);

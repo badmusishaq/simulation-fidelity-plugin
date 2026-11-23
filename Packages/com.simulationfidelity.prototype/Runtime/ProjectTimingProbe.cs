@@ -26,6 +26,7 @@ namespace SimulationFidelity
             public string[] inputEvidence;
             public ReportObservation[] inputObservations;
             public bool generateBaseline;
+            public bool scoreVisualGeometry;
         }
 
         private string progress;
@@ -55,7 +56,7 @@ namespace SimulationFidelity
             try { run.visualEvidence = VisualEvidence.Collect(); }
             catch (Exception e) { Debug.LogWarning("Simulation Fidelity visual inventory could not be collected: " + e.Message); }
             if (run.generateBaseline && run.visualEvidence != null)
-                run.visualReferences = run.visualEvidence.CreateBaselineReferences();
+                run.visualReferences = run.visualEvidence.CreateBaselineReferences(run.scoreVisualGeometry);
             yield return MeasureVisual(run);
             var replays = run.checklist.Interactions;
             var observations = new List<ReportObservation>();

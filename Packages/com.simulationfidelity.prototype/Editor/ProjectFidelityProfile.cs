@@ -10,6 +10,9 @@ namespace SimulationFidelity
         [HideInInspector] public string[] visual;
         [Tooltip("Optional measured ranges from an approved reference or visual specification.")]
         public VisualReferenceCheck[] visualReferences = new VisualReferenceCheck[0];
+        [Tooltip("Include explicitly approved triangle and vertex ranges in Visual Fidelity. Geometry budgets are reported separately.")]
+        public bool scoreVisualGeometry;
+        public GeometryBenchmarkSettings geometryBenchmark = new GeometryBenchmarkSettings();
         [HideInInspector] public string[] interaction;
         [HideInInspector] public string[] procedural;
         public bool useWarmup;
@@ -124,6 +127,11 @@ namespace SimulationFidelity
             }
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualReferences)),
                 new GUIContent("Visual reference ranges"), true);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.scoreVisualGeometry)));
+            var geometry = serializedObject.FindProperty(nameof(ProjectFidelityProfile.geometryBenchmark));
+            EditorGUILayout.PropertyField(geometry, true);
+            if (geometry.isExpanded)
+                DrawCheckpointCapture(geometry);
 
             var profile = (ProjectFidelityProfile)target;
             showDiscovery = EditorGUILayout.Foldout(showDiscovery, "Discovered targets and inputs", true);
@@ -167,6 +175,31 @@ namespace SimulationFidelity
             XfamWeightPresets.Draw(serializedObject);
             serializedObject.ApplyModifiedProperties();
             XfamWeightPresets.DrawTotalWarning(profile.weights);
+        }
+
+        private void DrawCheckpointCapture(SerializedProperty settings)
+        {
+            var scene = serializedObject.FindProperty(nameof(ProjectFidelityProfile.scene)).objectReferenceValue;
+            var camera = SceneView.lastActiveSceneView?.camera;
+            bool sceneMatches = scene != null && AssetDatabase.GetAssetPath(scene) ==
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+            using (new EditorGUI.DisabledScope(!sceneMatches || camera == null || EditorApplication.isPlayingOrWillChangePlaymode))
+            {
+                if (!GUILayout.Button("Add Scene View checkpoint"))
+                    return;
+                var checkpoints = settings.FindPropertyRelative(nameof(GeometryBenchmarkSettings.checkpoints));
+                int index = checkpoints.arraySize++;
+                var entry = checkpoints.GetArrayElementAtIndex(index);
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.name)).stringValue = $"Scene View {index + 1}";
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.position)).vector3Value = camera.transform.position;
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.rotation)).vector3Value = camera.transform.eulerAngles;
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.fieldOfView)).floatValue = camera.fieldOfView;
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.orthographic)).boolValue = camera.orthographic;
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.orthographicSize)).floatValue = camera.orthographicSize;
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.near)).floatValue = Mathf.Max(.01f, camera.nearClipPlane);
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.far)).floatValue = camera.farClipPlane;
+                entry.FindPropertyRelative(nameof(GeometryCheckpoint.layers)).intValue = camera.cullingMask;
+            }
         }
 
         private static void DrawPathPicker(string label, string[] candidates, ref int index, SerializedProperty list)
