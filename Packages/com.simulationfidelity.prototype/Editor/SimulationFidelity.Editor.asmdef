@@ -1,1 +1,1 @@
-{"name":"SimulationFidelity.Editor","references":["SimulationFidelity.Runtime"],"includePlatforms":["Editor"]}
+{"name":"SimulationFidelity.Editor","references":["SimulationFidelity.Runtime","Unity.InputSystem"],"includePlatforms":["Editor"]}

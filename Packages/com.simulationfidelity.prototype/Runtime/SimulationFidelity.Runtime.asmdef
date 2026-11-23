@@ -1,1 +1,1 @@
-{"name":"SimulationFidelity.Runtime","rootNamespace":"SimulationFidelity"}
+{"name":"SimulationFidelity.Runtime","rootNamespace":"SimulationFidelity","references":["Unity.InputSystem"]}

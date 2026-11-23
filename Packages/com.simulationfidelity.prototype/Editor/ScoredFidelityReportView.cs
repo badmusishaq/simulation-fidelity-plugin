@@ -21,7 +21,7 @@ namespace SimulationFidelity
             bool pending = false, failed = false;
             for (int i = 0; i < checks.Length; i++)
             {
-                pending |= !checks[i].HasScore;
+                pending |= !checks[i].HasScore && (weights == null || weights[i] > 0);
                 failed |= checks[i].status == "fail";
                 if (weights != null && checks[i].HasScore)
                     total += weights[i] * checks[i].score;

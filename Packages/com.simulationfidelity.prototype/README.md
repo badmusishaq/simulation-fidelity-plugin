@@ -2,11 +2,13 @@
 
 ## Measure your own scene
 
-Open **Window → Simulation Fidelity**, create a profile asset, and assign a saved scene in the Inspector. Under **Automatic checklist**, enter slash-separated hierarchy paths for a Canvas graphic, the procedural milestone objects, and the object that should move. Enter the keyboard letter, hold duration, minimum XZ displacement, and response budget. The milestone list checks the order in which objects are first observed active, allowing milestones in the same frame.
+Open **Window → Simulation Fidelity**, create a profile asset, and assign a saved scene in the Inspector. **Generate profile in Edit Mode** scans that scene for Canvas graphics, Canvas milestones, and physics or character movement targets. It also lists project Input Action assets and named legacy buttons. The first scan fills empty UI lists with active scene objects. Later scans refresh the pickers and preserve your edits. Generated Canvas milestones check activation. Edit and reorder them to represent the actual procedure.
+
+Use **Discovered targets and inputs** to add movement checks, or edit the list directly. Each check pairs an input with the object expected to move, a direction, hold duration, minimum displacement, and response budget. Use **Vertical Up** with **Space** (or **Spacebar**) to test a jump. Checks run in list order in the same Play Mode session, so use a sequence that suits the scene's state.
 
 Choose an **XFAM weight preset** in the Inspector. Editing an individual weight switches to Custom. The four weights must total 100.
 
-Choose **Generate · Capture Baseline** to save editable texture, triangle, and vertex ranges, or **Run project profile** to compare against saved ranges. Keep Unity's Game view focused during the replay. The plugin exits Play Mode and displays the report when finished. Keyboard replay supports letters A–Z in the Windows Editor. The visual check measures Canvas activity and viewport intersection. Interaction response is the time until the first observed XZ displacement of at least 0.005 m. Missing evidence leaves the total pending.
+Choose **Capture rendered baseline** to save editable texture, triangle, and vertex ranges from a running scene, or **Run project profile** to compare against saved ranges. Keep Game view focused for Windows keyboard replay. The Input System backend creates a virtual device from a concrete binding path, such as `<Gamepad>/buttonSouth` or `<Gamepad>/leftStick`. The project must use Input System and resolve its actions to the simulated device. The driver supports buttons, scalar axes, and two-axis sticks on registered layouts. XR runtime tracking, hardware-specific behavior, and projects with device restrictions may require a device test. The plugin exits Play Mode and displays the report when finished. Interaction response is the time until the first observed displacement of at least 0.005 m on the configured axis. Missing evidence in a positively weighted dimension leaves the total pending.
 
 ## Measure SampleScene
 

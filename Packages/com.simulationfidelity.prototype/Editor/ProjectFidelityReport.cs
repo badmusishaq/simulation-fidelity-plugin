@@ -19,12 +19,15 @@ namespace SimulationFidelity
                     CreateProjectProfile();
                 if (projectProfile != null && GUILayout.Button("Edit profile in Inspector"))
                     Selection.activeObject = projectProfile;
+                if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
+                    "Discover Canvas graphics, milestone candidates, movement targets and project input bindings without entering Play Mode.")))
+                    GenerateProjectProfile();
                 bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
                 if (!validWeights)
                     XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
                 using (new EditorGUI.DisabledScope(!validWeights))
                 {
-                    if (GUILayout.Button(new GUIContent("Generate · Capture Baseline",
+                    if (GUILayout.Button(new GUIContent("Capture rendered baseline",
                         "Capture the selected scene in Game view, save visual reference ranges, and use them to score this run.")))
                         GenerateProjectBaseline(target);
                     if (projectProfile != null && GUILayout.Button("Run project profile"))
@@ -97,6 +100,25 @@ namespace SimulationFidelity
             RunProjectProfile(target, generateBaseline: true);
         }
 
+        private void GenerateProjectProfile()
+        {
+            if (projectProfile == null)
+                CreateProjectProfile();
+            if (projectProfile == null)
+                return;
+            if (projectProfile.scene == null)
+            {
+                message = "Assign a saved scene in the profile Inspector before generating.";
+                return;
+            }
+            WithErrorHandling(() =>
+            {
+                ProjectProfileDiscovery.Generate(projectProfile);
+                Selection.activeObject = projectProfile;
+                message = "Discovery saved. Review the generated graphics and milestones, then pair inputs with movement targets in the Inspector.";
+            });
+        }
+
         private void RunProjectProfile(string target, bool generateBaseline = false)
         {
             var p = projectProfile;
@@ -115,7 +137,7 @@ namespace SimulationFidelity
                 references.Any(r => r == null || !Finite(r.referenceMinimum) || !Finite(r.referenceMaximum) ||
                     !Finite(r.distanceToZero) || r.referenceMinimum < 0 || r.referenceMaximum < r.referenceMinimum || r.distanceToZero <= 0))
             {
-                message = "Choose a scene and fill the automatic checklist with hierarchy paths, one keyboard letter, and positive thresholds. Check the timing and visual reference ranges.";
+                message = "Choose a scene and complete the configured checks. Each movement check needs a target, a supported input path or key, and positive thresholds.";
                 return;
             }
             float budget = 1000 / p.targetHz;
@@ -135,8 +157,8 @@ namespace SimulationFidelity
                 {
                     target = target, unity = Application.unityVersion,
                     graphics = SystemInfo.graphicsDeviceType.ToString(), capturedUtc = DateTime.UtcNow.ToString("O"),
-                    visual = new ScoredCheck("The Canvas graphic intersects the viewport and configured reference ranges pass."),
-                    interaction = new ScoredCheck("Replay produces the required planar travel within the response limit."),
+                    visual = new ScoredCheck("Configured Canvas graphics intersect the viewport and reference ranges pass."),
+                    interaction = new ScoredCheck("Configured inputs produce the required movement within their response limits."),
                     procedural = new ScoredCheck("Configured scene objects become active in order."),
                     performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% of frame intervals exceed {budget:F2} ms.")
                 }
@@ -184,14 +206,12 @@ namespace SimulationFidelity
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
         private static bool ValidChecklist(ProjectReplayChecklist checklist) =>
             checklist != null &&
-            !string.IsNullOrWhiteSpace(checklist.graphicPath) &&
-            !string.IsNullOrWhiteSpace(checklist.movementPath) &&
-            checklist.milestones != null && checklist.milestones.Length > 0 &&
-            checklist.milestones.All(path => !string.IsNullOrWhiteSpace(path)) &&
-            checklist.replayKey != null && checklist.replayKey.Length == 1 &&
-            char.ToUpperInvariant(checklist.replayKey[0]) >= 'A' && char.ToUpperInvariant(checklist.replayKey[0]) <= 'Z' &&
-            Positive(checklist.milestoneTimeoutSeconds) && Positive(checklist.holdSeconds) &&
-            Positive(checklist.minimumDistance) && Positive(checklist.maximumResponseMilliseconds);
+            checklist.Graphics.All(path => !string.IsNullOrWhiteSpace(path)) &&
+            (checklist.milestones ?? Array.Empty<string>()).All(path => !string.IsNullOrWhiteSpace(path)) &&
+            Positive(checklist.milestoneTimeoutSeconds) &&
+            checklist.Interactions.All(replay => replay != null && !string.IsNullOrWhiteSpace(replay.targetPath) &&
+                replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
+                Positive(replay.maximumResponseMilliseconds) && Finite(replay.controlValue.x) && Finite(replay.controlValue.y));
 
         private static bool Positive(float value) => Finite(value) && value > 0;
     }

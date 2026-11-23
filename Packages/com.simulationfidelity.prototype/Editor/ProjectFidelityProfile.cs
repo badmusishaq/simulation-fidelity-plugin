@@ -17,6 +17,11 @@ namespace SimulationFidelity
         [Range(0, 100)] public float maximumMissPercent = 5;
         [Range(0.01f, 100)] public float zeroScoreMissPercent = 20;
         public Vector4 weights = new Vector4(25, 25, 25, 25);
+        [SerializeField, HideInInspector] internal bool generated;
+        [SerializeField, HideInInspector] internal string[] discoveredInputs;
+        [SerializeField, HideInInspector] internal string[] discoveredMovementTargets;
+        [SerializeField, HideInInspector] internal string[] discoveredGraphics;
+        [SerializeField, HideInInspector] internal string[] discoveredCanvases;
         [SerializeField, HideInInspector] internal int weightPreset = -1;
     }
 
@@ -84,6 +89,11 @@ namespace SimulationFidelity
     internal sealed class ProjectFidelityProfileInspector : UnityEditor.Editor
     {
         private bool showTiming;
+        private bool showDiscovery;
+        private int movementCandidate;
+        private int inputCandidate;
+        private int graphicCandidate;
+        private int canvasCandidate;
 
         public override void OnInspectorGUI()
         {
@@ -92,10 +102,6 @@ namespace SimulationFidelity
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.checklist)),
                 new GUIContent("Automatic checklist"), true);
-
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("XFAM weights (%)", EditorStyles.boldLabel);
-            XfamWeightPresets.Draw(serializedObject);
 
             EditorGUILayout.Space();
             showTiming = EditorGUILayout.Foldout(showTiming, "Performance timing", true);
@@ -112,8 +118,62 @@ namespace SimulationFidelity
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualReferences)),
                 new GUIContent("Visual reference ranges"), true);
 
+            var profile = (ProjectFidelityProfile)target;
+            showDiscovery = EditorGUILayout.Foldout(showDiscovery, "Discovered targets and inputs", true);
+            if (showDiscovery)
+            {
+                var checklist = serializedObject.FindProperty(nameof(ProjectFidelityProfile.checklist));
+                DrawPathPicker("Graphic", profile.discoveredGraphics, ref graphicCandidate,
+                    checklist.FindPropertyRelative(nameof(ProjectReplayChecklist.graphicPaths)));
+                DrawPathPicker("Canvas milestone", profile.discoveredCanvases, ref canvasCandidate,
+                    checklist.FindPropertyRelative(nameof(ProjectReplayChecklist.milestones)));
+                string[] targets = profile.discoveredMovementTargets ?? System.Array.Empty<string>();
+                string[] inputs = profile.discoveredInputs ?? System.Array.Empty<string>();
+                if (targets.Length > 0)
+                    movementCandidate = EditorGUILayout.Popup("Movement target", Mathf.Clamp(movementCandidate, 0, targets.Length - 1), targets);
+                if (inputs.Length > 0)
+                    inputCandidate = EditorGUILayout.Popup("Input binding", Mathf.Clamp(inputCandidate, 0, inputs.Length - 1), inputs);
+                using (new EditorGUI.DisabledScope(targets.Length == 0 || inputs.Length == 0))
+                    if (GUILayout.Button("Add movement check"))
+                    {
+                        var checks = checklist.FindPropertyRelative(nameof(ProjectReplayChecklist.interactionChecks));
+                        var entry = checks.GetArrayElementAtIndex(checks.arraySize++);
+                        string binding = inputs[inputCandidate];
+                        string key = binding.Substring(binding.LastIndexOf(": ", System.StringComparison.Ordinal) + 2);
+                        entry.FindPropertyRelative(nameof(MovementReplay.targetPath)).stringValue = targets[movementCandidate];
+                        entry.FindPropertyRelative(nameof(MovementReplay.input)).stringValue = key;
+                        entry.FindPropertyRelative(nameof(MovementReplay.backend)).enumValueIndex =
+                            (int)(key.StartsWith("<", System.StringComparison.Ordinal) ? ReplayBackend.InputSystem : ReplayBackend.WindowsKeyboard);
+                        entry.FindPropertyRelative(nameof(MovementReplay.measure)).enumValueIndex = (int)MovementAxis.GroundXZ;
+                        entry.FindPropertyRelative(nameof(MovementReplay.controlValue)).vector2Value = Vector2.right;
+                        entry.FindPropertyRelative(nameof(MovementReplay.holdSeconds)).floatValue = 0.75f;
+                        entry.FindPropertyRelative(nameof(MovementReplay.minimumDistance)).floatValue = 0.25f;
+                        entry.FindPropertyRelative(nameof(MovementReplay.maximumResponseMilliseconds)).floatValue = 250;
+                    }
+            }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("XFAM weights (%)", EditorStyles.boldLabel);
+            XfamWeightPresets.Draw(serializedObject);
             serializedObject.ApplyModifiedProperties();
-            XfamWeightPresets.DrawTotalWarning(((ProjectFidelityProfile)target).weights);
+            XfamWeightPresets.DrawTotalWarning(profile.weights);
+        }
+
+        private static void DrawPathPicker(string label, string[] candidates, ref int index, SerializedProperty list)
+        {
+            if (candidates == null || candidates.Length == 0)
+                return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                index = EditorGUILayout.Popup(label, Mathf.Clamp(index, 0, candidates.Length - 1), candidates);
+                if (!GUILayout.Button("Add", GUILayout.Width(44)))
+                    return;
+                string path = candidates[index];
+                for (int i = 0; i < list.arraySize; i++)
+                    if (list.GetArrayElementAtIndex(i).stringValue == path)
+                        return;
+                list.GetArrayElementAtIndex(list.arraySize++).stringValue = path;
+            }
         }
     }
 }
