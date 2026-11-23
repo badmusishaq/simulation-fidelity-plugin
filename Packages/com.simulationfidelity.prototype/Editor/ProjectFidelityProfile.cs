@@ -6,11 +6,12 @@ namespace SimulationFidelity
     public sealed class ProjectFidelityProfile : ScriptableObject
     {
         public SceneAsset scene;
-        [TextArea] public string[] visual = { "Required cues are readable in the intended view." };
+        public ProjectReplayChecklist checklist = new ProjectReplayChecklist();
+        [HideInInspector] public string[] visual;
         [Tooltip("Optional measured ranges from an approved reference or visual specification.")]
         public VisualReferenceCheck[] visualReferences = new VisualReferenceCheck[0];
-        [TextArea] public string[] interaction = { "The specified player input produces the expected response." };
-        [TextArea] public string[] procedural = { "The required gameplay sequence completes in the intended order." };
+        [HideInInspector] public string[] interaction;
+        [HideInInspector] public string[] procedural;
         [Min(0)] public float warmupSeconds = 2;
         [Min(1)] public float targetHz = 60;
         [Range(0, 100)] public float maximumMissPercent = 5;
@@ -89,10 +90,8 @@ namespace SimulationFidelity
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.scene)));
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Checklist", EditorStyles.boldLabel);
-            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visual)));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interaction)));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.procedural)));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.checklist)),
+                new GUIContent("Automatic checklist"), true);
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("XFAM weights (%)", EditorStyles.boldLabel);

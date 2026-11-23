@@ -46,12 +46,7 @@ namespace SimulationFidelity
             try
             {
                 DrawVisualEvidence(run);
-                DrawSceneResult(run.result, run.weights, $"{run.scene} results", index =>
-                {
-                    if (index == 0) DrawProjectChecklist(run, run.visual, run.visualVerdicts, run.result.visual);
-                    if (index == 1) DrawProjectChecklist(run, run.interaction, run.interactionVerdicts, run.result.interaction);
-                    if (index == 2) DrawProjectChecklist(run, run.procedural, run.proceduralVerdicts, run.result.procedural);
-                });
+                DrawSceneResult(run.result, run.weights, $"{run.scene} results", null);
             }
             finally { EditorGUILayout.EndScrollView(); }
         }
@@ -113,15 +108,14 @@ namespace SimulationFidelity
                 message = XfamWeightPresets.TotalWarning;
                 return;
             }
-            if (p.scene == null || !ValidChecklist(p.visual) || !ValidChecklist(p.interaction) ||
-                !ValidChecklist(p.procedural) ||
+            if (p.scene == null || !ValidChecklist(p.checklist) ||
                 !Finite(p.warmupSeconds) || p.warmupSeconds < 0 || !Finite(p.targetHz) || p.targetHz < 1 ||
                 !Finite(p.maximumMissPercent) || !Finite(p.zeroScoreMissPercent) ||
                 p.maximumMissPercent < 0 || p.zeroScoreMissPercent > 100 || p.zeroScoreMissPercent <= p.maximumMissPercent ||
                 references.Any(r => r == null || !Finite(r.referenceMinimum) || !Finite(r.referenceMaximum) ||
                     !Finite(r.distanceToZero) || r.referenceMinimum < 0 || r.referenceMaximum < r.referenceMinimum || r.distanceToZero <= 0))
             {
-                message = "Choose a scene, fill every checklist, and check the timing thresholds and optional visual reference ranges.";
+                message = "Choose a scene and fill the automatic checklist with hierarchy paths, one keyboard letter, and positive thresholds. Check the timing and visual reference ranges.";
                 return;
             }
             float budget = 1000 / p.targetHz;
@@ -135,17 +129,15 @@ namespace SimulationFidelity
                 passingMissRate = p.maximumMissPercent / 100,
                 zeroScoreMissRate = p.zeroScoreMissPercent / 100,
                 weights = weights.Select(w => w / 100).ToArray(),
-                visual = p.visual, interaction = p.interaction, procedural = p.procedural,
+                checklist = p.checklist,
                 visualReferences = references,
-                visualVerdicts = new int[p.visual.Length], interactionVerdicts = new int[p.interaction.Length],
-                proceduralVerdicts = new int[p.procedural.Length],
                 result = new ScoredFidelityReport
                 {
                     target = target, unity = Application.unityVersion,
                     graphics = SystemInfo.graphicsDeviceType.ToString(), capturedUtc = DateTime.UtcNow.ToString("O"),
-                    visual = new ScoredCheck("All visual requirements pass."),
-                    interaction = new ScoredCheck("All interaction requirements pass."),
-                    procedural = new ScoredCheck("All procedural requirements pass."),
+                    visual = new ScoredCheck("The Canvas graphic intersects the viewport and configured reference ranges pass."),
+                    interaction = new ScoredCheck("Replay produces the required planar travel within the response limit."),
+                    procedural = new ScoredCheck("Configured scene objects become active in order."),
                     performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% of frame intervals exceed {budget:F2} ms.")
                 }
             };
@@ -155,41 +147,6 @@ namespace SimulationFidelity
                 SessionState.SetString(ProjectTimingProbe.ProjectRunKey, data);
                 SessionState.SetString(ProjectTimingProbe.ProjectResultKey, data);
             }));
-        }
-
-        private static void DrawProjectChecklist(ProjectTimingProbe.ProjectRun run, string[] requirements, int[] verdicts,
-            ScoredCheck check)
-        {
-            EditorGUI.BeginChangeCheck();
-            for (int i = 0; i < requirements.Length; i++)
-            {
-                EditorGUILayout.LabelField(requirements[i], EditorStyles.wordWrappedLabel);
-                verdicts[i] = GUILayout.Toolbar(verdicts[i], VisualVerdicts);
-            }
-            if (!EditorGUI.EndChangeCheck())
-                return;
-            bool visual = check == run.result.visual;
-            var references = visual ? run.visualReferences ?? Array.Empty<VisualReferenceCheck>() : Array.Empty<VisualReferenceCheck>();
-            if (Array.IndexOf(verdicts, 0) >= 0 || (references.Length > 0 && run.visualEvidence == null))
-            {
-                check.status = "untested";
-                check.observed = references.Length > 0 && run.visualEvidence == null
-                    ? "Visual reference checks need a rendered inventory." : "Review every requirement in this dimension.";
-            }
-            else
-            {
-                int passed = verdicts.Count(v => v == 1);
-                float points = passed;
-                foreach (var reference in references)
-                {
-                    float gap = reference.DistanceOutside(run.visualEvidence.Value(reference.metric));
-                    points += Mathf.Clamp01(1 - gap / reference.distanceToZero);
-                    if (gap == 0) passed++;
-                }
-                int count = verdicts.Length + references.Length;
-                check.Record(passed == count, points / count, $"{passed}/{count} requirements passed.");
-            }
-            SessionState.SetString(ProjectTimingProbe.ProjectResultKey, JsonUtility.ToJson(run));
         }
 
         private void CompleteProjectRun()
@@ -220,12 +177,22 @@ namespace SimulationFidelity
                 profile.visualReferences = run.visualReferences;
                 EditorUtility.SetDirty(profile);
                 AssetDatabase.SaveAssetIfDirty(profile);
-                message = "Baseline ranges saved. Review the checklist to finish scoring this run.";
+                message = "Baseline ranges saved to the profile.";
             });
         }
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-        private static bool ValidChecklist(string[] list) =>
-            list != null && list.Length > 0 && list.All(item => !string.IsNullOrWhiteSpace(item));
+        private static bool ValidChecklist(ProjectReplayChecklist checklist) =>
+            checklist != null &&
+            !string.IsNullOrWhiteSpace(checklist.graphicPath) &&
+            !string.IsNullOrWhiteSpace(checklist.movementPath) &&
+            checklist.milestones != null && checklist.milestones.Length > 0 &&
+            checklist.milestones.All(path => !string.IsNullOrWhiteSpace(path)) &&
+            checklist.replayKey != null && checklist.replayKey.Length == 1 &&
+            char.ToUpperInvariant(checklist.replayKey[0]) >= 'A' && char.ToUpperInvariant(checklist.replayKey[0]) <= 'Z' &&
+            Positive(checklist.milestoneTimeoutSeconds) && Positive(checklist.holdSeconds) &&
+            Positive(checklist.minimumDistance) && Positive(checklist.maximumResponseMilliseconds);
+
+        private static bool Positive(float value) => Finite(value) && value > 0;
     }
 }
