@@ -1,0 +1,7 @@
+<linker>
+<assembly fullname="Unity.RenderPipelines.Universal.Runtime" ignoreIfMissing="1">
+    <type fullname="UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset">
+        <property name="renderScale" accessors="all"/>
+    </type>
+</assembly>
+</linker>

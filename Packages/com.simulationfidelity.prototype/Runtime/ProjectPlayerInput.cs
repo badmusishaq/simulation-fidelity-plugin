@@ -1,0 +1,262 @@
+using System;
+using System.Collections;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.LowLevel;
+
+namespace SimulationFidelity
+{
+    public enum MovementAxis { GroundXZ, VerticalUp, VerticalDown, HorizontalX, AnyDirection, Forward, Backward, Left, Right }
+    public enum ReplayBackend { WindowsKeyboard, InputSystem, WindowsMouse, Unavailable }
+    public enum MobileInputRequirement { Touch, TouchOrController, AnyConfiguredInput }
+    public enum InteractionTargetKind { Default, Touch, TouchOrController, Controller, XRController }
+    public enum ReplayExpectation { Movement, InputDelivery, Rotation }
+
+    [Serializable]
+    public sealed class MovementReplay
+    {
+        public string name;
+        [Tooltip("Hierarchy path of the object expected to move when this input is replayed.")]
+        public string targetPath;
+        public ReplayExpectation expectation;
+        public MovementAxis measure = MovementAxis.GroundXZ;
+        public ReplayBackend backend;
+        [HideInInspector] public string legacyAxis;
+        [Tooltip("A keyboard key such as W, Space or LeftArrow, or an Input System path such as <Gamepad>/buttonSouth.")]
+        public string input = "W";
+        [Tooltip("Scalar controls use X. Stick controls use both X and Y.")]
+        public Vector2 controlValue = Vector2.right;
+        [Tooltip("Normalized screen position for a virtual touchscreen tap.")]
+        public Vector2 touchPosition = new Vector2(.5f, .5f);
+        [Tooltip("Maximum hold duration. Releases early when the movement threshold is reached.")]
+        [Min(0.05f)] public float holdSeconds = 0.75f;
+        [Min(0.001f)] public float minimumDistance = 0.25f;
+        [Min(1)] public float maximumResponseMilliseconds = 250;
+
+#if UNITY_EDITOR
+        public bool HasSupportedInputSyntax
+        {
+            get
+            {
+                switch (backend)
+                {
+                    case ReplayBackend.WindowsKeyboard: return ProjectReplayKeyboard.TryVirtualKey(input, out _);
+                    case ReplayBackend.WindowsMouse: return ProjectReplayMouse.IsSupported(input);
+                    case ReplayBackend.Unavailable: return expectation == ReplayExpectation.InputDelivery && !string.IsNullOrWhiteSpace(input);
+                    default: return !string.IsNullOrWhiteSpace(input) && input.StartsWith("<", StringComparison.Ordinal) &&
+                        input.IndexOf('>') > 1 && input.LastIndexOf('/') > input.IndexOf('>');
+                }
+            }
+        }
+
+        public string BindingIdentity =>
+            backend == ReplayBackend.WindowsKeyboard && ProjectReplayKeyboard.TryVirtualKey(input, out byte code)
+                ? $"keyboard|{targetPath}|{code}"
+                : FormattableString.Invariant($"{(backend == ReplayBackend.InputSystem ? "device" : backend.ToString())}|{targetPath}|{input}|{controlValue.x:R}|{controlValue.y:R}");
+
+#endif
+        internal bool IsTouch => backend == ReplayBackend.InputSystem && HasLayout("Touchscreen");
+        internal bool IsController => backend == ReplayBackend.InputSystem && (HasLayout("Gamepad") || HasLayout("Joystick") ||
+            HasLayout("XInputController") || HasLayout("DualShockGamepad") || HasLayout("DualSenseGamepad"));
+        internal bool IsXRController => backend == ReplayBackend.InputSystem && (HasLayout("XRController") ||
+            HasLayout("OculusTouchController") || HasLayout("ValveIndexController") || HasLayout("ViveController"));
+        internal bool IsDesktopOnly => backend == ReplayBackend.WindowsKeyboard || backend == ReplayBackend.WindowsMouse ||
+            (backend == ReplayBackend.InputSystem && (HasLayout("Keyboard") || HasLayout("Mouse")));
+        public string GameplayRoute => $"{targetPath} · {expectation}" +
+            (expectation == ReplayExpectation.Movement ? $" · {measure}" : "");
+
+        private bool HasLayout(string layout) => input != null && input.StartsWith($"<{layout}>", StringComparison.OrdinalIgnoreCase);
+
+        internal float Displacement(Vector3 delta, Quaternion initialRotation)
+        {
+            switch (measure)
+            {
+                case MovementAxis.VerticalUp: return delta.y;
+                case MovementAxis.VerticalDown: return -delta.y;
+                case MovementAxis.HorizontalX: return Mathf.Abs(delta.x);
+                case MovementAxis.AnyDirection: return delta.magnitude;
+                case MovementAxis.Forward: return Along(delta, initialRotation * Vector3.forward);
+                case MovementAxis.Backward: return Along(delta, initialRotation * Vector3.back);
+                case MovementAxis.Left: return Along(delta, initialRotation * Vector3.left);
+                case MovementAxis.Right: return Along(delta, initialRotation * Vector3.right);
+                default: return new Vector2(delta.x, delta.z).magnitude;
+            }
+        }
+
+        private static float Along(Vector3 delta, Vector3 direction) =>
+            Vector3.Dot(delta, Vector3.ProjectOnPlane(direction, Vector3.up).normalized);
+    }
+
+    internal sealed class ProjectReplayDevice : IDisposable
+    {
+        private InputDevice device;
+        private InputControl control;
+        private Vector2 touchLocation;
+
+        internal bool TryPress(string path, Vector2 value, Vector2 touchPosition, out string reason)
+        {
+            reason = null;
+            try
+            {
+                if (!path.StartsWith("<", StringComparison.Ordinal) || path.IndexOf('>') < 2)
+                    throw new ArgumentException("Use a concrete binding path such as <Gamepad>/buttonSouth.");
+                int layoutEnd = path.IndexOf('>');
+                device = InputSystem.AddDevice(path.Substring(1, layoutEnd - 1));
+                if (path[layoutEnd + 1] == '{')
+                {
+                    int usageEnd = path.IndexOf('}', layoutEnd + 2);
+                    InputSystem.SetDeviceUsage(device, path.Substring(layoutEnd + 2, usageEnd - layoutEnd - 2));
+                }
+                int slash = path.IndexOf('/', layoutEnd);
+                control = device.TryGetChildControl(path.Substring(slash + 1));
+                if (device is Touchscreen && control != null)
+                {
+                    touchLocation = new Vector2(Mathf.Clamp01(touchPosition.x) * Screen.width,
+                        Mathf.Clamp01(touchPosition.y) * Screen.height);
+                    InputSystem.QueueStateEvent(device, new TouchState
+                    {
+                        touchId = 1,
+                        phase = UnityEngine.InputSystem.TouchPhase.Began,
+                        position = touchLocation
+                    });
+                    return true;
+                }
+                using (StateEvent.From(device, out var eventPtr))
+                {
+                    if (control is AxisControl axis)
+                        axis.WriteValueIntoEvent(value.x, eventPtr);
+                    else if (control is Vector2Control vector)
+                        vector.WriteValueIntoEvent(value, eventPtr);
+                    else
+                        throw new ArgumentException("Replay supports buttons, scalar axes, and two-axis sticks.");
+                    InputSystem.QueueEvent(eventPtr);
+                }
+                return true;
+            }
+            catch (Exception exception)
+            {
+                Dispose();
+                reason = exception.Message;
+                return false;
+            }
+        }
+
+        internal void EndTouch()
+        {
+            if (device is Touchscreen)
+                InputSystem.QueueStateEvent(device, new TouchState
+                    { touchId = 1, phase = UnityEngine.InputSystem.TouchPhase.Ended, position = touchLocation });
+        }
+
+        public void Dispose()
+        {
+            if (device != null && device.added)
+                InputSystem.RemoveDevice(device);
+            device = null;
+            control = null;
+        }
+
+        internal bool Observe() => (device is Touchscreen screen && screen.primaryTouch.press.isPressed) ||
+            (control is AxisControl axis && Mathf.Abs(axis.ReadValue()) > 0.001f) ||
+            (control is Vector2Control vector && vector.ReadValue().sqrMagnitude > 0.000001f);
+    }
+
+    [Serializable]
+    public sealed class PlayerInputObservation
+    {
+        public string label, detail, status;
+        public float score;
+
+        internal static IEnumerator Measure(UnityEngine.SceneManagement.Scene scene, MovementReplay replay,
+            Action<PlayerInputObservation> completed)
+        {
+            var result = new PlayerInputObservation
+            {
+                label = $"{replay.name} · {replay.targetPath} · {replay.input}", status = "untested"
+            };
+            var item = VisualOutputCapture.FindUnique(scene, replay.targetPath);
+            if (item == null || !item.activeInHierarchy)
+            {
+                result.detail = "Gameplay target is missing, ambiguous or inactive.";
+                completed(result);
+                yield break;
+            }
+            Vector3 origin = item.transform.position;
+            Quaternion rotation = item.transform.rotation;
+            double start = Time.realtimeSinceStartupAsDouble;
+            float baseline = 0;
+            do
+            {
+                yield return null;
+                if (item == null || !Application.isFocused)
+                {
+                    result.detail = "The target disappeared or the player lost focus.";
+                    completed(result);
+                    yield break;
+                }
+                baseline = Mathf.Max(baseline, ObserveChange(item.transform, replay, origin, rotation));
+            } while (Time.realtimeSinceStartupAsDouble - start < replay.holdSeconds);
+            if (baseline >= replay.minimumDistance * .25f)
+            {
+                result.detail = $"Target changed without input ({baseline:F3}); the response cannot be attributed to replay.";
+                completed(result);
+                yield break;
+            }
+            using var device = new ProjectReplayDevice();
+            if (!device.TryPress(replay.input, replay.controlValue, replay.touchPosition, out string reason))
+            {
+                result.detail = reason;
+                completed(result);
+                yield break;
+            }
+            origin = item.transform.position;
+            rotation = item.transform.rotation;
+            start = Time.realtimeSinceStartupAsDouble;
+            float peak = 0;
+            double latency = double.PositiveInfinity;
+            bool delivered = false, released = false;
+            do
+            {
+                yield return null;
+                if (item == null || !Application.isFocused)
+                {
+                    result.detail = "The target disappeared or the player lost focus.";
+                    completed(result);
+                    yield break;
+                }
+                double elapsed = Time.realtimeSinceStartupAsDouble - start;
+                delivered |= device.Observe();
+                float change = Mathf.Max(0, ObserveChange(item.transform, replay, origin, rotation) - baseline);
+                peak = Mathf.Max(peak, change);
+                if (delivered && change >= Mathf.Min(.005f, replay.minimumDistance) && double.IsPositiveInfinity(latency))
+                    latency = elapsed * 1000;
+                if (replay.IsTouch && !released && elapsed >= Mathf.Min(.08f, replay.holdSeconds * .5f))
+                {
+                    device.EndTouch();
+                    released = true;
+                    continue;
+                }
+                if (delivered && peak >= replay.minimumDistance && (!replay.IsTouch || released))
+                    break;
+            } while (Time.realtimeSinceStartupAsDouble - start < Mathf.Max(replay.holdSeconds, replay.IsTouch ? .12f : 0));
+
+            if (delivered)
+            {
+                float distance = Mathf.Clamp01(peak / replay.minimumDistance);
+                float response = Mathf.Clamp01((float)(replay.maximumResponseMilliseconds / latency));
+                result.status = distance == 1 && response == 1 ? "pass" : "fail";
+                result.score = distance * response;
+                result.detail = $"Observed input. Peak response {peak:F3}/{replay.minimumDistance:F3}; " +
+                    (double.IsInfinity(latency) ? "no attributable response onset." : $"response onset {latency:F1} ms.");
+            }
+            else
+                result.detail = "The runtime input backend did not observe the injected control.";
+            completed(result);
+        }
+
+        private static float ObserveChange(Transform item, MovementReplay replay, Vector3 origin, Quaternion initialRotation) =>
+            replay.expectation == ReplayExpectation.Rotation ? Quaternion.Angle(initialRotation, item.rotation) :
+                replay.Displacement(item.position - origin, initialRotation);
+    }
+}

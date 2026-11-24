@@ -68,6 +68,8 @@ namespace SimulationFidelity
 
         private void OnDisable()
         {
+            if (playerVisualThumbnail != null)
+                DestroyImmediate(playerVisualThumbnail);
             if (preview != null)
                 DestroyImmediate(preview);
             if (scenePreview != null)
@@ -88,14 +90,14 @@ namespace SimulationFidelity
 
         private void OnGUI()
         {
+            if (view == View.Project)
+            {
+                DrawProjectProfile(EditorUserBuildSettings.activeBuildTarget.ToString());
+                return;
+            }
             targetIndex = EditorGUILayout.Popup("Report target", targetIndex, Targets);
             string target = targetIndex == 0 ? EditorUserBuildSettings.activeBuildTarget.ToString() : Targets[targetIndex];
             EditorGUILayout.LabelField("Selected target", target);
-            if (view == View.Project)
-            {
-                DrawProjectProfile(target);
-                return;
-            }
             if (view == View.SampleScene)
             {
                 DrawSceneProfile(target);

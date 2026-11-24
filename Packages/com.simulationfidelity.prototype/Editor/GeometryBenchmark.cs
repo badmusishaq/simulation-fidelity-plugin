@@ -9,21 +9,75 @@ using UnityEngine.SceneManagement;
 
 namespace SimulationFidelity
 {
+    public enum GeometryPlatform { ActiveBuildTarget, Desktop, Android, iOS, Web, Console, StandaloneXR, Custom }
+
     [Serializable]
     public sealed class GeometryBenchmarkSettings
     {
-        [Tooltip("Minimum hardware or device the budget is intended for.")]
         public string targetDevice;
-        [Tooltip("Source of this provisional budget, such as a hardware test or team specification.")]
-        public string budgetSource;
+        public GeometryPlatform platform;
         [Min(0), Tooltip("Provisional main-pass triangle budget. Zero leaves this check unscored.")]
         public int triangleBudget;
         [Min(0), Tooltip("Optional main-pass vertex budget. Zero leaves this check unscored.")]
         public int vertexBudget;
+        [Min(1), Tooltip("Provisional multiplier from main-pass budgets to Unity's measured frame-counter budgets.")]
+        public float frameCounterBudgetMultiplier = 2;
         [Min(1)] public int viewWidth = 1920;
         [Min(1)] public int viewHeight = 1080;
         [Tooltip("Optional world-space camera poses. Empty uses enabled scene cameras at their authored poses.")]
         public GeometryCheckpoint[] checkpoints = Array.Empty<GeometryCheckpoint>();
+
+        internal GeometryBudget Resolve(BuildTarget target, float fps)
+        {
+            var selected = platform;
+            if (selected == GeometryPlatform.ActiveBuildTarget)
+                selected = target == BuildTarget.Android ? GeometryPlatform.Android :
+                    target == BuildTarget.iOS ? GeometryPlatform.iOS : target == BuildTarget.WebGL ? GeometryPlatform.Web :
+                    target.ToString().StartsWith("Standalone", StringComparison.Ordinal) ? GeometryPlatform.Desktop :
+                    IsConsoleTarget(target.ToString()) ? GeometryPlatform.Console : GeometryPlatform.Custom;
+            if (selected == GeometryPlatform.Custom)
+                return new GeometryBudget(triangleBudget, vertexBudget, $"Custom · {targetDevice}".TrimEnd(' ', '·'));
+
+            bool desktop = selected == GeometryPlatform.Desktop || selected == GeometryPlatform.Console;
+            int low = fps == 30 ? (desktop ? 3000000 : 300000) : (desktop ? 1500000 : 150000);
+            int high = fps == 30 ? (desktop ? 6000000 : 600000) : (desktop ? 4000000 : 350000);
+            if (fps != 30 && fps != 60)
+            {
+                low = Mathf.RoundToInt(low * 60 / fps);
+                high = Mathf.RoundToInt(high * 60 / fps);
+            }
+            int triangles = low + (high - low) / 2;
+            bool proxy = selected == GeometryPlatform.Web || selected == GeometryPlatform.StandaloneXR;
+            string origin = proxy ? "Mobile proxy" : desktop ? "PDF PC/console tier" : "PDF mid-range mobile tier";
+            return new GeometryBudget(triangles, Mathf.RoundToInt(triangles * 1.15f),
+                $"{selected} · Provisional · {origin} · {low:N0}–{high:N0} tris" +
+                (fps == 30 || fps == 60 ? "" : " · scaled from 60 FPS") + " · vertex budget uses 1.15 verts/tri");
+        }
+
+        internal (long triangles, long vertices) ResolveFrameCounterBudgets(BuildTarget target, float fps)
+        {
+            var mainPass = Resolve(target, fps);
+            double multiplier = float.IsNaN(frameCounterBudgetMultiplier) || float.IsInfinity(frameCounterBudgetMultiplier)
+                ? 2 : Math.Max(1, frameCounterBudgetMultiplier);
+            return ((long)Math.Min(long.MaxValue / 2, Math.Round(mainPass.triangles * multiplier)),
+                (long)Math.Min(long.MaxValue / 2, Math.Round(mainPass.vertices * multiplier)));
+        }
+
+        private static bool IsConsoleTarget(string target) =>
+            target == "PS4" || target == "PS5" || target == "XboxOne" || target == "Switch" ||
+            target.StartsWith("GameCore", StringComparison.Ordinal);
+    }
+
+    internal readonly struct GeometryBudget
+    {
+        internal readonly int triangles, vertices;
+        internal readonly string description;
+        internal GeometryBudget(int triangles, int vertices, string description)
+        {
+            this.triangles = triangles;
+            this.vertices = vertices;
+            this.description = description;
+        }
     }
 
     [Serializable]
@@ -48,6 +102,8 @@ namespace SimulationFidelity
         {
             public string text;
             public string status;
+            public float score;
+            public int weight;
         }
 
         [Serializable]
@@ -154,12 +210,13 @@ namespace SimulationFidelity
 
             result.instances = placed.Count;
             result.lodGroups = groups.Count;
-            result.context = $"{scene.name} · intended target {target} · {targetHz:g} FPS · " +
-                $"{settings.viewWidth} × {settings.viewHeight} · {QualitySettings.names[QualitySettings.GetQualityLevel()]} · " +
+            string selectedTarget = settings.platform == GeometryPlatform.ActiveBuildTarget ? target.ToString() : settings.platform.ToString();
+            result.context = $"{scene.name} · intended target {selectedTarget} · {targetHz:g} FPS · " +
+                $"{settings.viewWidth} × {settings.viewHeight} · Editor quality {QualitySettings.names[QualitySettings.GetQualityLevel()]} · " +
                 $"{(GraphicsSettings.currentRenderPipeline == null ? "Built-in" : GraphicsSettings.currentRenderPipeline.name)} · " +
                 $"LOD bias {QualitySettings.lodBias:g}";
-            if (settings.triangleBudget > 0 || settings.vertexBudget > 0)
-                result.context += $"\nProvisional budget · {settings.targetDevice} · {settings.budgetSource}".TrimEnd(' ', '·');
+            var budget = settings.Resolve(target, targetHz);
+            result.context += "\n" + budget.description;
             foreach (var entry in meshCounts.OrderByDescending(entry => entry.Value.triangles).ThenBy(entry => entry.Key.name, StringComparer.Ordinal))
             {
                 var (tris, verts) = entry.Value;
@@ -225,14 +282,14 @@ namespace SimulationFidelity
                 }
 
                 var sample = SampleView(checkpoint, (float)settings.viewWidth / settings.viewHeight, placed, lodOwners, lodMembers, i);
-                sample.exceedsPeakBudget = (settings.triangleBudget > 0 && sample.triangles > settings.triangleBudget * 1.25) ||
-                    (settings.vertexBudget > 0 && sample.vertices > settings.vertexBudget * 1.25);
+                sample.exceedsPeakBudget = (budget.triangles > 0 && sample.triangles > budget.triangles * 1.25) ||
+                    (budget.vertices > 0 && sample.vertices > budget.vertices * 1.25);
                 result.samples.Add(sample);
             }
             if (result.samples.Count > 0)
             {
-                AddBudgetRows(result.budgets, "Triangles", result.samples.Select(sample => sample.triangles), settings.triangleBudget);
-                AddBudgetRows(result.budgets, "Vertices", result.samples.Select(sample => sample.vertices), settings.vertexBudget);
+                AddBudgetRows(result.budgets, "Triangles", result.samples.Select(sample => sample.triangles), budget.triangles, 40, 20);
+                AddBudgetRows(result.budgets, "Vertices", result.samples.Select(sample => sample.vertices), budget.vertices, 25, 15);
             }
             return result;
         }
@@ -309,15 +366,45 @@ namespace SimulationFidelity
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
-        private static void AddBudgetRows(List<Row> rows, string metric, IEnumerable<long> values, int budget)
+        internal ScoredCheck Score()
+        {
+            var check = new ScoredCheck("Estimated main-pass geometry fits the selected target budget.");
+            var scored = budgets.Where(row => row.weight > 0).ToArray();
+            if (scored.Length == 0)
+            {
+                check.observed = "Geometry needs a camera sample and a configured budget.";
+                return check;
+            }
+            int totalWeight = scored.Sum(row => row.weight);
+            check.Record(scored.All(row => row.status != "fail"), scored.Sum(row => row.score * row.weight) / totalWeight, context);
+            check.observations = scored.Select(row => new ReportObservation(
+                $"{row.text} · {row.status} · {row.score * 100:F1}/100 · {100f * row.weight / totalWeight:g3}% of geometry",
+                row.status)).ToArray();
+            return check;
+        }
+
+        private static void AddBudgetRows(List<Row> rows, string metric, IEnumerable<long> values, int budget,
+            int percentileWeight, int peakWeight)
         {
             long[] counts = values.OrderBy(value => value).ToArray();
             long p95 = counts[(int)Math.Ceiling(.95 * counts.Length) - 1];
             long peak = counts[counts.Length - 1];
-            rows.Add(new Row { text = $"{metric} p95 · {p95:N0}" + (budget > 0 ? $" / {budget:N0} budget · pass ≤85%, fail >100%" : " · budget unset"),
-                status = budget > 0 ? AssetStatus((double)p95 / budget, .85, 1) : "untested" });
-            rows.Add(new Row { text = $"{metric} sampled peak · {peak:N0}" + (budget > 0 ? $" / {budget:N0} budget · pass ≤110%, fail >125%" : " · budget unset"),
-                status = budget > 0 ? AssetStatus((double)peak / budget, 1.10, 1.25) : "untested" });
+            rows.Add(BudgetRow($"{metric} p95", p95, budget, .85, 1, percentileWeight));
+            rows.Add(BudgetRow($"{metric} sampled peak", peak, budget, 1.10, 1.25, peakWeight));
+        }
+
+        private static Row BudgetRow(string label, long count, int budget, double pass, double fail, int weight)
+        {
+            if (budget == 0)
+                return new Row { text = $"{label} · {count:N0} · budget unset", status = "untested" };
+            double ratio = (double)count / budget;
+            return new Row
+            {
+                text = $"{label} · {count:N0} / {budget:N0} budget · pass ≤{pass:P0}, fail >{fail:P0}",
+                status = AssetStatus(ratio, pass, fail),
+                score = Mathf.Clamp01((float)(1 - (ratio - pass) / (2 * fail - pass))),
+                weight = weight
+            };
         }
 
         private static string AssetStatus(double value, double pass, double warn) =>

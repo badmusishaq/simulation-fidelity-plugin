@@ -9,12 +9,16 @@ namespace SimulationFidelity
     {
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll;
+        private bool customProjectFrameRate;
+        [SerializeField] private int referenceQualityChoice;
 
         private void DrawProjectProfile(string target)
         {
-            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode || runningAndroidEmulator))
             {
                 projectProfile = (ProjectFidelityProfile)EditorGUILayout.ObjectField("Profile", projectProfile, typeof(ProjectFidelityProfile), false);
+                if (projectProfile != null)
+                    DrawProjectTarget();
                 if (GUILayout.Button("Create profile asset"))
                     CreateProjectProfile();
                 if (projectProfile != null && GUILayout.Button("Edit profile in Inspector"))
@@ -30,11 +34,18 @@ namespace SimulationFidelity
                     XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
                 using (new EditorGUI.DisabledScope(!validWeights))
                 {
+                    DrawReferenceQuality();
                     if (GUILayout.Button(new GUIContent("Capture rendered baseline",
-                        "Capture the selected scene in Game view, save visual reference ranges, and use them to score this run.")))
+                        "Save the reference quality's rendered Game view. A quality override applies only during reference capture.")))
                         GenerateProjectBaseline(target);
                     if (projectProfile != null && GUILayout.Button("Run project profile"))
                         RunProjectProfile(target);
+                }
+                if (projectProfile != null)
+                {
+                    DrawRenderScaleRunButton(target);
+                    if (projectProfile.scene != null)
+                        DrawTargetDeviceCapture(target);
                 }
             }
             if (!string.IsNullOrEmpty(message))
@@ -56,6 +67,8 @@ namespace SimulationFidelity
             try
             {
                 DrawGeometryBenchmark();
+                DrawRenderScaleRecommendation();
+                DrawDeviceReport();
                 if (run == null)
                     return;
                 DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
@@ -74,6 +87,40 @@ namespace SimulationFidelity
                 });
             }
             finally { EditorGUILayout.EndScrollView(); }
+        }
+
+        private void DrawReferenceQuality()
+        {
+            string[] qualities = new[] { "Current" }.Concat(QualitySettings.names).ToArray();
+            referenceQualityChoice = Mathf.Clamp(referenceQualityChoice, 0, qualities.Length - 1);
+            if (qualities.Length > 3)
+            {
+                referenceQualityChoice = EditorGUILayout.Popup("Reference quality", referenceQualityChoice, qualities);
+                return;
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PrefixLabel("Reference quality");
+                referenceQualityChoice = GUILayout.Toolbar(referenceQualityChoice, qualities);
+            }
+        }
+
+        private void DrawProjectTarget()
+        {
+            using var profile = new SerializedObject(projectProfile);
+            var geometry = profile.FindProperty(nameof(ProjectFidelityProfile.geometryBenchmark));
+            EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.platform)),
+                new GUIContent("Target platform"));
+            ProjectFidelityProfileInspector.DrawTargetFrameRate(profile.FindProperty(nameof(ProjectFidelityProfile.targetHz)),
+                ref customProjectFrameRate);
+            profile.ApplyModifiedProperties();
+            float fps = projectProfile.targetHz;
+            if (Finite(fps) && fps >= 1 && projectProfile.geometryBenchmark != null)
+            {
+                var budget = projectProfile.geometryBenchmark.ResolveFrameCounterBudgets(EditorUserBuildSettings.activeBuildTarget, fps);
+                EditorGUILayout.LabelField($"Rendered budget · {budget.triangles:N0} tris · {budget.vertices:N0} verts",
+                    EditorStyles.wordWrappedMiniLabel);
+            }
         }
 
         private void CreateProjectProfile()
@@ -114,10 +161,9 @@ namespace SimulationFidelity
                 EditorUtility.SetDirty(projectProfile);
                 AssetDatabase.SaveAssetIfDirty(projectProfile);
             }
-            if (projectProfile.visualReferences?.Length > 0 &&
-                !EditorUtility.DisplayDialog("Replace visual references?",
-                    "Capturing replaces the generated visual ranges. Existing triangle and vertex ranges are kept when visual geometry scoring is off.",
-                    "Generate", "Cancel"))
+            if (projectProfile.renderedVisualReference?.frames > 0 &&
+                !EditorUtility.DisplayDialog("Replace rendered reference?",
+                    "Use the next Editor capture as the approved visual reference for this profile.", "Capture", "Cancel"))
                 return;
             RunProjectProfile(target, generateBaseline: true);
         }
@@ -158,8 +204,10 @@ namespace SimulationFidelity
             if (p.scene == null || !ValidChecklist(p.checklist) ||
                 (p.useWarmup && (!Finite(p.warmupSeconds) || p.warmupSeconds < 0)) ||
                 p.frameSamples < 30 || p.frameSamples > 3600 || !Finite(p.targetHz) || p.targetHz < 1 ||
+                !Finite(p.geometryPerformanceWeight) || p.geometryPerformanceWeight < 0 || p.geometryPerformanceWeight > 100 ||
                 !Finite(p.maximumMissPercent) || !Finite(p.zeroScoreMissPercent) ||
                 p.maximumMissPercent < 0 || p.zeroScoreMissPercent > 100 || p.zeroScoreMissPercent <= p.maximumMissPercent ||
+                !Finite(p.timingToleranceMs) || p.timingToleranceMs < 0 || p.timingToleranceMs > 5 ||
                 references.Any(r => r == null || !Finite(r.referenceMinimum) || !Finite(r.referenceMaximum) ||
                     !Finite(r.distanceToZero) || r.referenceMinimum < 0 || r.referenceMaximum < r.referenceMinimum || r.distanceToZero <= 0))
             {
@@ -172,10 +220,19 @@ namespace SimulationFidelity
                 scene = p.scene.name,
                 profileId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(p)),
                 generateBaseline = generateBaseline,
+                requestedReferenceQuality = generateBaseline && referenceQualityChoice > 0 &&
+                    referenceQualityChoice <= QualitySettings.names.Length ? QualitySettings.names[referenceQualityChoice - 1] : null,
+                rasterFloor = p.sharedVisualRasterFloor,
                 scoreVisualGeometry = p.scoreVisualGeometry,
+                approvedOutput = p.renderedVisualReference,
+                requireMatchedFrame = p.requireMatchedVisualFrame,
+                visualCaptureDelaySeconds = p.visualCaptureDelaySeconds,
+                visualUiTimeoutSeconds = p.visualUiTimeoutSeconds,
+                geometryWeight = p.geometryPerformanceWeight / 100,
                 warmup = p.useWarmup ? p.warmupSeconds : 0,
                 frameSamples = p.frameSamples,
                 frameBudget = budget,
+                timingToleranceMs = p.timingToleranceMs,
                 passingMissRate = p.maximumMissPercent / 100,
                 zeroScoreMissRate = p.zeroScoreMissPercent / 100,
                 weights = weights.Select(w => w / 100).ToArray(),
@@ -183,21 +240,59 @@ namespace SimulationFidelity
                 visualReferences = references,
                 result = new ScoredFidelityReport
                 {
-                    target = target, unity = Application.unityVersion,
+                    target = p.geometryBenchmark != null && p.geometryBenchmark.platform != GeometryPlatform.ActiveBuildTarget &&
+                        p.geometryBenchmark.platform != GeometryPlatform.Custom
+                        ? p.geometryBenchmark.platform.ToString() : target, unity = Application.unityVersion,
                     graphics = SystemInfo.graphicsDeviceType.ToString(), capturedUtc = DateTime.UtcNow.ToString("O"),
                     visual = new ScoredCheck("Configured Canvas graphics intersect the viewport and reference ranges pass."),
                     interaction = new ScoredCheck("Configured inputs produce the required movement within their response limits."),
                     procedural = new ScoredCheck("Configured scene objects become active in order."),
-                    performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% of frame intervals exceed {budget:F2} ms.")
+                    performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% of intervals exceed the target period plus pacing tolerance.")
                 }
             };
-            WithErrorHandling(() => SceneRunLauncher.Start(p.scene, target, typeof(ProjectTimingProbe), () =>
+            WithErrorHandling(() =>
             {
-                string data = JsonUtility.ToJson(run);
-                SessionState.SetString(ProjectTimingProbe.ProjectRunKey, data);
-                SessionState.SetString(ProjectTimingProbe.ProjectResultKey, data);
-                SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing the scene in Play Mode");
-            }));
+                run.requiresPlayerCapture = RequiresPlayerCapture(run.result.target);
+                run.interactionTarget = ResolveInteractionTarget(run.result.target, p.mobileInputRequirement);
+                if (run.interactionTarget == InteractionTargetKind.Touch || run.interactionTarget == InteractionTargetKind.TouchOrController)
+                    run.touchCandidate = TargetInputCoverage.HasTouchCandidate(p.scene);
+                if (p.geometryBenchmark != null)
+                    (run.renderedTriangleBudget, run.renderedVertexBudget) = p.geometryBenchmark.ResolveFrameCounterBudgets(
+                        EditorUserBuildSettings.activeBuildTarget, p.targetHz);
+                if (run.geometryWeight > 0)
+                    run.geometryPerformance = CaptureGeometryBenchmark(target).Score();
+                SceneRunLauncher.Start(p.scene, run.result.target, typeof(ProjectTimingProbe), () =>
+                {
+                    string data = JsonUtility.ToJson(run);
+                    SessionState.SetString(ProjectTimingProbe.ProjectRunKey, data);
+                    SessionState.SetString(ProjectTimingProbe.ProjectResultKey, data);
+                    SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing the scene in Play Mode");
+                });
+            });
+        }
+
+        private static bool RequiresPlayerCapture(string target)
+        {
+            if (target == "Desktop")
+                return !EditorUserBuildSettings.activeBuildTarget.ToString().StartsWith("Standalone", StringComparison.Ordinal);
+            return target != EditorUserBuildSettings.activeBuildTarget.ToString() ||
+                !target.StartsWith("Standalone", StringComparison.Ordinal);
+        }
+
+        private static InteractionTargetKind ResolveInteractionTarget(string target, MobileInputRequirement mobile)
+        {
+            if (target == "Android" || target == "iOS")
+            {
+                if (mobile == MobileInputRequirement.AnyConfiguredInput)
+                    return InteractionTargetKind.Default;
+                return mobile == MobileInputRequirement.TouchOrController ? InteractionTargetKind.TouchOrController : InteractionTargetKind.Touch;
+            }
+            if (target == "StandaloneXR")
+                return InteractionTargetKind.XRController;
+            if (target == "Console" || target == "PS4" || target == "PS5" || target == "XboxOne" ||
+                target == "Switch" || target.StartsWith("GameCore", StringComparison.Ordinal))
+                return InteractionTargetKind.Controller;
+            return InteractionTargetKind.Default;
         }
 
         private void CompleteProjectRun()
@@ -211,7 +306,14 @@ namespace SimulationFidelity
             var run = JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (!run.generateBaseline)
                 return;
-            if (run.visualEvidence == null || run.visualReferences == null || run.visualReferences.Length == 0)
+            if (!string.IsNullOrEmpty(run.requestedReferenceQuality) && run.requestedReferenceQuality != run.renderedOutput?.quality)
+            {
+                message = $"Unity did not activate “{run.requestedReferenceQuality}” reference quality. Switch to a build target that includes that quality level.";
+                return;
+            }
+            if (run.visualEvidence == null || run.visualReferences == null || run.visualReferences.Length == 0 ||
+                run.renderedOutput == null || run.renderedOutput.frames != VisualOutputCapture.ExpectedFrames ||
+                !(run.renderedOutput.rasterScale > 0))
             {
                 message = "Baseline capture ended before visual evidence was ready. Wait for Timing captured in Game view.";
                 return;
@@ -226,12 +328,12 @@ namespace SimulationFidelity
             WithErrorHandling(() =>
             {
                 Undo.RecordObject(profile, "Generate visual reference ranges");
-                var savedGeometry = (profile.visualReferences ?? Array.Empty<VisualReferenceCheck>()).Where(reference =>
-                    reference != null && (reference.metric == VisualMetric.DrawnTriangles || reference.metric == VisualMetric.DrawnVertices));
-                profile.visualReferences = run.scoreVisualGeometry ? run.visualReferences : run.visualReferences.Concat(savedGeometry).ToArray();
+                profile.renderedVisualReference = run.renderedOutput;
+                if (profile.visualReferences == null || profile.visualReferences.Length == 0)
+                    profile.visualReferences = run.visualReferences;
                 EditorUtility.SetDirty(profile);
                 AssetDatabase.SaveAssetIfDirty(profile);
-                message = "Baseline ranges saved to the profile.";
+                message = "Rendered reference saved to the profile. Run the target separately to score it.";
             });
         }
 

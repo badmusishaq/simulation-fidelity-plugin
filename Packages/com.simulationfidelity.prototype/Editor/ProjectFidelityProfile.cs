@@ -8,11 +8,41 @@ namespace SimulationFidelity
         public SceneAsset scene;
         public ProjectReplayChecklist checklist = new ProjectReplayChecklist();
         [HideInInspector] public string[] visual;
-        [Tooltip("Optional measured ranges from an approved reference or visual specification.")]
+        [Tooltip("Legacy Editor inventory ranges for diagnostics. Rendered output determines Visual Fidelity.")]
         public VisualReferenceCheck[] visualReferences = new VisualReferenceCheck[0];
-        [Tooltip("Include explicitly approved triangle and vertex ranges in Visual Fidelity. Geometry budgets are reported separately.")]
-        public bool scoreVisualGeometry;
+        [HideInInspector] public VisualOutputCapture renderedVisualReference;
+        [HideInInspector] public PlatformVisualReference[] platformVisualReferences;
+        [HideInInspector] public bool scoreVisualGeometry;
+        [Tooltip("Score a pixel comparison as well. Use a deterministic checkpoint with the same camera pose, aspect ratio and scene state.")]
+        public bool requireMatchedVisualFrame;
+        [Range(0, 120), Tooltip("Extra real-time delay after the startup checkpoint, or after pressing Capture in a player.")]
+        public float visualCaptureDelaySeconds;
+        [Range(0, 120), Tooltip("After the delay, wait for all required graphics to appear together. Zero captures immediately. Missing graphics still fail after the timeout.")]
+        public float visualUiTimeoutSeconds = 5;
+        [Range(0, 2), Tooltip("Shared reference raster floor. 1 means native scene raster density. 0 uses the captured scale. Explicit platform references use their approved scale.")]
+        public float sharedVisualRasterFloor = 1;
+        [Tooltip("Optional Android test package ID. It must differ from the project's application ID. Empty uses the project ID with .xfamcapture appended.")]
+        public string androidCaptureApplicationId;
+
+        [System.Serializable]
+        public sealed class PlatformVisualReference
+        {
+            public string platform;
+            public VisualOutputCapture output;
+        }
+
+        internal VisualOutputCapture ResolveVisualReference(string platform)
+        {
+            foreach (var reference in platformVisualReferences ?? System.Array.Empty<PlatformVisualReference>())
+                if (reference != null && reference.platform == platform && reference.output != null)
+                    return reference.output;
+            return renderedVisualReference;
+        }
+
+        internal float ResolveVisualRasterFloor(string platform) =>
+            ReferenceEquals(ResolveVisualReference(platform), renderedVisualReference) ? sharedVisualRasterFloor : 0;
         public GeometryBenchmarkSettings geometryBenchmark = new GeometryBenchmarkSettings();
+        public MobileInputRequirement mobileInputRequirement;
         [HideInInspector] public string[] interaction;
         [HideInInspector] public string[] procedural;
         public bool useWarmup;
@@ -20,7 +50,10 @@ namespace SimulationFidelity
         [Range(30, 3600)] public int frameSamples = FrameTimingProbe.DefaultSampleCount;
         [Min(1)] public float targetHz = 60;
         [Range(0, 100)] public float maximumMissPercent = 5;
+        [Range(0, 5), Tooltip("Allowed timing jitter above the FPS period, capped at 10% of that period. The raw deadline misses are also shown.")]
+        public float timingToleranceMs = .75f;
         [Range(0.01f, 100)] public float zeroScoreMissPercent = 20;
+        [Range(0, 100)] public float geometryPerformanceWeight = 30;
         public Vector4 weights = new Vector4(25, 25, 25, 25);
         [SerializeField, HideInInspector] internal bool generated;
         [SerializeField, HideInInspector] internal string[] previouslyGeneratedInteractions;
@@ -95,6 +128,7 @@ namespace SimulationFidelity
     internal sealed class ProjectFidelityProfileInspector : UnityEditor.Editor
     {
         private bool showTiming;
+        private bool customFrameRate;
         private bool showDiscovery;
         private int movementCandidate;
         private int inputCandidate;
@@ -108,6 +142,8 @@ namespace SimulationFidelity
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.checklist)),
                 new GUIContent("Automatic checklist"), true);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.mobileInputRequirement)),
+                new GUIContent("Mobile input requirement"));
 
             EditorGUILayout.Space();
             showTiming = EditorGUILayout.Foldout(showTiming, "Performance timing", true);
@@ -115,7 +151,8 @@ namespace SimulationFidelity
             {
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.targetHz)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.geometryPerformanceWeight)),
+                        new GUIContent("Geometry weight (%)"));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.maximumMissPercent)));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.zeroScoreMissPercent)));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.frameSamples)));
@@ -125,13 +162,47 @@ namespace SimulationFidelity
                         EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.warmupSeconds)));
                 }
             }
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.androidCaptureApplicationId)),
+                new GUIContent("Android test application ID"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualReferences)),
                 new GUIContent("Visual reference ranges"), true);
-            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.scoreVisualGeometry)));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.requireMatchedVisualFrame)),
+                new GUIContent("Require matching visual frame"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualCaptureDelaySeconds)),
+                new GUIContent("Visual capture delay (s)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.visualUiTimeoutSeconds)),
+                new GUIContent("Wait for required UI (s)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.sharedVisualRasterFloor)),
+                new GUIContent("Shared raster floor"));
             var geometry = serializedObject.FindProperty(nameof(ProjectFidelityProfile.geometryBenchmark));
-            EditorGUILayout.PropertyField(geometry, true);
+            geometry.isExpanded = EditorGUILayout.Foldout(geometry.isExpanded, "Geometry benchmark", true);
             if (geometry.isExpanded)
-                DrawCheckpointCapture(geometry);
+            {
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    var platform = geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.platform));
+                    EditorGUILayout.PropertyField(platform, new GUIContent("Target platform"));
+                    DrawTargetFrameRate(serializedObject.FindProperty(nameof(ProjectFidelityProfile.targetHz)), ref customFrameRate);
+                    if (platform.enumValueIndex == (int)GeometryPlatform.Custom)
+                    {
+                        EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.targetDevice)));
+                        EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.triangleBudget)));
+                        EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.vertexBudget)));
+                    }
+                    var currentProfile = (ProjectFidelityProfile)target;
+                    if (currentProfile.geometryBenchmark != null && currentProfile.targetHz >= 1 && !float.IsInfinity(currentProfile.targetHz))
+                    {
+                        var budget = currentProfile.geometryBenchmark.Resolve(EditorUserBuildSettings.activeBuildTarget, currentProfile.targetHz);
+                        EditorGUILayout.LabelField($"{budget.triangles:N0} tris · {budget.vertices:N0} verts", EditorStyles.wordWrappedLabel);
+                        EditorGUILayout.LabelField(budget.description, EditorStyles.wordWrappedMiniLabel);
+                    }
+                    EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.viewWidth)));
+                    EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.viewHeight)));
+                    EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.frameCounterBudgetMultiplier)));
+                    EditorGUILayout.PropertyField(geometry.FindPropertyRelative(nameof(GeometryBenchmarkSettings.checkpoints)), true);
+                    DrawCheckpointCapture(geometry);
+                }
+            }
 
             var profile = (ProjectFidelityProfile)target;
             showDiscovery = EditorGUILayout.Foldout(showDiscovery, "Discovered targets and inputs", true);
@@ -175,6 +246,20 @@ namespace SimulationFidelity
             XfamWeightPresets.Draw(serializedObject);
             serializedObject.ApplyModifiedProperties();
             XfamWeightPresets.DrawTotalWarning(profile.weights);
+        }
+
+        internal static void DrawTargetFrameRate(SerializedProperty fps, ref bool customFrameRate)
+        {
+            float[] values = { 30, 60, 72, 90, 120 };
+            string[] labels = { "30 FPS", "60 FPS", "72 FPS", "90 FPS", "120 FPS", "Custom" };
+            int index = System.Array.IndexOf(values, fps.floatValue);
+            if (index < 0 || customFrameRate) index = values.Length;
+            int selection = EditorGUILayout.Popup("Target frame rate", index, labels);
+            customFrameRate = selection == values.Length;
+            if (selection < values.Length)
+                fps.floatValue = values[selection];
+            else
+                EditorGUILayout.PropertyField(fps, new GUIContent("Custom FPS"));
         }
 
         private void DrawCheckpointCapture(SerializedProperty settings)

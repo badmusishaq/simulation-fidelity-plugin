@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace SimulationFidelity
@@ -17,7 +18,13 @@ namespace SimulationFidelity
         {
             public string scene, profileId;
             public float warmup, frameBudget, passingMissRate, zeroScoreMissRate;
+            public float timingToleranceMs;
             public int frameSamples;
+            public float geometryWeight;
+            public ScoredCheck geometryPerformance;
+            public long renderedTriangleBudget, renderedVertexBudget;
+            public InteractionTargetKind interactionTarget;
+            public bool touchCandidate;
             public float[] weights;
             public ScoredFidelityReport result;
             public ProjectReplayChecklist checklist;
@@ -27,9 +34,16 @@ namespace SimulationFidelity
             public ReportObservation[] inputObservations;
             public bool generateBaseline;
             public bool scoreVisualGeometry;
+            public bool requiresPlayerCapture;
+            public bool requireMatchedFrame;
+            public float visualCaptureDelaySeconds, visualUiTimeoutSeconds;
+            public string requestedReferenceQuality;
+            public float rasterFloor;
+            public VisualOutputCapture approvedOutput, renderedOutput;
         }
 
         private string progress;
+        private int? restoreQuality;
         private GUIStyle progressStyle;
         private readonly ProjectReplayKeyboard keyboard = new ProjectReplayKeyboard();
         private readonly ProjectReplayMouse mouse = new ProjectReplayMouse();
@@ -38,29 +52,100 @@ namespace SimulationFidelity
         private IEnumerator Start()
         {
             var run = JsonUtility.FromJson<ProjectRun>(UnityEditor.SessionState.GetString(ProjectRunKey, ""));
+            int referenceLevel = Array.IndexOf(QualitySettings.names, run.requestedReferenceQuality);
+            if (run.generateBaseline && referenceLevel >= 0)
+            {
+                restoreQuality = QualitySettings.GetQualityLevel();
+                QualitySettings.SetQualityLevel(referenceLevel, true);
+            }
             yield return run.checklist.MeasureProcedure(run.result.procedural, SetProgress);
+            SetProgress("Waiting for the startup presentation");
+            bool presentationReady = false;
+            yield return VisualOutputCapture.WaitForStartupPresentation(UnityEngine.SceneManagement.SceneManager.GetActiveScene(),
+                run.checklist.milestoneTimeoutSeconds, ready => presentationReady = ready);
+            if (!presentationReady)
+            {
+                run.result.visual.observed = "Startup presentation did not finish before the checkpoint deadline.";
+                Complete(run);
+                yield break;
+            }
+            SetProgress("Visual · waiting for the capture checkpoint and required UI");
+            progress = null; // Keep the runner's progress overlay out of the measured image.
+            yield return VisualOutputCapture.Measure(UnityEngine.SceneManagement.SceneManager.GetActiveScene(),
+                run.checklist.Graphics, "After Editor activation checks", output => run.renderedOutput = output,
+                run.visualCaptureDelaySeconds, run.visualUiTimeoutSeconds);
+            SetProgress("Visual · collecting texture and scene inventory");
+            try { run.visualEvidence = VisualEvidence.Collect(); }
+            catch (Exception e) { Debug.LogWarning("Simulation Fidelity visual inventory could not be collected: " + e.Message); }
+            if (run.generateBaseline && run.visualEvidence != null)
+                run.visualReferences = run.visualEvidence.CreateBaselineReferences(run.scoreVisualGeometry);
+            MeasureVisual(run);
+            if (run.requiresPlayerCapture)
+                run.result.performance.observed = "Target frame timing requires a player capture on the selected platform.";
+            else if (!run.generateBaseline)
+                yield return MeasurePerformance(run);
+            if (run.generateBaseline)
+            {
+                Complete(run);
+                yield break;
+            }
+            if (run.requiresPlayerCapture)
+            {
+                var missingRoutes = MissingTargetInputRoutes(run.checklist.Interactions, run.interactionTarget, run.touchCandidate);
+                if (missingRoutes.Length > 0)
+                {
+                    run.result.interaction.Record(false, 0, "Required target input coverage is missing in the configured gameplay checks.");
+                    run.result.interaction.observations = missingRoutes.Select(route =>
+                        new ReportObservation($"No compatible target input route · {route}", "fail")).ToArray();
+                }
+                else
+                    run.result.interaction.observed = "Gameplay response requires a player replay on the selected target.";
+                run.result.procedural.status = "untested";
+                run.result.procedural.observed = "Editor activation observations are diagnostic until the player verifies them on this target.";
+            }
+            else
+                yield return MeasureInteractions(run);
+            Complete(run);
+        }
+
+        private IEnumerator MeasurePerformance(ProjectRun run)
+        {
             if (run.warmup > 0)
             {
                 SetProgress($"Performance · warming up for {run.warmup:g} s");
                 yield return new WaitForSecondsRealtime(run.warmup);
             }
             SetProgress($"Performance · sampling frame timing (0/{run.frameSamples})");
+            var renderedTriangles = new List<long>(run.frameSamples);
+            var renderedVertices = new List<long>(run.frameSamples);
             yield return FrameTimingProbe.Measure(run.result.performance, run.frameBudget, run.passingMissRate,
                 run.zeroScoreMissRate, sampleCount: run.frameSamples, sampled: count =>
                 {
+                    renderedTriangles.Add(UnityEditor.UnityStats.triangles);
+                    renderedVertices.Add(UnityEditor.UnityStats.vertices);
                     if (count % 30 == 0 || count == run.frameSamples)
                         SetProgress($"Performance · sampling frame timing ({count}/{run.frameSamples})");
-                });
-            SetProgress("Visual · collecting rendered triangles, vertices and texture inventory");
-            yield return null;
-            try { run.visualEvidence = VisualEvidence.Collect(); }
-            catch (Exception e) { Debug.LogWarning("Simulation Fidelity visual inventory could not be collected: " + e.Message); }
-            if (run.generateBaseline && run.visualEvidence != null)
-                run.visualReferences = run.visualEvidence.CreateBaselineReferences(run.scoreVisualGeometry);
-            yield return MeasureVisual(run);
+                }, toleranceMs: run.timingToleranceMs);
+            var rendered = RenderedGeometry.Score(RenderedGeometry.Summarize(renderedTriangles, renderedVertices),
+                run.renderedTriangleBudget, run.renderedVertexBudget);
+            if (run.geometryWeight > 0)
+                run.result.performance = CombinePerformance(run.result.performance,
+                    rendered.HasScore ? rendered : run.geometryPerformance, run.geometryWeight, rendered.HasScore);
+            else if (rendered.observations != null)
+            {
+                var timingRows = new List<ReportObservation>(run.result.performance.observations ?? Array.Empty<ReportObservation>());
+                foreach (var row in rendered.observations)
+                    timingRows.Add(new ReportObservation(row.text, null));
+                run.result.performance.observations = timingRows.ToArray();
+            }
+        }
+
+        private IEnumerator MeasureInteractions(ProjectRun run)
+        {
             var replays = run.checklist.Interactions;
             var observations = new List<ReportObservation>();
             var inputEvidence = new List<ReportObservation>();
+            var behaviourResults = new List<(MovementReplay replay, ScoredCheck evidence)>();
             float points = 0;
             int behaviourChecks = 0;
             bool allPassed = true, complete = true;
@@ -79,6 +164,7 @@ namespace SimulationFidelity
                     continue;
                 }
                 behaviourChecks++;
+                behaviourResults.Add((replay, evidence));
                 observations.Add(new ReportObservation(line, evidence.status));
                 complete &= evidence.HasScore;
                 allPassed &= evidence.status == "pass";
@@ -90,50 +176,151 @@ namespace SimulationFidelity
                 run.result.interaction.Record(allPassed, points / behaviourChecks, summary);
             else
                 run.result.interaction.observed = behaviourChecks > 0 ? summary : "No gameplay-response checks configured.";
+            if (run.interactionTarget != InteractionTargetKind.Default)
+                ApplyTargetInteraction(run.result.interaction, run.interactionTarget, run.touchCandidate, behaviourResults, observations);
             run.result.interaction.observations = observations.ToArray();
             run.inputObservations = inputEvidence.ToArray();
+        }
+
+        private void Complete(ProjectRun run)
+        {
+            RestoreQuality();
             SetProgress("Complete · opening the XFAM report");
             UnityEditor.SessionState.SetString(ProjectResultKey, JsonUtility.ToJson(run));
             UnityEditor.EditorApplication.ExitPlaymode();
         }
 
-        private IEnumerator MeasureVisual(ProjectRun run)
+        private void OnDestroy() => RestoreQuality();
+
+        private void RestoreQuality()
         {
-            if (run.visualReferences.Length > 0 && run.visualEvidence == null)
+            if (!restoreQuality.HasValue)
+                return;
+            QualitySettings.SetQualityLevel(restoreQuality.Value, true);
+            restoreQuality = null;
+        }
+
+        private static void ApplyTargetInteraction(ScoredCheck check, InteractionTargetKind target, bool touchCandidate,
+            List<(MovementReplay replay, ScoredCheck evidence)> checks, List<ReportObservation> observations)
+        {
+            var coverage = new List<ReportObservation>();
+            bool requiresTouch = target == InteractionTargetKind.Touch || target == InteractionTargetKind.TouchOrController;
+            string required = target == InteractionTargetKind.Touch ? "touch" :
+                target == InteractionTargetKind.TouchOrController ? "touch or controller" :
+                target == InteractionTargetKind.XRController ? "XR controller" : "controller";
+            bool blocked = false, pending = checks.Count == 0, failed = false;
+            float score = 0;
+            int count = 0;
+            foreach (var group in checks.GroupBy(item => item.replay.GameplayRoute, StringComparer.Ordinal))
             {
-                run.result.visual.observed = "Visual reference checks need a rendered inventory.";
-                yield break;
+                var matching = group.Where(item => MatchesTarget(item.replay, target)).ToArray();
+                string name = group.Key;
+                if (matching.Length == 0)
+                {
+                    bool knownIncompatible = group.All(item => item.replay.IsDesktopOnly ||
+                        item.replay.IsController || item.replay.IsXRController || item.replay.IsTouch);
+                    bool missing = knownIncompatible && !(requiresTouch && touchCandidate);
+                    blocked |= missing;
+                    pending |= !missing;
+                    coverage.Add(new ReportObservation(missing
+                        ? $"{name} lacks a configured {required} route. Existing replay bindings are incompatible with this target requirement."
+                        : $"{name} needs a {required} gameplay-response check. Discovery alone cannot verify the route.", missing ? "fail" : "untested"));
+                    continue;
+                }
+
+                pending |= matching.Any(item => !item.evidence.HasScore);
+                failed |= matching.Any(item => item.evidence.status == "fail");
+                score += matching.Sum(item => item.evidence.score);
+                count += matching.Length;
             }
-            var graphics = run.checklist.Graphics;
-            int count = graphics.Length + run.visualReferences.Length;
-            if (count == 0)
+            if (blocked)
+                check.Record(false, 0, $"Required {required} input coverage is missing.");
+            else if (pending || count == 0)
             {
-                run.result.visual.observed = "No Canvas graphics or visual references configured.";
-                yield break;
+                check.status = "untested";
+                check.score = 0;
+                check.observed = $"Required {required} gameplay responses are unverified.";
             }
-            float points = 0;
-            bool passed = true;
+            else
+                check.Record(!failed, score / count, $"Scored {count} compatible {required} gameplay-response checks using simulated controls in the Editor.");
+            check.expected = $"The selected target has a working {required} input route for each configured gameplay response.";
+            observations.InsertRange(0, coverage);
+        }
+
+        public static string[] MissingTargetInputRoutes(IEnumerable<MovementReplay> checks, InteractionTargetKind target, bool touchCandidate)
+        {
+            if (target == InteractionTargetKind.Default ||
+                (touchCandidate && (target == InteractionTargetKind.Touch || target == InteractionTargetKind.TouchOrController)))
+                return Array.Empty<string>();
+            return checks.Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
+                .GroupBy(replay => replay.GameplayRoute, StringComparer.Ordinal)
+                .Where(group => !group.Any(replay => MatchesTarget(replay, target)) &&
+                    group.All(replay => replay.IsDesktopOnly || replay.IsController || replay.IsXRController || replay.IsTouch))
+                .Select(group => group.Key).ToArray();
+        }
+
+        public static bool MatchesTarget(MovementReplay replay, InteractionTargetKind target)
+        {
+            switch (target)
+            {
+                case InteractionTargetKind.Touch: return replay.IsTouch;
+                case InteractionTargetKind.TouchOrController: return replay.IsTouch || replay.IsController;
+                case InteractionTargetKind.Controller: return replay.IsController;
+                case InteractionTargetKind.XRController: return replay.IsXRController;
+                default: return true;
+            }
+        }
+
+        private static ScoredCheck CombinePerformance(ScoredCheck timing, ScoredCheck geometry, float weight, bool measuredGeometry)
+        {
+            float timingWeight = 1 - weight;
+            string geometryLabel = measuredGeometry ? "Measured rendered geometry" : "Estimated geometry (frame counters unavailable)";
+            var result = new ScoredCheck($"Editor frame timing ({timingWeight:P0}) and {geometryLabel.ToLowerInvariant()} ({weight:P0}).");
             var observations = new List<ReportObservation>();
-            int index = 0;
-            foreach (string graphic in graphics)
+            AddPerformanceEvidence(observations, "Editor frame timing", timing, timingWeight);
+            AddPerformanceEvidence(observations, geometryLabel, geometry, weight);
+            result.observations = observations.ToArray();
+            if (geometry != null && geometry.HasScore && (timingWeight == 0 || timing.HasScore))
+                result.Record((timingWeight == 0 || timing.status != "fail") && geometry.status != "fail",
+                    timing.score * timingWeight + geometry.score * weight, "Performance score uses the weighted results below.");
+            else
+                result.observed = "A weighted performance component has insufficient evidence.";
+            return result;
+        }
+
+        private static void AddPerformanceEvidence(List<ReportObservation> rows, string label, ScoredCheck check, float weight)
+        {
+            if (check == null)
+                return;
+            string score = check.HasScore ? $"{check.score * 100:F2}/100 · {check.score * weight * 100:F2} points" : "Untested";
+            rows.Add(new ReportObservation($"{label} · {weight:P0} weight · {score}", weight > 0 ? check.status : null));
+            if (!string.IsNullOrEmpty(check.observed))
+                rows.Add(new ReportObservation(check.observed, null));
+            if (check.observations != null)
+                rows.AddRange(check.observations);
+        }
+
+        private static void MeasureVisual(ProjectRun run)
+        {
+            var check = VisualOutputScore.Evaluate(run.generateBaseline ? null : run.approvedOutput,
+                run.renderedOutput, run.requireMatchedFrame, run.rasterFloor);
+            var rows = new List<ReportObservation>(check.observations ?? Array.Empty<ReportObservation>());
+            if (!run.generateBaseline && run.visualEvidence != null)
             {
-                SetProgress($"Visual {++index}/{count} · checking visibility of {graphic}");
-                yield return null;
-                bool visible = ProjectReplayChecklist.GraphicVisible(graphic, out string observation);
-                passed &= visible;
-                if (visible) points++;
-                observations.Add(new ReportObservation(observation, visible ? "pass" : "fail"));
+                foreach (var reference in run.visualReferences)
+                {
+                    float value = run.visualEvidence.Value(reference.metric);
+                    rows.Add(new ReportObservation($"Editor inventory · {reference.metric}: {value:N0}, reference {reference.referenceMinimum:N0}–{reference.referenceMaximum:N0}", null));
+                }
             }
-            foreach (var reference in run.visualReferences)
+            if (run.generateBaseline || run.requiresPlayerCapture)
             {
-                SetProgress($"Visual {++index}/{count} · comparing {reference.metric} to its reference range");
-                yield return null;
-                float gap = reference.DistanceOutside(run.visualEvidence.Value(reference.metric));
-                passed &= gap == 0;
-                points += Mathf.Clamp01(1 - gap / reference.distanceToZero);
+                check.status = "untested";
+                check.observed = run.generateBaseline ? "Reference capture. Run the profile to score a separate observation." :
+                    "Editor output is diagnostic for this target. Capture a player run to score target Visual Fidelity.";
             }
-            run.result.visual.Record(passed, points / count, $"{count} visual checks recorded.");
-            run.result.visual.observations = observations.ToArray();
+            check.observations = rows.ToArray();
+            run.result.visual = check;
         }
 
         private IEnumerator MeasureInteraction(MovementReplay replay, ScoredCheck result)
@@ -231,7 +418,7 @@ namespace SimulationFidelity
         private bool Press(MovementReplay replay, out string problem)
         {
             if (replay.backend == ReplayBackend.InputSystem)
-                return device.TryPress(replay.input, replay.controlValue, out problem);
+                return device.TryPress(replay.input, replay.controlValue, replay.touchPosition, out problem);
             problem = "Native replay requires Windows and focused Game view.";
             if (!keyboard.IsGameFocused())
                 return false;

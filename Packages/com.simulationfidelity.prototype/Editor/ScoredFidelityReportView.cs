@@ -35,7 +35,7 @@ namespace SimulationFidelity
             }
             EditorGUILayout.LabelField("Checks", failed ? "Needs attention" : pending ? "Evidence pending" : "All checks passed");
             EditorGUILayout.LabelField("XFAM score", weights == null || pending ? "Pending" : $"{total * 100:F2} / 100");
-            EditorGUILayout.LabelField("Each contribution is the dimension score multiplied by its weight. Performance uses Editor timing.", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField("Each contribution is the dimension score multiplied by its weight. See Performance details for timing evidence.", EditorStyles.wordWrappedLabel);
             for (int i = 0; i < checks.Length; i++)
             {
                 string summary = checks[i].HasScore ? $"{checks[i].score * 100:F2}/100" : "Pending";

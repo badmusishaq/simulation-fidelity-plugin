@@ -1,0 +1,521 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+namespace SimulationFidelity
+{
+    public sealed partial class FidelityWindow
+    {
+        private const string CaptureAssetPath = "Assets/Resources/" + DevicePerformanceSettings.ResourceName + ".asset";
+        private bool showTargetDeviceCapture;
+        private bool runningAndroidEmulator;
+        private bool showPlayerVisualPreview;
+        private Texture2D playerVisualThumbnail;
+        private string playerVisualThumbnailKey;
+
+        private string DeviceCaptureKey => "SimulationFidelity.DevicePerformance/" +
+            AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
+
+        private void DrawTargetDeviceCapture(string target)
+        {
+            showTargetDeviceCapture = EditorGUILayout.Foldout(showTargetDeviceCapture, "Target device performance", true);
+            if (!showTargetDeviceCapture)
+                return;
+            using (new EditorGUI.IndentLevelScope())
+            {
+                EditorGUILayout.LabelField("Prepare, make a Development Build, then capture in the running scene and import its JSON.", EditorStyles.wordWrappedMiniLabel);
+                if (GUILayout.Button("Prepare device capture"))
+                    WithErrorHandling(() => PrepareDeviceCapture(target));
+                var prepared = AssetDatabase.LoadAssetAtPath<DevicePerformanceSettings>(CaptureAssetPath);
+                if (prepared != null && prepared.armed && GUILayout.Button("Disable capture for future builds"))
+                {
+                    Undo.RecordObject(prepared, "Disable XFAM device capture");
+                    prepared.armed = false;
+                    EditorUtility.SetDirty(prepared);
+                    AssetDatabase.SaveAssetIfDirty(prepared);
+                }
+                if (GUILayout.Button("Import device performance report"))
+                    WithErrorHandling(ImportDeviceCapture);
+                DrawAndroidEmulatorControls(target);
+            }
+        }
+
+        private void DrawAndroidEmulatorControls(string target)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Android emulator smoke test", EditorStyles.miniBoldLabel);
+            EditorGUILayout.LabelField("Uses the official Android SDK. Builds, installs, launches and imports a startup capture. " +
+                "Use one running emulator or one configured virtual device.", EditorStyles.wordWrappedMiniLabel);
+            bool android = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android;
+            bool validWeights = XfamWeightPresets.IsValid(projectProfile.weights);
+            using (new EditorGUI.DisabledScope(runningAndroidEmulator || !android || !validWeights))
+            {
+                if (GUILayout.Button("Build and test on connected Android phone"))
+                    RunAndroidPhone(target);
+                if (GUILayout.Button(runningAndroidEmulator ? "Android emulator test running…" : "Build and test on Android emulator"))
+                    RunAndroidEmulator(target);
+            }
+            if (!android)
+                EditorGUILayout.LabelField("Switch the active build target to Android to enable emulator testing.", EditorStyles.wordWrappedMiniLabel);
+        }
+
+        private void RunAndroidEmulator(string target) => RunAndroid(target, false);
+        private void RunAndroidPhone(string target) => RunAndroid(target, true);
+
+        private async void RunAndroid(string target, bool physical, bool recommend = false)
+        {
+            runningAndroidEmulator = true;
+            var profile = projectProfile;
+            bool locked = false;
+            try
+            {
+                if (recommend && profile.ResolveVisualReference("Android")?.frames != VisualOutputCapture.ExpectedFrames)
+                    throw new InvalidOperationException("Capture a visual reference before recommending a render scale.");
+                var tool = AndroidEmulatorBenchmark.Find();
+                message = physical ? "Looking for an authorized Android phone…" : "Starting or locating the Android emulator…";
+                Repaint();
+                string serial = await Task.Run(physical ? (Func<string>)tool.FindPhone : tool.EnsureRunning);
+                if (this == null || profile != projectProfile || EditorApplication.isPlayingOrWillChangePlaymode ||
+                    EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                    throw new InvalidOperationException("Keep this profile selected in Edit Mode with Android active during the emulator test.");
+                EditorApplication.LockReloadAssemblies();
+                locked = true;
+                message = "Building the Android Development APK…";
+                Repaint();
+                string apk = BuildAndroidCapturePlayer(target, out string token, out string identifier, recommend);
+                message = "Installing, launching and waiting for the automatic startup capture…";
+                Repaint();
+                if (recommend)
+                {
+                    await RecommendRenderScale(tool, serial, apk, identifier, token, profile);
+                    return;
+                }
+                string data = await Task.Run(() => tool.DeployAndRead(serial, apk, identifier, token, physical));
+                var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
+                if (report == null || report.captureToken != token)
+                    throw new IOException("The Android report does not match this run.");
+                report.emulatorDetected |= !physical;
+                StoreDeviceCapture(JsonUtility.ToJson(report), profile);
+                message = physical ? "Android phone capture imported." : "Android emulator startup capture imported.";
+            }
+            catch (Exception exception)
+            {
+                message = exception.Message;
+                Debug.LogException(exception);
+            }
+            finally
+            {
+                runningAndroidEmulator = false;
+                if (this != null) Repaint();
+                if (locked) EditorApplication.UnlockReloadAssemblies();
+            }
+        }
+
+        private string BuildAndroidCapturePlayer(string target, out string token, out string identifier, bool recommend = false)
+        {
+            string scene = AssetDatabase.GetAssetPath(projectProfile.scene);
+            if (string.IsNullOrEmpty(scene))
+                throw new InvalidOperationException("Assign the scene the development player should launch.");
+            var original = AssetDatabase.LoadAssetAtPath<DevicePerformanceSettings>(CaptureAssetPath);
+            string backup = original != null ? EditorJsonUtility.ToJson(original) : null;
+            DevicePerformanceSettings prepared = null;
+            bool appBundle = EditorUserBuildSettings.buildAppBundle;
+            string originalIdentifier = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
+            try
+            {
+                prepared = PrepareDeviceCapture(target, automatic: true);
+                prepared.renderScaleSweep = recommend;
+                EditorUtility.SetDirty(prepared);
+                AssetDatabase.SaveAssetIfDirty(prepared);
+                token = prepared.captureToken;
+                identifier = string.IsNullOrWhiteSpace(projectProfile.androidCaptureApplicationId)
+                    ? originalIdentifier + ".xfamcapture" : projectProfile.androidCaptureApplicationId.Trim();
+                if (identifier == originalIdentifier || !System.Text.RegularExpressions.Regex.IsMatch(identifier,
+                        @"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$"))
+                    throw new InvalidOperationException("Use a valid Android test application ID distinct from the project application ID.");
+                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, identifier);
+                string folder = Path.Combine(Path.GetTempPath(), "SimulationFidelity", "Android", token);
+                Directory.CreateDirectory(folder);
+                string apk = Path.Combine(folder, "XFAM-development.apk");
+                EditorUserBuildSettings.buildAppBundle = false;
+                var scenes = new[] { scene }.Concat(EditorBuildSettings.scenes.Where(entry => entry.enabled && entry.path != scene)
+                    .Select(entry => entry.path)).ToArray();
+                var build = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+                {
+                    scenes = scenes, target = BuildTarget.Android, locationPathName = apk,
+                    options = BuildOptions.Development
+                });
+                if (build.summary.result != BuildResult.Succeeded)
+                    throw new IOException($"The Android Development Build ended with {build.summary.result}. See Unity's Console.");
+                return apk;
+            }
+            finally
+            {
+                EditorUserBuildSettings.buildAppBundle = appBundle;
+                PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, originalIdentifier);
+                if (original != null)
+                {
+                    EditorJsonUtility.FromJsonOverwrite(backup, original);
+                    EditorUtility.SetDirty(original);
+                    AssetDatabase.SaveAssetIfDirty(original);
+                }
+                else if (prepared != null && AssetDatabase.LoadMainAssetAtPath(CaptureAssetPath) == prepared)
+                    AssetDatabase.DeleteAsset(CaptureAssetPath);
+            }
+        }
+
+        private DevicePerformanceSettings PrepareDeviceCapture(string target, bool automatic = false)
+        {
+            var profile = projectProfile;
+            if (profile == null || profile.scene == null || profile.geometryBenchmark == null)
+                throw new InvalidOperationException("Select a profile with a saved scene.");
+            if (!Finite(profile.geometryPerformanceWeight) || profile.geometryPerformanceWeight < 0 || profile.geometryPerformanceWeight > 100 ||
+                !Finite(profile.maximumMissPercent) || profile.maximumMissPercent < 0 || !Finite(profile.zeroScoreMissPercent) ||
+                profile.zeroScoreMissPercent > 100 || profile.zeroScoreMissPercent <= profile.maximumMissPercent ||
+                !Finite(profile.timingToleranceMs) || profile.timingToleranceMs < 0 || profile.timingToleranceMs > 5)
+                throw new InvalidOperationException("Set valid performance weights and timing thresholds in the profile.");
+
+            string scenePath = AssetDatabase.GetAssetPath(profile.scene);
+            var platform = profile.geometryBenchmark.platform;
+            var activeTarget = EditorUserBuildSettings.activeBuildTarget;
+            if ((platform == GeometryPlatform.Android || platform == GeometryPlatform.StandaloneXR) && activeTarget != BuildTarget.Android ||
+                platform == GeometryPlatform.iOS && activeTarget != BuildTarget.iOS ||
+                platform == GeometryPlatform.Web && activeTarget != BuildTarget.WebGL ||
+                platform == GeometryPlatform.Desktop && !activeTarget.ToString().StartsWith("Standalone", StringComparison.Ordinal))
+                throw new InvalidOperationException("Switch Unity's active build target to the selected platform before preparing device capture.");
+            var audit = CaptureGeometryBenchmark(target);
+            var geometry = audit.Score();
+            var capture = AssetDatabase.LoadMainAssetAtPath(CaptureAssetPath);
+            if (capture != null && !(capture is DevicePerformanceSettings))
+                throw new IOException("The capture resource path is already used by another asset.");
+            var settings = capture as DevicePerformanceSettings;
+            bool create = settings == null;
+            if (create)
+                settings = CreateInstance<DevicePerformanceSettings>();
+            else
+                Undo.RecordObject(settings, "Prepare XFAM device capture");
+            settings.profileGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(profile));
+            settings.armed = true;
+            settings.scenePath = scenePath;
+            settings.intendedPlatform = profile.geometryBenchmark.platform == GeometryPlatform.ActiveBuildTarget ||
+                profile.geometryBenchmark.platform == GeometryPlatform.Custom
+                ? target : profile.geometryBenchmark.platform.ToString();
+            settings.targetFps = profile.targetHz;
+            settings.timingToleranceMs = profile.timingToleranceMs;
+            settings.frameSamples = profile.frameSamples;
+            settings.graphicPaths = profile.checklist?.Graphics;
+            settings.visualCaptureDelaySeconds = profile.visualCaptureDelaySeconds;
+            settings.visualUiTimeoutSeconds = profile.visualUiTimeoutSeconds;
+            settings.milestones = profile.checklist?.milestones;
+            settings.milestoneTimeoutSeconds = profile.checklist?.milestoneTimeoutSeconds ?? 30;
+            var interactionTarget = ResolveInteractionTarget(settings.intendedPlatform, profile.mobileInputRequirement);
+            bool touchCandidate = (interactionTarget == InteractionTargetKind.Touch || interactionTarget == InteractionTargetKind.TouchOrController) &&
+                TargetInputCoverage.HasTouchCandidate(profile.scene);
+            settings.missingTargetInputRoutes = ProjectTimingProbe.MissingTargetInputRoutes(
+                profile.checklist?.Interactions ?? Array.Empty<MovementReplay>(), interactionTarget, touchCandidate);
+            settings.playerInteractions = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
+                .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery &&
+                    replay.backend == ReplayBackend.InputSystem && ProjectTimingProbe.MatchesTarget(replay, interactionTarget) &&
+                    replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
+                    Positive(replay.maximumResponseMilliseconds)).ToArray();
+            settings.unverifiedTargetInputRoutes = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
+                .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
+                .Select(replay => replay.GameplayRoute).Distinct(StringComparer.Ordinal)
+                .Except(settings.playerInteractions.Select(replay => replay.GameplayRoute), StringComparer.Ordinal)
+                .Except(settings.missingTargetInputRoutes, StringComparer.Ordinal).ToArray();
+            settings.passingMissRate = profile.maximumMissPercent / 100;
+            settings.zeroScoreMissRate = profile.zeroScoreMissPercent / 100;
+            settings.geometryWeight = profile.geometryPerformanceWeight / 100;
+            settings.geometryStatus = geometry.status;
+            settings.geometryScore = geometry.score;
+            (settings.renderedTriangleBudget, settings.renderedVertexBudget) =
+                profile.geometryBenchmark.ResolveFrameCounterBudgets(activeTarget, profile.targetHz);
+            settings.automaticStartupCapture = automatic;
+            settings.renderScaleSweep = false;
+            settings.captureToken = automatic ? Guid.NewGuid().ToString("N") : null;
+            if (create)
+            {
+                if (!AssetDatabase.IsValidFolder("Assets/Resources"))
+                    AssetDatabase.CreateFolder("Assets", "Resources");
+                AssetDatabase.CreateAsset(settings, CaptureAssetPath);
+            }
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssetIfDirty(settings);
+            message = "Device capture prepared. Build the assigned scene as a Development Build and capture when the workload is ready.";
+            return settings;
+        }
+
+        private void ImportDeviceCapture()
+        {
+            if (projectProfile == null)
+                throw new InvalidOperationException("Select the profile used to prepare the device capture.");
+            string path = EditorUtility.OpenFilePanel("Import XFAM device performance", "", "json");
+            if (string.IsNullOrEmpty(path))
+                return;
+            if (new FileInfo(path).Length > 1024 * 1024)
+                throw new IOException("This file is too large for a device performance capture.");
+            StoreDeviceCapture(File.ReadAllText(path), projectProfile);
+        }
+
+        private void StoreDeviceCapture(string data, ProjectFidelityProfile profile)
+        {
+            var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
+            if (report == null || report.schema != DevicePerformanceCapture.Schema ||
+                report.profileGuid != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(profile)) ||
+                report.scenePath != AssetDatabase.GetAssetPath(profile.scene) || report.frames < 30 || report.frames > 3600 ||
+                string.IsNullOrWhiteSpace(report.platform) || string.IsNullOrWhiteSpace(report.intendedPlatform) ||
+                report.overBudget < 0 || report.overBudget > report.frames || !Finite(report.targetFps) || report.targetFps < 1 ||
+                report.overPacingBudget < 0 || report.overPacingBudget > report.overBudget ||
+                !Finite(report.timingToleranceMs) || report.timingToleranceMs < 0 || report.timingToleranceMs > 5 ||
+                !Finite(report.passingMissRate) || report.passingMissRate < 0 || !Finite(report.zeroScoreMissRate) ||
+                report.zeroScoreMissRate <= report.passingMissRate || report.zeroScoreMissRate > 1 ||
+                !Finite(report.geometryWeight) || report.geometryWeight < 0 || report.geometryWeight > 1 ||
+                !Finite(report.geometryScore) || report.geometryScore < 0 || report.geometryScore > 1)
+                throw new IOException("The capture is invalid or was prepared from a different profile or scene.");
+            string key = "SimulationFidelity.DevicePerformance/" + report.profileGuid;
+            string previousData = SessionState.GetString(key, "");
+            var previous = string.IsNullOrEmpty(previousData) ? null : JsonUtility.FromJson<DevicePerformanceCapture.Report>(previousData);
+            if (previous != null && previous.timestamp != report.timestamp &&
+                previous.scenePath == report.scenePath && previous.device == report.device && previous.graphicsApi == report.graphicsApi &&
+                previous.emulatorDetected == report.emulatorDetected && previous.targetFps == report.targetFps)
+                SessionState.SetString(key + "/Previous", previousData);
+            else if (previous == null || previous.timestamp != report.timestamp)
+                SessionState.EraseString(key + "/Previous");
+            SessionState.SetString(key, data);
+            string directory = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures");
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, report.profileGuid + ".json"), data);
+            projectScroll = Vector2.zero;
+        }
+
+        private void DrawDeviceReport()
+        {
+            string data = SessionState.GetString(DeviceCaptureKey, "");
+            if (string.IsNullOrEmpty(data))
+            {
+                string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
+                string path = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures", guid + ".json");
+                if (File.Exists(path))
+                {
+                    try { data = File.ReadAllText(path); }
+                    catch (IOException) { return; }
+                    SessionState.SetString(DeviceCaptureKey, data);
+                }
+            }
+            if (string.IsNullOrEmpty(data))
+                return;
+            var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
+            if (report == null)
+                return;
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField($"{report.intendedPlatform} player capture", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField($"{report.platform} · {report.device} · {report.cpu} · {report.gpu} · {report.graphicsApi}",
+                EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField($"{report.width} × {report.height} · {report.quality} · Unity {report.unity} · {report.timestamp}",
+                EditorStyles.wordWrappedLabel);
+            int overPacingBudget = report.timingToleranceMs > 0 ? report.overPacingBudget : report.overBudget;
+            float missed = (float)overPacingBudget / report.frames;
+            float timing = FrameTimingProbe.ScoreMissRate(missed, report.passingMissRate, report.zeroScoreMissRate);
+            var renderedGeometry = RenderedGeometry.Score(report.renderedGeometry, report.renderedTriangleBudget, report.renderedVertexBudget);
+            bool measuredGeometry = renderedGeometry.HasScore;
+            float geometryScore = measuredGeometry ? renderedGeometry.score : report.geometryScore;
+            string geometryStatus = measuredGeometry ? renderedGeometry.status : report.geometryStatus;
+            bool targetMatches = MatchesDevicePlatform(report.intendedPlatform, report.platform);
+            bool geometryReady = report.geometryWeight == 0 || (measuredGeometry &&
+                (report.renderedTriangleBudget <= 0 || report.renderedGeometry.triangleSamples > 0) &&
+                (report.renderedVertexBudget <= 0 || report.renderedGeometry.vertexSamples > 0));
+            var visual = VisualOutputScore.Evaluate(projectProfile.ResolveVisualReference(report.intendedPlatform),
+                report.visualOutput, projectProfile.requireMatchedVisualFrame, projectProfile.ResolveVisualRasterFloor(report.intendedPlatform));
+            if (!targetMatches)
+            {
+                visual.status = "untested";
+                visual.observed = "Captured platform differs from the requested platform.";
+            }
+            var performance = new ScoredCheck("Frame pacing and rendered work fit the selected target budgets.");
+            bool performanceFailed = (report.geometryWeight < 1 && missed > report.passingMissRate) ||
+                (report.geometryWeight > 0 && geometryStatus == "fail");
+            if (targetMatches && !report.emulatorDetected && geometryReady)
+                performance.Record(!performanceFailed, timing * (1 - report.geometryWeight) + geometryScore * report.geometryWeight,
+                    "Measured on the matching device.");
+            var procedure = new ScoredCheck("Required activation milestones occur in order on the player.");
+            if (targetMatches && !report.emulatorDetected && report.milestoneCount > 0)
+                procedure.Record(report.milestonesInOrder == report.milestoneCount,
+                    (float)report.milestonesInOrder / report.milestoneCount,
+                    $"{report.milestonesInOrder}/{report.milestoneCount} activation milestones observed in order.");
+            var interaction = new ScoredCheck("Required input reaches a gameplay response on the selected target.");
+            interaction.observed = "No compatible configured player gameplay response has been verified.";
+            if (targetMatches && report.missingTargetInputRoutes != null && report.missingTargetInputRoutes.Length > 0)
+            {
+                interaction.Record(false, 0, "Required target input coverage is missing in the configured gameplay checks.");
+                interaction.observations = report.missingTargetInputRoutes.Select(route =>
+                    new ReportObservation($"No compatible target input route · {route}", "fail")).ToArray();
+            }
+            else if (targetMatches && report.inputObservations != null && report.inputObservations.Length > 0)
+            {
+                var inputChecks = report.inputObservations;
+                if ((report.unverifiedTargetInputRoutes?.Length ?? 0) == 0 &&
+                    inputChecks.All(row => row != null && (row.status == "pass" || row.status == "fail") && Finite(row.score)))
+                    interaction.Record(inputChecks.All(row => row.status == "pass"),
+                        inputChecks.Average(row => Mathf.Clamp01(row.score)), $"{inputChecks.Length} compatible virtual input responses scored on the player.");
+                else
+                    interaction.observed = "At least one configured player response lacks attributable input evidence.";
+                interaction.observations = inputChecks.Where(row => row != null)
+                    .Select(row => new ReportObservation($"{row.label} · {row.detail}", row.status)).ToArray();
+            }
+            if (targetMatches && report.unverifiedTargetInputRoutes?.Length > 0)
+                interaction.observations = (interaction.observations ?? Array.Empty<ReportObservation>()).Concat(
+                    report.unverifiedTargetInputRoutes.Select(route =>
+                        new ReportObservation($"Needs a compatible runnable gameplay replay · {route}", "untested"))).ToArray();
+            DrawPlayerXfam(projectProfile.weights, report, visual, interaction, procedure, performance, dimension =>
+            {
+                if (dimension == 0)
+                    DrawPlayerVisualPreview(report.visualOutput);
+                if (dimension == 3)
+                    DrawPlayerPerformance(report, renderedGeometry, overPacingBudget, missed, geometryScore, geometryStatus);
+            });
+            if (targetMatches && !report.emulatorDetected && report.visualOutput?.frames == VisualOutputCapture.ExpectedFrames &&
+                report.visualOutput.rasterScale > 0 &&
+                GUILayout.Button($"Approve this capture as {report.intendedPlatform} visual reference") &&
+                EditorUtility.DisplayDialog("Approve platform reference?",
+                    "Future captures will compare against this output. Use a capture that represents your intended visual quality.",
+                    "Approve reference", "Cancel"))
+            {
+                Undo.RecordObject(projectProfile, "Approve platform visual reference");
+                projectProfile.platformVisualReferences =
+                    (projectProfile.platformVisualReferences ?? Array.Empty<ProjectFidelityProfile.PlatformVisualReference>())
+                    .Where(reference => reference != null && reference.platform != report.intendedPlatform)
+                    .Append(new ProjectFidelityProfile.PlatformVisualReference { platform = report.intendedPlatform, output = report.visualOutput })
+                    .ToArray();
+                EditorUtility.SetDirty(projectProfile);
+                AssetDatabase.SaveAssetIfDirty(projectProfile);
+            }
+            if (!targetMatches || report.emulatorDetected)
+                EditorGUILayout.HelpBox("This capture is from an emulator or a different platform. Target performance is unverified.", MessageType.Warning);
+        }
+
+        private void DrawPlayerPerformance(DevicePerformanceCapture.Report report, ScoredCheck renderedGeometry,
+            int overPacingBudget, float missed, float geometryScore, string geometryStatus)
+        {
+            DrawObservation($"Frame intervals · {overPacingBudget}/{report.frames} over {1000 / report.targetFps + report.timingToleranceMs:F2} ms · " +
+                $"p95 {report.frameP95Ms:F2} ms · p99 {report.frameP99Ms:F2} ms", missed > report.passingMissRate);
+            if (report.timingToleranceMs > 0)
+                DrawObservation($"Raw deadline misses · {report.overBudget}/{report.frames} over {1000 / report.targetFps:F2} ms · pacing tolerance {report.timingToleranceMs:F2} ms", false);
+            EditorGUILayout.LabelField("Average FPS", report.averageFps > 0
+                ? $"{report.averageFps:F1} actual / {report.targetFps:F1} target" : $"Unavailable / {report.targetFps:F1} target");
+            if (report.displayRefreshHz > 0)
+                EditorGUILayout.LabelField("Unity FPS setting", $"{FormatApplicationTarget(report)} · {report.displayRefreshHz:F1} Hz display");
+            string previousData = SessionState.GetString(DeviceCaptureKey + "/Previous", "");
+            if (!string.IsNullOrEmpty(previousData))
+            {
+                var previous = JsonUtility.FromJson<DevicePerformanceCapture.Report>(previousData);
+                if (previous != null && previous.averageFps > 0)
+                {
+                    EditorGUILayout.LabelField("Previous → current FPS", $"{previous.averageFps:F1} → {report.averageFps:F1} " +
+                        $"({report.averageFps - previous.averageFps:+0.0;-0.0;0.0}) · {report.targetFps:F0} target");
+                    EditorGUILayout.LabelField("Previous → current frame p95", $"{previous.frameP95Ms:F2} → {report.frameP95Ms:F2} ms");
+                    if (previous.gpuSamples > 0 && report.gpuSamples > 0)
+                        EditorGUILayout.LabelField("Previous → current GPU p95", $"{previous.gpuP95Ms:F2} → {report.gpuP95Ms:F2} ms");
+                }
+            }
+            if (report.geometryWeight > 0)
+                DrawObservation($"{(renderedGeometry.HasScore ? "Measured rendered geometry" : "Prepared geometry estimate (diagnostic)")} · " +
+                    $"{geometryScore * 100:F2}/100 · {report.geometryWeight:P0} weight", geometryStatus == "fail");
+            if (renderedGeometry.observations != null)
+                foreach (var row in renderedGeometry.observations)
+                    DrawObservation(row.text, row.status == "fail");
+            EditorGUILayout.LabelField("CPU frame time p95", report.cpuSamples == 0 ? "Unavailable" : $"{report.cpuP95Ms:F2} ms ({report.cpuSamples} samples)");
+            EditorGUILayout.LabelField("GPU frame time p95", report.gpuSamples == 0 ? "Unavailable" : $"{report.gpuP95Ms:F2} ms ({report.gpuSamples} samples)");
+            if (report.mainThreadSamples > 0)
+                EditorGUILayout.LabelField("CPU main-thread work p95", $"{report.mainThreadP95Ms:F2} ms");
+            if (report.renderThreadSamples > 0)
+                EditorGUILayout.LabelField("CPU render-thread work p95", $"{report.renderThreadP95Ms:F2} ms");
+            if (report.presentWaitSamples > 0)
+                EditorGUILayout.LabelField("Main-thread present wait p95", $"{report.presentWaitP95Ms:F2} ms");
+            EditorGUILayout.LabelField("Peak Unity allocations", $"{report.peakUnityAllocationBytes / 1048576.0:F1} MiB");
+            EditorGUILayout.LabelField("Peak system-used memory", report.peakSystemUsedMemoryBytes == 0 ? "Unavailable" :
+                $"{report.peakSystemUsedMemoryBytes / 1048576.0:F1} MiB");
+            EditorGUILayout.LabelField("Reported device memory", $"{report.systemMemoryMiB:N0} MiB system · {report.graphicsMemoryMiB:N0} MiB graphics");
+        }
+
+        private void DrawPlayerVisualPreview(VisualOutputCapture output)
+        {
+            if (string.IsNullOrEmpty(output?.thumbnailRgb))
+                return;
+            showPlayerVisualPreview = EditorGUILayout.Foldout(showPlayerVisualPreview, "Captured visual frame preview", true);
+            if (!showPlayerVisualPreview)
+                return;
+            if (playerVisualThumbnailKey != output.capturedUtc || playerVisualThumbnail == null)
+            {
+                if (playerVisualThumbnail != null)
+                    DestroyImmediate(playerVisualThumbnail);
+                int edge = VisualOutputCapture.ThumbnailEdge;
+                var rgb = new byte[edge * edge * 3];
+                if (!Convert.TryFromBase64String(output.thumbnailRgb, rgb, out int count) || count != rgb.Length)
+                    return;
+                playerVisualThumbnail = new Texture2D(edge, edge, TextureFormat.RGB24, false)
+                    { hideFlags = HideFlags.HideAndDontSave };
+                playerVisualThumbnail.LoadRawTextureData(rgb);
+                playerVisualThumbnail.Apply(false, true);
+                playerVisualThumbnailKey = output.capturedUtc;
+            }
+            float aspect = output.height > 0 ? (float)output.width / output.height : 1;
+            var area = GUILayoutUtility.GetRect(110, 110);
+            Rect image = new Rect(area.x, area.y, Mathf.Min(area.width, 110 * aspect), area.height);
+            GUI.DrawTexture(image, playerVisualThumbnail, ScaleMode.StretchToFill);
+        }
+
+        private void DrawPlayerXfam(Vector4 weights, DevicePerformanceCapture.Report report,
+            ScoredCheck visual, ScoredCheck interaction, ScoredCheck procedure, ScoredCheck performance, Action<int> drawEvidence)
+        {
+            if (!XfamWeightPresets.IsValid(weights))
+            {
+                XfamWeightPresets.DrawTotalWarning(weights);
+                return;
+            }
+
+            var checks = new[] { visual, interaction, procedure, performance };
+            float earned = 0, covered = 0;
+            for (int i = 0; i < checks.Length; i++)
+            {
+                var check = checks[i];
+                if (check.HasScore)
+                {
+                    earned += weights[i] * check.score;
+                    covered += weights[i];
+                }
+                string value = check.HasScore ? $"{check.score * 100:F2}/100 · {weights[i] * check.score:F2}/{weights[i]:F2} XFAM points" : "Pending";
+                int dimension = i;
+                DrawReportDetails($"Player {report.timestamp}", Dimensions[i], $"{Dimensions[i]} · {value}", check,
+                    () => drawEvidence(dimension));
+            }
+            bool complete = Mathf.Abs(covered - 100) < .0001f && !report.emulatorDetected;
+            EditorGUILayout.LabelField(report.emulatorDetected ? "Emulator evidence" : "Target device XFAM",
+                complete ? $"{earned:F2}/100" : $"Pending · {earned:F2} earned of {covered:F2} verified weight points");
+        }
+
+        private static string FormatApplicationTarget(DevicePerformanceCapture.Report report) =>
+            report.applicationTargetFps < 0 ? "Platform default" : $"{report.applicationTargetFps} FPS";
+
+        private static bool MatchesDevicePlatform(string target, string actual)
+        {
+            switch (target)
+            {
+                case "Android": case "StandaloneXR": return actual == "Android";
+                case "iOS": return actual == "IPhonePlayer";
+                case "Web": case "WebGL": return actual == "WebGLPlayer";
+                case "Desktop": return actual == "WindowsPlayer" || actual == "LinuxPlayer" || actual == "OSXPlayer";
+                case "StandaloneWindows": case "StandaloneWindows64": return actual == "WindowsPlayer";
+                case "StandaloneLinux64": return actual == "LinuxPlayer";
+                case "StandaloneOSX": return actual == "OSXPlayer";
+                case "Console": return actual == "PS4" || actual == "PS5" || actual == "XboxOne" ||
+                    actual == "Switch" || actual.StartsWith("GameCore", StringComparison.Ordinal);
+                default: return string.Equals(target, actual, StringComparison.Ordinal);
+            }
+        }
+    }
+}

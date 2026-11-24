@@ -19,20 +19,26 @@ namespace SimulationFidelity
         {
             WithErrorHandling(() =>
             {
-                var settings = projectProfile.geometryBenchmark;
-                if (settings == null || settings.viewWidth < 1 || settings.viewHeight < 1 ||
-                    settings.triangleBudget < 0 || settings.vertexBudget < 0 ||
-                    !Positive(projectProfile.targetHz))
-                    throw new ArgumentException("Set a positive target FPS and view resolution, and non-negative geometry budgets.");
-
-                if (!Enum.TryParse(target, out BuildTarget buildTarget))
-                    buildTarget = EditorUserBuildSettings.activeBuildTarget;
-                geometryReport = GeometryBenchmark.Run(projectProfile, buildTarget);
-                geometryReportProfile = projectProfile;
-                SessionState.SetString(GeometryReportKey(projectProfile), JsonUtility.ToJson(geometryReport));
+                CaptureGeometryBenchmark(target);
                 showGeometryReport = true;
                 projectScroll = Vector2.zero;
             });
+        }
+
+        private GeometryBenchmark CaptureGeometryBenchmark(string target)
+        {
+            var settings = projectProfile.geometryBenchmark;
+            if (settings == null || settings.viewWidth < 1 || settings.viewHeight < 1 ||
+                settings.triangleBudget < 0 || settings.vertexBudget < 0 ||
+                !Finite(projectProfile.targetHz) || projectProfile.targetHz < 1)
+                throw new ArgumentException("Set a target FPS of at least 1, positive view resolution, and non-negative geometry budgets.");
+
+            if (!Enum.TryParse(target, out BuildTarget buildTarget))
+                buildTarget = EditorUserBuildSettings.activeBuildTarget;
+            geometryReport = GeometryBenchmark.Run(projectProfile, buildTarget);
+            geometryReportProfile = projectProfile;
+            SessionState.SetString(GeometryReportKey(projectProfile), JsonUtility.ToJson(geometryReport));
+            return geometryReport;
         }
 
         private void DrawGeometryBenchmark()
@@ -65,6 +71,9 @@ namespace SimulationFidelity
                     EditorGUILayout.HelpBox("Coverage is limited. With fewer than 20 samples, p95 equals the sampled peak.", MessageType.Info);
                 foreach (var row in geometryReport.budgets)
                     DrawGeometryRow(row);
+                var score = geometryReport.Score();
+                if (score.HasScore)
+                    EditorGUILayout.LabelField("Geometry score", $"{score.score * 100:F2}/100");
 
                 showGeometrySamples = EditorGUILayout.Foldout(showGeometrySamples, "Camera sample details", true);
                 if (showGeometrySamples)
