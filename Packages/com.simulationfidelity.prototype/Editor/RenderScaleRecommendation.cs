@@ -34,6 +34,7 @@ namespace SimulationFidelity
 
         private string RenderScaleKey => DeviceCaptureKey + "/RenderScale";
         private bool showFailedScaleTrials;
+        [SerializeField] private bool showRenderScaleReport;
         private int selectedScalePercent;
         private string selectedSweep;
 
@@ -45,7 +46,10 @@ namespace SimulationFidelity
             bool validWeights = XfamWeightPresets.IsValid(projectProfile.weights);
             using (new EditorGUI.DisabledScope(!android || !hasScene || !hasReference || !validWeights))
                 if (GUILayout.Button("Recommend Render Scale"))
+                {
+                    showRenderScaleReport = true;
                     RunAndroid(target, true, recommend: true);
+                }
             string prerequisite = !android ? "Switch the active build target to Android to run the phone sweep."
                 : !hasScene ? "Assign the scene to test."
                 : !hasReference ? "Capture a rendered baseline before running the phone sweep." : null;
@@ -143,23 +147,25 @@ namespace SimulationFidelity
             if (string.IsNullOrEmpty(json))
                 return;
             var run = JsonUtility.FromJson<RenderScaleRun>(json);
-            EditorGUILayout.LabelField("Render scale recommendation", EditorStyles.boldLabel);
+            bool noQualifyingScale = run.complete && run.recommendation <= 0;
+            showRenderScaleReport = DrawReportFoldout(showRenderScaleReport, "Render scale recommendation report", noQualifyingScale);
+            if (!showRenderScaleReport)
+                return;
             EditorGUILayout.LabelField($"{run.scene} · {run.device} · {run.graphicsApi} · {run.quality}", EditorStyles.wordWrappedLabel);
             EditorGUILayout.LabelField("Run started (local time)", FormatLocalReportTime(run.timestamp));
             EditorGUILayout.LabelField($"Visual ≥ {run.minimumVisual:F0}/100 with required graphics and matched image checks passing. " +
                 $"FPS ≥ {run.targetFps * .99:F1}; tolerated deadline misses ≤ {run.maximumMissPercent:F1}%.",
                 EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField(run.recommendation > 0
+            DrawObservation(run.recommendation > 0
                 ? $"Highest tested scale passing twice: {run.recommendation / 100f:F2}"
-                : run.complete ? "No scale qualified." : runningAndroidEmulator ? "Sweep in progress" : "Sweep incomplete.");
+                : run.complete ? "No scale qualified." : runningAndroidEmulator ? "Sweep in progress" : "Sweep incomplete.", noQualifyingScale);
             DrawScaleApplication(run);
             foreach (var row in run.trials.Where(row => row.passes))
                 DrawScaleTrial(row);
             int failed = run.trials.Count(row => !row.passes);
             if (failed > 0)
             {
-                showFailedScaleTrials = EditorGUILayout.Foldout(showFailedScaleTrials, $"Failed trials ({failed})", true,
-                    CreateFailureStyle(EditorStyles.foldout, EditorGUIUtility.isProSkin));
+                showFailedScaleTrials = DrawReportFoldout(showFailedScaleTrials, $"Failed trials ({failed})", failed: true);
                 if (showFailedScaleTrials)
                     foreach (var row in run.trials.Where(row => !row.passes))
                         DrawScaleTrial(row);
@@ -203,14 +209,17 @@ namespace SimulationFidelity
             if (!values.Contains(selectedScalePercent))
                 selectedScalePercent = 0;
             string[] labels = new[] { "Choose a tested scale" }.Concat(candidates.Select(group =>
-                $"{group.Key / 100f:F2} · {(group.Key == run.recommendation ? "Recommended" : group.All(row => row.passes) ? "Passed once" : "Failed trial")}")).ToArray();
+                $"{group.Key / 100f:F2}")).ToArray();
             EditorGUILayout.LabelField($"Target URP asset · {run.quality} · {assetPath}", EditorStyles.wordWrappedMiniLabel);
             selectedScalePercent = EditorGUILayout.IntPopup("Tested render scale", selectedScalePercent, labels, values);
-            using (new EditorGUI.DisabledScope(selectedScalePercent == 0 || runningAndroidEmulator))
+            var selection = candidates.SingleOrDefault(group => group.Key == selectedScalePercent);
+            if (selection != null)
+                DrawObservation(selection.Key == run.recommendation ? "Recommended scale" :
+                    selection.All(row => row.passes) ? "Passed once" : "One or more trials failed", selection.Any(row => !row.passes));
+            using (new EditorGUI.DisabledScope(selection == null || runningAndroidEmulator))
             {
                 if (!GUILayout.Button("Apply to target URP asset"))
                     return;
-                var selection = candidates.Single(group => group.Key == selectedScalePercent);
                 string outcome = selection.Key == run.recommendation ? "" :
                     $"This scale did not qualify for a recommendation. {string.Join("; ", selection.Where(row => !row.passes).Select(row => row.reason).Distinct())}\n\n";
                 float value = selection.Key / 100f;

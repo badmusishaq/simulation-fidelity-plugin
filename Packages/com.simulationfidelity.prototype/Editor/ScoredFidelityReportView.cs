@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -13,8 +14,12 @@ namespace SimulationFidelity
         private readonly HashSet<(string report, string dimension)> expandedReportDetails =
             new HashSet<(string report, string dimension)>();
         private GUIStyle failedObservationStyle;
-        private GUIStyle failedHeadingStyle;
+        private GUIStyle failedHeadingStyle, failedFoldoutStyle;
         private bool failureStylesUseDarkSkin;
+
+        private static bool IsFailure(string status) =>
+            string.Equals(status?.Trim(), "fail", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status?.Trim(), "failed", StringComparison.OrdinalIgnoreCase);
 
         private static string FormatLocalReportTime(string timestamp) =>
             DateTimeOffset.TryParse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant)
@@ -35,25 +40,21 @@ namespace SimulationFidelity
             for (int i = 0; i < checks.Length; i++)
             {
                 pending |= !checks[i].HasScore && (weights == null || weights[i] > 0);
-                failed |= checks[i].status == "fail";
+                failed |= IsFailure(checks[i].status);
                 if (weights != null && checks[i].HasScore)
                     total += weights[i] * checks[i].score;
             }
-            EditorGUILayout.LabelField("Checks", failed ? "Needs attention" : pending ? "Evidence pending" : "All checks passed");
+            DrawObservation(failed ? "Checks · Needs attention" : pending ? "Checks · Evidence pending" : "Checks · All passed", failed);
             EditorGUILayout.LabelField("XFAM score", weights == null || pending ? "Pending" : $"{total * 100:F2} / 100");
-            EditorGUILayout.LabelField("Each contribution is the dimension score multiplied by its weight. See Performance details for timing evidence.", EditorStyles.wordWrappedLabel);
             for (int i = 0; i < checks.Length; i++)
             {
-                string summary = checks[i].HasScore ? $"{checks[i].score * 100:F2}/100" : "Pending";
-                if (weights != null && checks[i].HasScore)
-                    summary += $" · {weights[i] * checks[i].score * 100:F2}/{weights[i] * 100:F2} points";
-                EditorGUILayout.LabelField(Dimensions[i], summary);
-            }
-
-            for (int i = 0; i < checks.Length; i++)
-            {
-                EditorGUILayout.Space();
                 string label = weights == null ? Dimensions[i] : $"{Dimensions[i]} ({weights[i]:P1} weight)";
+                if (checks[i].HasScore)
+                {
+                    label += $" · {checks[i].score * 100:F2}/100";
+                    if (weights != null)
+                        label += $" · {weights[i] * checks[i].score * 100:F2}/{weights[i] * 100:F2} points";
+                }
                 int dimension = i;
                 DrawReportDetails(title, Dimensions[i], label, checks[i], () => drawEvidence?.Invoke(dimension));
             }
@@ -62,10 +63,10 @@ namespace SimulationFidelity
         private void DrawReportDetails(string report, string dimension, string heading, CheckResult check, Action drawEvidence = null)
         {
             EditorGUILayout.LabelField($"{heading} — {ObjectNames.NicifyVariableName(check.status)}",
-                ReportLabelStyle(check.status == "fail", heading: true));
+                ReportLabelStyle(IsFailure(check.status), heading: true));
 
             var key = (report, dimension);
-            if (!EditorGUILayout.Foldout(expandedReportDetails.Contains(key), $"{dimension} report details", true))
+            if (!DrawReportFoldout(expandedReportDetails.Contains(key), $"{dimension} report details", IsFailure(check.status)))
             {
                 expandedReportDetails.Remove(key);
                 return;
@@ -77,14 +78,15 @@ namespace SimulationFidelity
                 EditorGUILayout.LabelField("Expected", EditorStyles.miniBoldLabel);
                 EditorGUILayout.LabelField(check.expected, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.LabelField("Observed", EditorStyles.miniBoldLabel);
-                if (check is ScoredCheck scored && scored.observations != null)
+                if (check is ScoredCheck scored && scored.observations?.Length > 0)
                 {
-                    DrawObservation(check.observed, false);
+                    DrawObservation(check.observed, IsFailure(check.status) &&
+                        !scored.observations.Any(row => row != null && IsFailure(row.status)));
                     foreach (var observation in scored.observations)
-                        DrawObservation(observation.text, observation.status == "fail");
+                        DrawObservation(observation);
                 }
                 else
-                    DrawLegacyObservations(check.observed, check.status == "fail");
+                    DrawLegacyObservations(check.observed, IsFailure(check.status));
                 drawEvidence?.Invoke();
             }
         }
@@ -95,13 +97,28 @@ namespace SimulationFidelity
                 return;
             foreach (string line in text.Split('\n'))
             {
-                bool markedFailed = line.IndexOf(" · fail:", StringComparison.Ordinal) >= 0 ||
+                bool markedFailed = line.IndexOf(" · fail:", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     line.EndsWith(": not visible by the Canvas check.", StringComparison.Ordinal);
-                bool hasIndividualStatus = line.IndexOf(" · pass:", StringComparison.Ordinal) >= 0 ||
-                    line.IndexOf(" · untested:", StringComparison.Ordinal) >= 0 ||
+                bool hasIndividualStatus = line.IndexOf(" · pass:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    line.IndexOf(" · untested:", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     line.EndsWith(": active and intersects the viewport.", StringComparison.Ordinal);
                 DrawObservation(line, markedFailed || (failed && !hasIndividualStatus));
             }
+        }
+
+        private void DrawObservation(ReportObservation observation)
+        {
+            if (observation != null)
+                DrawObservation(observation.text, IsFailure(observation.status));
+        }
+
+        private bool DrawReportFoldout(bool expanded, string title, bool failed = false)
+        {
+            if (!failed)
+                return EditorGUILayout.Foldout(expanded, title, true);
+            RefreshFailureStyles();
+            return EditorGUILayout.Foldout(expanded, title, true,
+                failedFoldoutStyle ??= CreateFailureStyle(EditorStyles.foldout, failureStylesUseDarkSkin));
         }
 
         private void DrawObservation(string text, bool failed)
@@ -116,16 +133,21 @@ namespace SimulationFidelity
             if (!failed)
                 return baseStyle;
 
-            bool darkSkin = EditorGUIUtility.isProSkin;
-            if (failureStylesUseDarkSkin != darkSkin)
-            {
-                failedHeadingStyle = null;
-                failedObservationStyle = null;
-                failureStylesUseDarkSkin = darkSkin;
-            }
+            RefreshFailureStyles();
             if (heading)
-                return failedHeadingStyle ??= CreateFailureStyle(baseStyle, darkSkin);
-            return failedObservationStyle ??= CreateFailureStyle(baseStyle, darkSkin);
+                return failedHeadingStyle ??= CreateFailureStyle(baseStyle, failureStylesUseDarkSkin);
+            return failedObservationStyle ??= CreateFailureStyle(baseStyle, failureStylesUseDarkSkin);
+        }
+
+        private void RefreshFailureStyles()
+        {
+            bool darkSkin = EditorGUIUtility.isProSkin;
+            if (failureStylesUseDarkSkin == darkSkin)
+                return;
+            failedHeadingStyle = null;
+            failedObservationStyle = null;
+            failedFoldoutStyle = null;
+            failureStylesUseDarkSkin = darkSkin;
         }
 
         private static GUIStyle CreateFailureStyle(GUIStyle baseStyle, bool darkSkin)

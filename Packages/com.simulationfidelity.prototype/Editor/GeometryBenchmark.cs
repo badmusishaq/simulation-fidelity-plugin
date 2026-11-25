@@ -104,6 +104,10 @@ namespace SimulationFidelity
             public string status;
             public float score;
             public int weight;
+            public bool meshRatio;
+            public bool ratioMeasured;
+            public double ratio;
+            public SceneLink[] links;
         }
 
         [Serializable]
@@ -114,6 +118,20 @@ namespace SimulationFidelity
             public long triangles;
             public long vertices;
             public bool exceedsPeakBudget;
+        }
+
+        [Serializable]
+        internal sealed class SceneLink
+        {
+            public string id, path;
+        }
+
+        private static SceneLink Link(GameObject obj)
+        {
+            var names = new Stack<string>();
+            for (var node = obj.transform; node != null; node = node.parent)
+                names.Push(node.name);
+            return new SceneLink { id = GlobalObjectId.GetGlobalObjectIdSlow(obj).ToString(), path = string.Join("/", names) };
         }
 
         private sealed class Instance
@@ -158,6 +176,8 @@ namespace SimulationFidelity
             var meshCounts = new Dictionary<Mesh, (long triangles, long vertices)>();
             var spriteCounts = new Dictionary<Sprite, (long triangles, long vertices)>();
             var placed = new List<Instance>();
+            var meshLinks = new Dictionary<Mesh, List<SceneLink>>();
+            var spriteLinks = new Dictionary<Sprite, List<SceneLink>>();
             var groups = new Dictionary<LODGroup, LOD[]>();
             var lodOwners = new Dictionary<Renderer, LODGroup>();
             foreach (var root in roots)
@@ -174,6 +194,7 @@ namespace SimulationFidelity
                         {
                             counts = Count(mesh);
                             meshCounts.Add(mesh, counts);
+                            meshLinks.Add(mesh, new List<SceneLink>());
                         }
                     }
                     else if (renderer is SpriteRenderer sprite && sprite.sprite != null)
@@ -182,6 +203,7 @@ namespace SimulationFidelity
                         {
                             counts = (sprite.sprite.triangles.Length / 3, sprite.sprite.vertices.Length);
                             spriteCounts.Add(sprite.sprite, counts);
+                            spriteLinks.Add(sprite.sprite, new List<SceneLink>());
                         }
                     }
                     else
@@ -190,6 +212,8 @@ namespace SimulationFidelity
                         continue;
                     }
 
+                    var links = mesh != null ? meshLinks[mesh] : spriteLinks[((SpriteRenderer)renderer).sprite];
+                    links.Add(Link(renderer.gameObject));
                     if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || renderer.forceRenderingOff ||
                         renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly)
                         continue;
@@ -225,33 +249,35 @@ namespace SimulationFidelity
                 {
                     text = $"{entry.Key.name} · {tris:N0} tris · {verts:N0} verts" +
                         (tris > 0 ? $" · V/T {ratio:F2}" : " · V/T unavailable"),
-                    status = tris > 0 ? AssetStatus(ratio, 1, 1.75) : "untested"
+                    status = tris > 0 ? AssetStatus(ratio, 1, 1.75) : "untested",
+                    meshRatio = true, ratioMeasured = tris > 0, ratio = ratio, links = meshLinks[entry.Key].ToArray()
                 });
             }
             foreach (var entry in spriteCounts.OrderBy(entry => entry.Key.name, StringComparer.Ordinal))
-                result.assets.Add(new Row { text = $"{entry.Key.name} · sprite · {entry.Value.triangles:N0} tris · {entry.Value.vertices:N0} verts" });
+                result.assets.Add(new Row { text = $"{entry.Key.name} · sprite · {entry.Value.triangles:N0} tris · {entry.Value.vertices:N0} verts", links = spriteLinks[entry.Key].ToArray() });
 
             foreach (var instance in placed.Where(instance => !(instance.renderer is SpriteRenderer) &&
                 instance.triangles > 2000 && !lodOwners.ContainsKey(instance.renderer)))
                 result.assets.Add(new Row { text = $"{instance.renderer.name} · {instance.triangles:N0} tris · no active LOD group. " +
-                    "Review whether distant views would benefit from a simpler mesh.", status = "warning" });
+                    "Review whether distant views would benefit from a simpler mesh.", status = "warning", links = new[] { Link(instance.renderer.gameObject) } });
 
             foreach (var entry in groups)
             {
                 LOD[] levels = entry.Value;
+                var links = new[] { Link(entry.Key.gameObject) };
                 long previous = 0;
                 for (int i = 0; i < levels.Length; i++)
                 {
                     long triangles = CountLod(levels[i], meshCounts);
                     if (i == 0 || previous == 0 || triangles == 0)
                     {
-                        result.assets.Add(new Row { text = $"{entry.Key.name} · LOD {i} · {triangles:N0} mesh tris" });
+                        result.assets.Add(new Row { text = $"{entry.Key.name} · LOD {i} · {triangles:N0} mesh tris", links = links });
                     }
                     else
                     {
                         double reduction = 1 - (double)triangles / previous;
                         result.assets.Add(new Row { text = $"{entry.Key.name} · LOD {i} · {triangles:N0} mesh tris · {reduction:P1} reduction",
-                            status = reduction >= .50 ? "pass" : reduction >= .35 ? "warning" : "fail" });
+                            status = reduction >= .50 ? "pass" : reduction >= .35 ? "warning" : "fail", links = links });
                     }
                     previous = triangles;
                 }

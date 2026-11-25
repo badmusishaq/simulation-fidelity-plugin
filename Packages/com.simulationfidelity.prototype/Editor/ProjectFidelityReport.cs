@@ -10,6 +10,7 @@ namespace SimulationFidelity
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll;
         private bool customProjectFrameRate;
+        [SerializeField] private bool showProfileSetup;
         [SerializeField] private int referenceQualityChoice;
 
         private void DrawProjectProfile(string target)
@@ -19,31 +20,50 @@ namespace SimulationFidelity
                 projectProfile = (ProjectFidelityProfile)EditorGUILayout.ObjectField("Profile", projectProfile, typeof(ProjectFidelityProfile), false);
                 if (projectProfile != null)
                     DrawProjectTarget();
-                if (GUILayout.Button("Create profile asset"))
-                    CreateProjectProfile();
-                if (projectProfile != null && GUILayout.Button("Edit profile in Inspector"))
-                    Selection.activeObject = projectProfile;
-                if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
-                    "Discover Canvas graphics, milestone candidates, movement targets, project input bindings and scene lighting without entering Play Mode.")))
-                    GenerateProjectProfile();
-                using (new EditorGUI.DisabledScope(projectProfile == null || projectProfile.scene == null))
-                    if (GUILayout.Button("Run geometry benchmark in Edit Mode"))
-                        RunGeometryBenchmark(target);
                 bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
                 if (!validWeights)
                     XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
-                using (new EditorGUI.DisabledScope(!validWeights))
+                if (projectProfile == null)
                 {
-                    DrawReferenceQuality();
-                    if (GUILayout.Button(new GUIContent("Capture rendered baseline",
-                        "Save the reference quality's rendered Game view. A quality override applies only during reference capture.")))
-                        GenerateProjectBaseline(target);
-                    if (projectProfile != null && GUILayout.Button("Run project profile"))
-                        RunProjectProfile(target);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        if (GUILayout.Button("Create profile asset"))
+                            CreateProjectProfile();
+                        if (GUILayout.Button("Generate profile in Edit Mode"))
+                            GenerateProjectProfile();
+                    }
                 }
-                if (projectProfile != null)
+                else
                 {
-                    DrawRenderScaleRunButton(target);
+                    using (new EditorGUI.DisabledScope(!validWeights || projectProfile.scene == null))
+                        if (GUILayout.Button("Run project profile"))
+                            RunProjectProfile(target);
+
+                    showProfileSetup = EditorGUILayout.Foldout(showProfileSetup, "Profile setup and references", true);
+                    if (showProfileSetup)
+                    {
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            if (GUILayout.Button("Edit profile in Inspector"))
+                                Selection.activeObject = projectProfile;
+                            if (GUILayout.Button("Create profile asset"))
+                                CreateProjectProfile();
+                        }
+                        if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
+                            "Discover graphics, milestones, movement, input and lighting without entering Play Mode.")))
+                            GenerateProjectProfile();
+                        using (new EditorGUI.DisabledScope(!validWeights))
+                        {
+                            DrawReferenceQuality();
+                            if (GUILayout.Button(new GUIContent("Capture rendered baseline",
+                                "Save a rendered reference. The quality override applies only to this capture.")))
+                                GenerateProjectBaseline(target);
+                        }
+                        using (new EditorGUI.DisabledScope(projectProfile.scene == null))
+                            if (GUILayout.Button("Run geometry benchmark in Edit Mode"))
+                                RunGeometryBenchmark(target);
+                    }
+
                     if (projectProfile.scene != null)
                         DrawTargetDeviceCapture(target);
                 }
@@ -84,7 +104,7 @@ namespace SimulationFidelity
                     EditorGUILayout.LabelField("Input delivery diagnostics", EditorStyles.boldLabel);
                     if (run.inputObservations != null)
                         foreach (var evidence in run.inputObservations)
-                            DrawObservation(evidence.text, evidence.status == "fail");
+                            DrawObservation(evidence);
                     else
                         foreach (string evidence in run.inputEvidence)
                             DrawLegacyObservations(evidence);

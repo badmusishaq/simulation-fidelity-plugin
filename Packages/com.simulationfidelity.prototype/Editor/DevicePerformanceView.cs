@@ -12,7 +12,7 @@ namespace SimulationFidelity
     public sealed partial class FidelityWindow
     {
         private const string CaptureAssetPath = "Assets/Resources/" + DevicePerformanceSettings.ResourceName + ".asset";
-        private bool showTargetDeviceCapture;
+        [SerializeField] private bool showTargetDeviceCapture, showManualDeviceCapture;
         private bool runningAndroidEmulator;
         private bool showPlayerVisualPreview;
         private Texture2D playerVisualThumbnail;
@@ -23,12 +23,26 @@ namespace SimulationFidelity
 
         private void DrawTargetDeviceCapture(string target)
         {
-            showTargetDeviceCapture = EditorGUILayout.Foldout(showTargetDeviceCapture, "Target device performance", true);
+            showTargetDeviceCapture = EditorGUILayout.Foldout(showTargetDeviceCapture, "Device testing", true);
             if (!showTargetDeviceCapture)
                 return;
+
+            bool android = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android;
             using (new EditorGUI.IndentLevelScope())
             {
-                EditorGUILayout.LabelField("Prepare, make a Development Build, then capture in the running scene and import its JSON.", EditorStyles.wordWrappedMiniLabel);
+                using (new EditorGUI.DisabledScope(!android || !XfamWeightPresets.IsValid(projectProfile.weights)))
+                {
+                    if (GUILayout.Button("Build and test on connected Android phone"))
+                        RunAndroidPhone(target);
+                    if (GUILayout.Button("Build and test on Android emulator"))
+                        RunAndroidEmulator(target);
+                }
+                DrawRenderScaleRunButton(target);
+
+                showManualDeviceCapture = EditorGUILayout.Foldout(showManualDeviceCapture, "Manual capture and import", true);
+                if (!showManualDeviceCapture)
+                    return;
+                EditorGUILayout.LabelField("Prepare before making a Development Build. Capture in the running player, then import the report.", EditorStyles.wordWrappedMiniLabel);
                 if (GUILayout.Button("Prepare device capture"))
                     WithErrorHandling(() => PrepareDeviceCapture(target));
                 var prepared = AssetDatabase.LoadAssetAtPath<DevicePerformanceSettings>(CaptureAssetPath);
@@ -41,27 +55,7 @@ namespace SimulationFidelity
                 }
                 if (GUILayout.Button("Import device performance report"))
                     WithErrorHandling(ImportDeviceCapture);
-                DrawAndroidEmulatorControls(target);
             }
-        }
-
-        private void DrawAndroidEmulatorControls(string target)
-        {
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Android emulator smoke test", EditorStyles.miniBoldLabel);
-            EditorGUILayout.LabelField("Uses the official Android SDK. Builds, installs, launches and imports a startup capture. " +
-                "Use one running emulator or one configured virtual device.", EditorStyles.wordWrappedMiniLabel);
-            bool android = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android;
-            bool validWeights = XfamWeightPresets.IsValid(projectProfile.weights);
-            using (new EditorGUI.DisabledScope(runningAndroidEmulator || !android || !validWeights))
-            {
-                if (GUILayout.Button("Build and test on connected Android phone"))
-                    RunAndroidPhone(target);
-                if (GUILayout.Button(runningAndroidEmulator ? "Android emulator test running…" : "Build and test on Android emulator"))
-                    RunAndroidEmulator(target);
-            }
-            if (!android)
-                EditorGUILayout.LabelField("Switch the active build target to Android to enable emulator testing.", EditorStyles.wordWrappedMiniLabel);
         }
 
         private void RunAndroidEmulator(string target) => RunAndroid(target, false);
@@ -345,6 +339,16 @@ namespace SimulationFidelity
             if (targetMatches && !report.emulatorDetected && geometryReady)
                 performance.Record(!performanceFailed, timing * (1 - report.geometryWeight) + geometryScore * report.geometryWeight,
                     "Measured on the matching device.");
+            performance.observations = new[]
+            {
+                new ReportObservation($"Frame intervals · {overPacingBudget}/{report.frames} over {1000 / report.targetFps + report.timingToleranceMs:F2} ms · " +
+                    $"p95 {report.frameP95Ms:F2} ms · p99 {report.frameP99Ms:F2} ms",
+                    missed > report.passingMissRate ? "fail" : "pass"),
+                new ReportObservation($"{(renderedGeometry.HasScore ? "Measured rendered geometry" : "Prepared geometry estimate (diagnostic)")} · " +
+                    $"{geometryScore * 100:F2}/100 · {report.geometryWeight:P0} weight", geometryStatus)
+            };
+            if (report.geometryWeight <= 0)
+                performance.observations = performance.observations.Take(1).ToArray();
             var procedure = new ScoredCheck("Required activation milestones occur in order on the player.");
             if (targetMatches && !report.emulatorDetected && report.milestoneCount > 0)
                 procedure.Record(report.milestonesInOrder == report.milestoneCount,
@@ -382,7 +386,7 @@ namespace SimulationFidelity
                     DrawLightingInventory(report.visualOutput?.lighting, false);
                 }
                 if (dimension == 3)
-                    DrawPlayerPerformance(report, renderedGeometry, overPacingBudget, missed, geometryScore, geometryStatus);
+                    DrawPlayerPerformance(report, renderedGeometry);
             });
             if (targetMatches && !report.emulatorDetected && report.visualOutput?.frames == VisualOutputCapture.ExpectedFrames &&
                 report.visualOutput.rasterScale > 0 &&
@@ -404,11 +408,8 @@ namespace SimulationFidelity
                 EditorGUILayout.HelpBox("This capture is from an emulator or a different platform. Target performance is unverified.", MessageType.Warning);
         }
 
-        private void DrawPlayerPerformance(DevicePerformanceCapture.Report report, ScoredCheck renderedGeometry,
-            int overPacingBudget, float missed, float geometryScore, string geometryStatus)
+        private void DrawPlayerPerformance(DevicePerformanceCapture.Report report, ScoredCheck renderedGeometry)
         {
-            DrawObservation($"Frame intervals · {overPacingBudget}/{report.frames} over {1000 / report.targetFps + report.timingToleranceMs:F2} ms · " +
-                $"p95 {report.frameP95Ms:F2} ms · p99 {report.frameP99Ms:F2} ms", missed > report.passingMissRate);
             if (report.timingToleranceMs > 0)
                 DrawObservation($"Raw deadline misses · {report.overBudget}/{report.frames} over {1000 / report.targetFps:F2} ms · pacing tolerance {report.timingToleranceMs:F2} ms", false);
             EditorGUILayout.LabelField("Average FPS", report.averageFps > 0
@@ -430,12 +431,9 @@ namespace SimulationFidelity
                         EditorGUILayout.LabelField("Previous → current GPU p95", $"{previous.gpuP95Ms:F2} → {report.gpuP95Ms:F2} ms");
                 }
             }
-            if (report.geometryWeight > 0)
-                DrawObservation($"{(renderedGeometry.HasScore ? "Measured rendered geometry" : "Prepared geometry estimate (diagnostic)")} · " +
-                    $"{geometryScore * 100:F2}/100 · {report.geometryWeight:P0} weight", geometryStatus == "fail");
             if (renderedGeometry.observations != null)
                 foreach (var row in renderedGeometry.observations)
-                    DrawObservation(row.text, row.status == "fail");
+                    DrawObservation(row);
             EditorGUILayout.LabelField("CPU frame time p95", report.cpuSamples == 0 ? "Unavailable" : $"{report.cpuP95Ms:F2} ms ({report.cpuSamples} samples)");
             EditorGUILayout.LabelField("GPU frame time p95", report.gpuSamples == 0 ? "Unavailable" : $"{report.gpuP95Ms:F2} ms ({report.gpuSamples} samples)");
             if (report.mainThreadSamples > 0)
@@ -490,20 +488,22 @@ namespace SimulationFidelity
             float earned = 0, covered = 0;
             for (int i = 0; i < checks.Length; i++)
             {
-                var check = checks[i];
-                if (check.HasScore)
-                {
-                    earned += weights[i] * check.score;
-                    covered += weights[i];
-                }
-                string value = check.HasScore ? $"{check.score * 100:F2}/100 · {weights[i] * check.score:F2}/{weights[i]:F2} XFAM points" : "Pending";
-                int dimension = i;
-                DrawReportDetails($"Player {report.timestamp}", Dimensions[i], $"{Dimensions[i]} · {value}", check,
-                    () => drawEvidence(dimension));
+                if (!checks[i].HasScore)
+                    continue;
+                earned += weights[i] * checks[i].score;
+                covered += weights[i];
             }
             bool complete = Mathf.Abs(covered - 100) < .0001f && !report.emulatorDetected;
             EditorGUILayout.LabelField(report.emulatorDetected ? "Emulator evidence" : "Target device XFAM",
                 complete ? $"{earned:F2}/100" : $"Pending · {earned:F2} earned of {covered:F2} verified weight points");
+            for (int i = 0; i < checks.Length; i++)
+            {
+                var check = checks[i];
+                string value = check.HasScore ? $"{check.score * 100:F2}/100 · {weights[i] * check.score:F2}/{weights[i]:F2} points" : "Pending";
+                int dimension = i;
+                DrawReportDetails($"Player {report.timestamp}", Dimensions[i], $"{Dimensions[i]} ({weights[i]:F1}% weight) · {value}", check,
+                    () => drawEvidence(dimension));
+            }
         }
 
         private static string FormatApplicationTarget(DevicePerformanceCapture.Report report) =>

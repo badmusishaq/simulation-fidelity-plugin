@@ -145,10 +145,12 @@ namespace SimulationFidelity
             {
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField(run.id, EditorStyles.boldLabel);
-                EditorGUILayout.LabelField("Scenario result", ScenarioStatus(run));
+                string scenarioStatus = ScenarioStatus(run);
+                DrawObservation($"Scenario result · {scenarioStatus}", IsFailure(scenarioStatus));
                 EditorGUILayout.LabelField("Expected failures",
                     run.expectedFailures.Length == 0 ? "None" : string.Join(", ", run.expectedFailures));
-                EditorGUILayout.LabelField("Fixture expectation", FixtureStatus(run));
+                string fixtureStatus = FixtureStatus(run);
+                DrawObservation($"Fixture expectation · {fixtureStatus}", fixtureStatus == "Unexpected result");
                 DrawReportDetails(run.id, "Visual", "VIS-01 · Visual", run.visual, () => DrawBenchScreenshot(run));
                 DrawReportDetails(run.id, "Interaction", "INT-01 · Interaction", run.interaction);
                 DrawReportDetails(run.id, "Procedural", "PROC-01 · Procedural", run.procedural);
