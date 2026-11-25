@@ -132,7 +132,7 @@ namespace SimulationFidelity
             EditorGUILayout.LabelField("Observed in", report.observedEnvironment);
             if (report.observedEnvironment.StartsWith("Unity Editor", StringComparison.Ordinal))
                 EditorGUILayout.LabelField("Target player timing", "Untested");
-            EditorGUILayout.LabelField("Captured UTC", report.capturedUtc);
+            EditorGUILayout.LabelField("Captured (local time)", FormatLocalReportTime(report.capturedUtc));
             EditorGUILayout.LabelField("Unity and build", $"{report.unityVersion} / {report.buildVersion}");
             EditorGUILayout.LabelField("Hardware", report.hardware, EditorStyles.wordWrappedLabel);
             EditorGUILayout.LabelField("Display and pacing",

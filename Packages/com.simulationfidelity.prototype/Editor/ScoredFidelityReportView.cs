@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEditor;
 using UnityEngine;
 
@@ -15,6 +16,11 @@ namespace SimulationFidelity
         private GUIStyle failedHeadingStyle;
         private bool failureStylesUseDarkSkin;
 
+        private static string FormatLocalReportTime(string timestamp) =>
+            DateTimeOffset.TryParse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant)
+                ? instant.ToLocalTime().ToString("G", CultureInfo.CurrentCulture)
+                : "Unavailable";
+
         private void DrawSceneResult(ScoredFidelityReport result, float[] weights, string title, Action<int> drawEvidence, string variant = null)
         {
             EditorGUILayout.Space();
@@ -22,7 +28,7 @@ namespace SimulationFidelity
             if (!string.IsNullOrEmpty(variant))
                 EditorGUILayout.LabelField("QA variant", variant);
             EditorGUILayout.LabelField($"Unity {result.unity} · {result.graphics} · Editor Play Mode", EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField($"Report target {result.target}. Captured {result.capturedUtc}.", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField($"Report target {result.target}. Captured {FormatLocalReportTime(result.capturedUtc)} (local time).", EditorStyles.wordWrappedLabel);
             var checks = new[] { result.visual, result.interaction, result.procedural, result.performance };
             float total = 0;
             bool pending = false, failed = false;

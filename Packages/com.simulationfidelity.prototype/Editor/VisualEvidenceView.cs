@@ -35,10 +35,17 @@ namespace SimulationFidelity
                 editMode ? "Discovered scene lighting and probes" : "Captured lighting and probes", true);
             if (!expanded)
                 return;
-            DrawObservation($"Active lights · {evidence.realtime} realtime · {evidence.baked} baked · {evidence.mixed} mixed · " +
-                $"{evidence.unknown} unknown mode · {evidence.inactive} inactive", false);
-            DrawObservation($"Bake output recorded on {evidence.completedBakes} lights · " +
-                $"{evidence.shadowCasters} active realtime/mixed lights configured for shadows", false);
+            if (editMode)
+                DrawObservation($"Active authored lights · {evidence.realtime} realtime · {evidence.baked} baked · {evidence.mixed} mixed · " +
+                    $"{evidence.unknown} unknown mode · {evidence.inactive} inactive", false);
+            else
+            {
+                var active = (evidence.lights ?? System.Array.Empty<LightingEvidence.LightEntry>()).Where(light => light.active).ToArray();
+                DrawObservation($"Active lights · {active.Count(light => light.bakedOutput && light.mode == "Baked")} with baked output · " +
+                    $"{active.Count(light => light.bakedOutput && light.mode == "Mixed")} with mixed bake output · " +
+                    $"{active.Count(light => !light.bakedOutput)} without recorded bake output · {evidence.inactive} inactive", false);
+            }
+            DrawObservation($"Bake output recorded on {evidence.completedBakes} lights", false);
             DrawObservation($"Classic light probes · {evidence.probeGroups} authored groups · {evidence.probePositions} authored positions · " +
                 $"{evidence.probeEnabledRenderers} active renderers configured for light probes", false);
             if (!editMode)
@@ -48,20 +55,21 @@ namespace SimulationFidelity
             DrawObservation($"Reflection probes · {evidence.bakedReflections} baked · {evidence.realtimeReflections} realtime " +
                 $"({evidence.everyFrameReflections} every frame) · {evidence.customReflections} custom · " +
                 $"{evidence.inactiveReflections} inactive · {evidence.disabledOrUnassignedReflections} active baked/custom without a texture", false);
-            foreach (var light in evidence.lights ?? System.Array.Empty<LightingEvidence.LightEntry>())
-                DrawObservation($"{light.path} · {light.type} / {light.mode} · {(light.active ? "active" : "inactive")} · " +
-                    $"intensity {light.intensity:G4} · shadows {light.shadows}", false);
-            if (!editMode && projectProfile.discoveredLighting?.lights != null && evidence.lights != null)
+            var authored = projectProfile.discoveredLighting;
+            var authoredModes = !editMode && !string.IsNullOrEmpty(evidence.scenePath) && authored?.lights != null && authored.scenePath == evidence.scenePath
+                ? authored.lights.GroupBy(light => light.path).Where(group => group.Count() == 1)
+                    .ToDictionary(group => group.Key, group => group.First().mode)
+                : null;
+            foreach (var group in (evidence.lights ?? System.Array.Empty<LightingEvidence.LightEntry>()).GroupBy(light => light.path))
             {
-                var authoredModes = projectProfile.discoveredLighting.lights.GroupBy(light => light.path)
-                    .Where(group => group.Count() == 1)
-                    .ToDictionary(group => group.Key, group => group.First().mode);
-                var modeChanges = evidence.lights.GroupBy(light => light.path).Where(group => group.Count() == 1)
-                    .Select(group => group.First())
-                    .Where(light => light.active && authoredModes.TryGetValue(light.path, out string mode) && mode != light.mode);
-                foreach (var light in modeChanges)
-                    DrawObservation($"Light mode changed · {light.path} · {authoredModes[light.path]} authored / " +
-                        $"{light.mode} captured", false);
+                foreach (var light in group)
+                {
+                    string mode = editMode ? $"{light.mode} authored" : light.bakedOutput ? $"{light.mode} bake output" : "no recorded bake output";
+                    if (group.Count() == 1 && authoredModes != null && authoredModes.TryGetValue(light.path, out string authoredMode))
+                        mode = $"{authoredMode} authored · {mode}";
+                    DrawObservation($"{light.path} · {light.type} · {mode} · {(light.active ? "active" : "inactive")} · " +
+                        $"intensity {light.intensity:G4} · shadows {light.shadows}", false);
+                }
             }
             DrawObservation("Lighting affects the Visual score when Require matching visual frame is enabled.", false);
         }

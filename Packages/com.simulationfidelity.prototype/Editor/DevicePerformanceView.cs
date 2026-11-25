@@ -319,7 +319,7 @@ namespace SimulationFidelity
             EditorGUILayout.LabelField($"{report.intendedPlatform} player capture", EditorStyles.boldLabel);
             EditorGUILayout.LabelField($"{report.platform} · {report.device} · {report.cpu} · {report.gpu} · {report.graphicsApi}",
                 EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField($"{report.width} × {report.height} · {report.quality} · Unity {report.unity} · {report.timestamp}",
+            EditorGUILayout.LabelField($"{report.width} × {report.height} · {report.quality} · Unity {report.unity} · {FormatLocalReportTime(report.timestamp)} (local time)",
                 EditorStyles.wordWrappedLabel);
             int overPacingBudget = report.timingToleranceMs > 0 ? report.overPacingBudget : report.overBudget;
             float missed = (float)overPacingBudget / report.frames;

@@ -145,6 +145,7 @@ namespace SimulationFidelity
             var run = JsonUtility.FromJson<RenderScaleRun>(json);
             EditorGUILayout.LabelField("Render scale recommendation", EditorStyles.boldLabel);
             EditorGUILayout.LabelField($"{run.scene} · {run.device} · {run.graphicsApi} · {run.quality}", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField("Run started (local time)", FormatLocalReportTime(run.timestamp));
             EditorGUILayout.LabelField($"Visual ≥ {run.minimumVisual:F0}/100 with required graphics and matched image checks passing. " +
                 $"FPS ≥ {run.targetFps * .99:F1}; tolerated deadline misses ≤ {run.maximumMissPercent:F1}%.",
                 EditorStyles.wordWrappedLabel);

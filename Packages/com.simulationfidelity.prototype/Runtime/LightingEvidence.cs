@@ -11,6 +11,7 @@ namespace SimulationFidelity
     [Serializable]
     public sealed class LightingEvidence
     {
+        public string scenePath;
         public int realtime, mixed, baked, unknown, inactive, shadowCasters, completedBakes;
         public int loadedLightmaps, loadedLightProbes, probeGroups, probePositions, probeEnabledRenderers;
         public int bakedReflections, customReflections, realtimeReflections, inactiveReflections;
@@ -29,14 +30,14 @@ namespace SimulationFidelity
 
         public static LightingEvidence Collect(Scene scene, bool includeLoadedLighting = true)
         {
-            var evidence = new LightingEvidence();
+            var evidence = new LightingEvidence { scenePath = scene.path };
             var lights = new List<LightEntry>();
             foreach (var root in scene.GetRootGameObjects())
             {
                 foreach (var light in root.GetComponentsInChildren<Light>(true))
                 {
                     var output = light.bakingOutput;
-                    var mode = output.lightmapBakeType;
+                    var mode = output.isBaked ? output.lightmapBakeType : (LightmapBakeType)0;
 #if UNITY_EDITOR
                     if (!Application.isPlaying)
                         mode = light.lightmapBakeType;
@@ -52,7 +53,7 @@ namespace SimulationFidelity
                     if (output.isBaked) evidence.completedBakes++;
                     lights.Add(new LightEntry
                     {
-                        path = PathOf(light.transform), type = light.type.ToString(), mode = mode.ToString(),
+                        path = PathOf(light.transform), type = light.type.ToString(), mode = mode == 0 ? "Unverified" : mode.ToString(),
                         shadows = light.shadows.ToString(), active = active, bakedOutput = output.isBaked,
                         intensity = light.intensity, range = light.range, color = light.color
                     });
