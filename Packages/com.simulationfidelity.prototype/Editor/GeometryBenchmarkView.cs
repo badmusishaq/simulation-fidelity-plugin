@@ -14,6 +14,8 @@ namespace SimulationFidelity
         [SerializeField] private bool showGeometryAssets, showAllGeometryFindings;
         private readonly System.Collections.Generic.HashSet<GeometryBenchmark.Row> expandedGeometryInstances = new();
 
+        private GeometryBenchmark.Sample expandedContributorSample;
+
         private static string GeometryReportKey(ProjectFidelityProfile profile) =>
             "SimulationFidelity.GeometryBenchmark/" + AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(profile));
 
@@ -38,6 +40,7 @@ namespace SimulationFidelity
             if (!Enum.TryParse(target, out BuildTarget buildTarget))
                 buildTarget = EditorUserBuildSettings.activeBuildTarget;
             expandedGeometryInstances.Clear();
+            expandedContributorSample = null;
             geometryReport = GeometryBenchmark.Run(projectProfile, buildTarget);
             geometryReportProfile = projectProfile;
             SessionState.SetString(GeometryReportKey(projectProfile), JsonUtility.ToJson(geometryReport));
@@ -49,6 +52,7 @@ namespace SimulationFidelity
             if (geometryReportProfile != projectProfile)
             {
                 expandedGeometryInstances.Clear();
+                expandedContributorSample = null;
                 geometryReportProfile = projectProfile;
                 string data = SessionState.GetString(GeometryReportKey(projectProfile), "");
                 geometryReport = string.IsNullOrEmpty(data) ? null : JsonUtility.FromJson<GeometryBenchmark>(data);
@@ -91,12 +95,56 @@ namespace SimulationFidelity
                 showGeometrySamples = DrawReportFoldout(showGeometrySamples, "Camera sample details", geometryReport.samples.Any(sample => sample.exceedsPeakBudget));
                 if (showGeometrySamples)
                     foreach (var sample in geometryReport.samples)
-                        DrawObservation($"{sample.name} {sample.position} · {sample.triangles:N0} tris · {sample.vertices:N0} verts" +
-                            (sample.exceedsPeakBudget ? " · exceeds the peak limit" : ""), sample.exceedsPeakBudget);
+                        DrawGeometrySample(sample);
 
                 showGeometryAssets = DrawReportFoldout(showGeometryAssets, "Geometry Diagnostics", geometryReport.assets.Any(row => IsFailure(row.status)));
                 if (showGeometryAssets)
                     DrawGeometryAudit();
+            }
+        }
+
+        private void DrawGeometrySample(GeometryBenchmark.Sample sample)
+        {
+            string label = $"{sample.name} {sample.position} · {sample.triangles:N0} tris · {sample.vertices:N0} verts";
+            if (sample.exceedsPeakBudget)
+                label += " · exceeds the peak limit";
+            else if (sample.exceedsBudget)
+                label += " · over target budget";
+
+            if ((sample.contributors?.Length ?? 0) == 0)
+            {
+                DrawObservation(label, sample.exceedsPeakBudget);
+                return;
+            }
+
+            bool expanded = expandedContributorSample == sample;
+            if (DrawReportFoldout(expanded, label, sample.exceedsPeakBudget) != expanded)
+                expandedContributorSample = expanded ? null : sample;
+            if (expandedContributorSample != sample)
+                return;
+
+            using (new EditorGUI.IndentLevelScope())
+            {
+                DrawObservation("Estimated main-pass contributions at this viewpoint. Shares are relative to the checkpoint totals.", false);
+                DrawTopContributors("Top triangle contributors", sample.contributors.OrderByDescending(item => item.triangles), sample.triangles, true);
+                DrawTopContributors("Top vertex contributors", sample.contributors.OrderByDescending(item => item.vertices), sample.vertices, false);
+            }
+        }
+
+        private void DrawTopContributors(string title, System.Collections.Generic.IEnumerable<GeometryBenchmark.Contribution> contributors,
+            long total, bool rankByTriangles)
+        {
+            if (total <= 0)
+                return;
+            EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+            int rank = 0;
+            foreach (var item in contributors.Take(GeometryBenchmark.ContributorLimit))
+            {
+                long count = rankByTriangles ? item.triangles : item.vertices;
+                if (count == 0)
+                    break;
+                DrawGeometryLink(item.link, $"{item.link.path} · {item.triangles:N0} tris · {item.vertices:N0} verts · {(double)count / total:P1} of view",
+                    false, ++rank);
             }
         }
 

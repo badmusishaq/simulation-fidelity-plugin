@@ -118,6 +118,17 @@ namespace SimulationFidelity
             public long triangles;
             public long vertices;
             public bool exceedsPeakBudget;
+            public bool exceedsBudget;
+            public Contribution[] contributors;
+        }
+
+        internal const int ContributorLimit = 10;
+
+        [Serializable]
+        internal sealed class Contribution
+        {
+            public SceneLink link;
+            public long triangles, vertices;
         }
 
         [Serializable]
@@ -137,6 +148,7 @@ namespace SimulationFidelity
         private sealed class Instance
         {
             internal Renderer renderer;
+            internal SceneLink link;
             internal Bounds bounds;
             internal int layer;
             internal long triangles;
@@ -213,11 +225,12 @@ namespace SimulationFidelity
                     }
 
                     var links = mesh != null ? meshLinks[mesh] : spriteLinks[((SpriteRenderer)renderer).sprite];
-                    links.Add(Link(renderer.gameObject));
+                    var link = Link(renderer.gameObject);
+                    links.Add(link);
                     if (!renderer.enabled || !renderer.gameObject.activeInHierarchy || renderer.forceRenderingOff ||
                         renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly)
                         continue;
-                    placed.Add(new Instance { renderer = renderer, bounds = renderer.bounds, layer = renderer.gameObject.layer,
+                    placed.Add(new Instance { renderer = renderer, link = link, bounds = renderer.bounds, layer = renderer.gameObject.layer,
                         triangles = counts.triangles, vertices = counts.vertices });
                 }
                 foreach (var group in root.GetComponentsInChildren<LODGroup>(true))
@@ -289,6 +302,7 @@ namespace SimulationFidelity
                         rotation = camera.transform.eulerAngles, fieldOfView = camera.fieldOfView,
                         orthographic = camera.orthographic, orthographicSize = camera.orthographicSize,
                         near = camera.nearClipPlane, far = camera.farClipPlane, layers = camera.cullingMask }).ToArray();
+            var included = new List<Instance>();
             for (int i = 0; i < checkpoints.Length; i++)
             {
                 var checkpoint = checkpoints[i];
@@ -307,7 +321,22 @@ namespace SimulationFidelity
                                 lodMembers.Add(renderer);
                 }
 
-                var sample = SampleView(checkpoint, (float)settings.viewWidth / settings.viewHeight, placed, lodOwners, lodMembers, i);
+                included.Clear();
+                var sample = SampleView(checkpoint, (float)settings.viewWidth / settings.viewHeight, placed, lodOwners, lodMembers, included, i);
+                sample.exceedsBudget = (budget.triangles > 0 && sample.triangles > budget.triangles) ||
+                    (budget.vertices > 0 && sample.vertices > budget.vertices);
+                if (sample.exceedsBudget)
+                {
+                    var objects = included.GroupBy(instance => instance.renderer.gameObject)
+                        .Select(group => new Contribution
+                        {
+                            link = group.First().link,
+                            triangles = group.Sum(instance => instance.triangles),
+                            vertices = group.Sum(instance => instance.vertices)
+                        }).ToArray();
+                    sample.contributors = objects.OrderByDescending(item => item.triangles).Take(ContributorLimit)
+                        .Union(objects.OrderByDescending(item => item.vertices).Take(ContributorLimit)).ToArray();
+                }
                 sample.exceedsPeakBudget = (budget.triangles > 0 && sample.triangles > budget.triangles * 1.25) ||
                     (budget.vertices > 0 && sample.vertices > budget.vertices * 1.25);
                 result.samples.Add(sample);
@@ -362,7 +391,7 @@ namespace SimulationFidelity
         }
 
         private static Sample SampleView(GeometryCheckpoint camera, float aspect, List<Instance> instances,
-            Dictionary<Renderer, LODGroup> owners, HashSet<Renderer> selectedLods, int index)
+            Dictionary<Renderer, LODGroup> owners, HashSet<Renderer> selectedLods, List<Instance> included, int index)
         {
             var projection = camera.orthographic
                 ? Matrix4x4.Ortho(-camera.orthographicSize * aspect, camera.orthographicSize * aspect,
@@ -379,6 +408,7 @@ namespace SimulationFidelity
                     continue;
                 if (owners.ContainsKey(instance.renderer) && !selectedLods.Contains(instance.renderer))
                     continue;
+                included.Add(instance);
                 sample.triangles += instance.triangles;
                 sample.vertices += instance.vertices;
             }
