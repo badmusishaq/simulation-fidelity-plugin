@@ -72,6 +72,35 @@ namespace SimulationFidelity.Tests
             Assert.That(VisualOutputScore.Evaluate(approved, observed, true).status, Is.EqualTo("untested"));
         }
 
+        [Test]
+        public void LightingRegressionUsesTheExistingMatchedImageWeightOnce()
+        {
+            var approved = Capture();
+            var observed = Capture();
+            approved.singleCamera = observed.singleCamera = true;
+            approved.cameraRotation = observed.cameraRotation = Quaternion.identity;
+            var pixels = new byte[VisualOutputCapture.ThumbnailEdge * VisualOutputCapture.ThumbnailEdge * 3];
+            observed.thumbnailRgb = Convert.ToBase64String(pixels);
+            Array.Fill(pixels, (byte)128);
+            approved.thumbnailRgb = Convert.ToBase64String(pixels);
+            approved.lighting = new LightingEvidence
+            {
+                lights = new[] { new LightingEvidence.LightEntry { path = "Key", active = true } }
+            };
+            observed.lighting = new LightingEvidence
+            {
+                lights = new[] { new LightingEvidence.LightEntry { path = "Key", active = false } }
+            };
+
+            var diagnostic = VisualOutputScore.Evaluate(approved, observed);
+            Assert.That(diagnostic.score, Is.EqualTo(1));
+            Assert.That(diagnostic.observations, Has.Some.Matches<ReportObservation>(
+                row => row.text.StartsWith("Lighting configuration changed", StringComparison.Ordinal)));
+            var scored = VisualOutputScore.Evaluate(approved, observed, requireMatchedFrame: true);
+            Assert.That(scored.status, Is.EqualTo("fail"));
+            Assert.That(scored.score, Is.EqualTo(.75f));
+        }
+
         [TestCase(.05f, 1)]
         [TestCase(.125f, .5f)]
         [TestCase(.20f, 0)]

@@ -25,6 +25,7 @@ namespace SimulationFidelity
         public Rect safeArea;
         public string[] graphicsMissing;
         public TextureInput[] textureInputs;
+        public LightingEvidence lighting;
         public GraphicSample[] graphicSamples;
 
         public static IEnumerator WaitForStartupPresentation(Scene scene, float timeoutSeconds, Action<bool> completed)
@@ -170,6 +171,8 @@ namespace SimulationFidelity
             {
                 try { sample.textureInputs = CollectTextureInputs(scene); }
                 catch (Exception error) { Debug.LogWarning("XFAM texture inventory unavailable: " + error.Message); }
+                try { sample.lighting = LightingEvidence.Collect(scene); }
+                catch (Exception error) { Debug.LogWarning("XFAM lighting inventory unavailable: " + error.Message); }
             }
             foreach (string path in graphics)
                 if (!coverage.TryGetValue(path, out float visible) || visible <= 0)

@@ -74,3 +74,11 @@ In the completed report, choose a value in **Tested render scale** and select **
 ### Visual capture timing
 
 In the Fidelity Profile Inspector, **Visual capture delay (s)** adds a fixed real-time wait after the startup checkpoint. **Wait for required UI (s)** then lets the plugin wait for all configured graphic paths to be visible together for 0.2 seconds. The default window is five seconds. Set it to zero to capture at the fixed checkpoint without waiting for the required graphics. When the window expires, XFAM captures the current state and scores the configured checks. A graphic that never appeared remains eligible to fail. The report identifies the delay and whether UI readiness was reached. Use separate checkpoints for graphics intended for different parts of the experience.
+
+### Lighting and probes
+
+**Generate profile in Edit Mode** inventories the assigned scene's authored lights and probes without entering Play Mode. The rendered capture records active lighting, Unity bake output, classic light and reflection probe configuration, and lightmaps loaded for the current scene set. Probe counts and renderer settings describe setup. Adaptive Probe Volume coverage is outside this inventory.
+
+To verify a lighting change, approve a representative visual reference for the target platform, then capture the same viewpoint and projection after the change. XFAM reports matched-frame differences for detected lighting changes. Enable **Require matching visual frame** in the profile to use the existing matched-frame check in the Visual Fidelity score. The comparison measures the whole rendered image.
+
+The device report includes GPU frame-time p95 when Unity provides samples and compares compatible consecutive captures. XFAM enables Frame Timing Stats for automatic Android builds and restores the original setting afterwards. Enable Frame Timing Stats in Player Settings for a manually built development player. For a lighting cost comparison, keep the build, camera, quality, resolution, and workload fixed and vary lighting alone. GPU timing describes the whole frame and carries no additional Performance Fidelity weight.

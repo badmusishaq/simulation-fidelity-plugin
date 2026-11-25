@@ -11,6 +11,7 @@ namespace SimulationFidelity
         [Tooltip("Legacy Editor inventory ranges for diagnostics. Rendered output determines Visual Fidelity.")]
         public VisualReferenceCheck[] visualReferences = new VisualReferenceCheck[0];
         [HideInInspector] public VisualOutputCapture renderedVisualReference;
+        [SerializeField, HideInInspector] internal LightingEvidence discoveredLighting;
         [HideInInspector] public PlatformVisualReference[] platformVisualReferences;
         [HideInInspector] public bool scoreVisualGeometry;
         [Tooltip("Score a pixel comparison as well. Use a deterministic checkpoint with the same camera pose, aspect ratio and scene state.")]

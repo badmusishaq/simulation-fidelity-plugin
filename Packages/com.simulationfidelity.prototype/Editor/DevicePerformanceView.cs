@@ -125,6 +125,7 @@ namespace SimulationFidelity
             string backup = original != null ? EditorJsonUtility.ToJson(original) : null;
             DevicePerformanceSettings prepared = null;
             bool appBundle = EditorUserBuildSettings.buildAppBundle;
+            bool frameTimingStats = PlayerSettings.enableFrameTimingStats;
             string originalIdentifier = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android);
             try
             {
@@ -143,6 +144,7 @@ namespace SimulationFidelity
                 Directory.CreateDirectory(folder);
                 string apk = Path.Combine(folder, "XFAM-development.apk");
                 EditorUserBuildSettings.buildAppBundle = false;
+                PlayerSettings.enableFrameTimingStats = true;
                 var scenes = new[] { scene }.Concat(EditorBuildSettings.scenes.Where(entry => entry.enabled && entry.path != scene)
                     .Select(entry => entry.path)).ToArray();
                 var build = BuildPipeline.BuildPlayer(new BuildPlayerOptions
@@ -157,6 +159,7 @@ namespace SimulationFidelity
             finally
             {
                 EditorUserBuildSettings.buildAppBundle = appBundle;
+                PlayerSettings.enableFrameTimingStats = frameTimingStats;
                 PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, originalIdentifier);
                 if (original != null)
                 {
@@ -374,7 +377,10 @@ namespace SimulationFidelity
             DrawPlayerXfam(projectProfile.weights, report, visual, interaction, procedure, performance, dimension =>
             {
                 if (dimension == 0)
+                {
                     DrawPlayerVisualPreview(report.visualOutput);
+                    DrawLightingInventory(report.visualOutput?.lighting, false);
+                }
                 if (dimension == 3)
                     DrawPlayerPerformance(report, renderedGeometry, overPacingBudget, missed, geometryScore, geometryStatus);
             });
@@ -418,7 +424,9 @@ namespace SimulationFidelity
                     EditorGUILayout.LabelField("Previous → current FPS", $"{previous.averageFps:F1} → {report.averageFps:F1} " +
                         $"({report.averageFps - previous.averageFps:+0.0;-0.0;0.0}) · {report.targetFps:F0} target");
                     EditorGUILayout.LabelField("Previous → current frame p95", $"{previous.frameP95Ms:F2} → {report.frameP95Ms:F2} ms");
-                    if (previous.gpuSamples > 0 && report.gpuSamples > 0)
+                    if (ComparableLightingChange(previous, report))
+                        DrawLightingGpuDelta(previous, report);
+                    else if (previous.gpuSamples > 0 && report.gpuSamples > 0)
                         EditorGUILayout.LabelField("Previous → current GPU p95", $"{previous.gpuP95Ms:F2} → {report.gpuP95Ms:F2} ms");
                 }
             }

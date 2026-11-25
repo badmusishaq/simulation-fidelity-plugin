@@ -84,6 +84,10 @@ namespace SimulationFidelity
                 rows.Add(new ReportObservation($"Matched output mean RGB difference · {difference:P1} actual / 3% allowed · {imageScore:P1} credit",
                     imageScore == 1 ? "pass" : "fail"));
             }
+            if (!requireMatchedFrame && LightingEvidence.HasComparableChange(reference.lighting, actual.lighting))
+                rows.Add(new ReportObservation(TryCompareFrames(reference, actual, out float lightingDifference)
+                    ? $"Lighting configuration changed · matched output mean RGB difference {lightingDifference:P1} (diagnostic)"
+                    : "Lighting configuration changed · matched output unavailable for this viewport and camera", null));
             check.observations = rows.ToArray();
             check.Record(!persistentBlank && passed,
                 persistentBlank ? 0 : normalized,
@@ -118,10 +122,10 @@ namespace SimulationFidelity
             return sum / actual.graphicSamples.Length;
         }
 
-        private static bool TryCompareFrames(VisualOutputCapture reference, VisualOutputCapture actual, out float difference)
+        public static bool TryCompareFrames(VisualOutputCapture reference, VisualOutputCapture actual, out float difference)
         {
             difference = 0;
-            if (!reference.singleCamera || !actual.singleCamera ||
+            if (reference == null || actual == null || !reference.singleCamera || !actual.singleCamera ||
                 reference.height <= 0 || actual.height <= 0 ||
                 Mathf.Abs((float)reference.width / reference.height - (float)actual.width / actual.height) > .01f ||
                 (reference.cameraPosition - actual.cameraPosition).sqrMagnitude > .0001f ||

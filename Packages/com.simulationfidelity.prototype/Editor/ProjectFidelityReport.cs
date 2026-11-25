@@ -24,7 +24,7 @@ namespace SimulationFidelity
                 if (projectProfile != null && GUILayout.Button("Edit profile in Inspector"))
                     Selection.activeObject = projectProfile;
                 if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
-                    "Discover Canvas graphics, milestone candidates, movement targets and project input bindings without entering Play Mode.")))
+                    "Discover Canvas graphics, milestone candidates, movement targets, project input bindings and scene lighting without entering Play Mode.")))
                     GenerateProjectProfile();
                 using (new EditorGUI.DisabledScope(projectProfile == null || projectProfile.scene == null))
                     if (GUILayout.Button("Run geometry benchmark in Edit Mode"))
@@ -66,6 +66,7 @@ namespace SimulationFidelity
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll);
             try
             {
+                DrawLightingInventory(projectProfile.discoveredLighting, true);
                 DrawGeometryBenchmark();
                 DrawRenderScaleRecommendation();
                 DrawDeviceReport();
@@ -74,7 +75,10 @@ namespace SimulationFidelity
                 DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
                 {
                     if (dimension == 0)
+                    {
                         DrawVisualEvidence(run);
+                        DrawLightingInventory(run.renderedOutput?.lighting, false);
+                    }
                     if (dimension != 1 || (run.inputObservations?.Length ?? run.inputEvidence?.Length ?? 0) == 0)
                         return;
                     EditorGUILayout.LabelField("Input delivery diagnostics", EditorStyles.boldLabel);
