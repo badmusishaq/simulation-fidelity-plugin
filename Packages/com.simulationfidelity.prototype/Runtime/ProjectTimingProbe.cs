@@ -33,6 +33,7 @@ namespace SimulationFidelity
             public string[] inputEvidence;
             public ReportObservation[] inputObservations;
             public bool generateBaseline, captureGameplayProcedure;
+            public GameplayProcedureTrace.OutcomeCheck[] gameplayOutcomes;
             public bool scoreVisualGeometry;
             public bool requiresPlayerCapture;
             public bool requireMatchedFrame;
@@ -54,7 +55,7 @@ namespace SimulationFidelity
             var run = JsonUtility.FromJson<ProjectRun>(UnityEditor.SessionState.GetString(ProjectRunKey, ""));
             if (run.captureGameplayProcedure)
             {
-                yield return CaptureGameplayProcedure(run.profileId);
+                yield return CaptureGameplayProcedure(run.profileId, run.gameplayOutcomes);
                 yield break;
             }
             int referenceLevel = Array.IndexOf(QualitySettings.names, run.requestedReferenceQuality);
@@ -113,13 +114,16 @@ namespace SimulationFidelity
             Complete(run);
         }
 
-        private IEnumerator CaptureGameplayProcedure(string profileId)
+        private IEnumerator CaptureGameplayProcedure(string profileId, GameplayProcedureTrace.OutcomeCheck[] outcomes)
         {
-            using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene()))
+            using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), outcomes))
             {
                 SetProgress($"Gameplay procedure capture · play the scenario, then finish in the XFAM window ({trace.report.connections.Count} connections discovered)");
                 while (!UnityEditor.SessionState.GetBool(GameplayProcedureTrace.FinishKey, false))
+                {
+                    trace.SampleOutcomes();
                     yield return null;
+                }
                 UnityEditor.SessionState.SetString(GameplayProcedureTrace.ReportKey + profileId, JsonUtility.ToJson(trace.report));
             }
             UnityEditor.EditorApplication.ExitPlaymode();

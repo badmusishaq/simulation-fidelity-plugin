@@ -10,7 +10,8 @@ namespace SimulationFidelity
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll;
         private bool customProjectFrameRate;
-        [SerializeField] private bool showGameplayProcedure, showProcedureConnections;
+        [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes;
+        [SerializeField] private System.Collections.Generic.List<GameplayProcedureTrace.OutcomeCheck> gameplayOutcomes = new();
         [SerializeField] private bool showProfileSetup;
         [SerializeField] private int referenceQualityChoice;
 
@@ -42,6 +43,7 @@ namespace SimulationFidelity
                     using (new EditorGUI.DisabledScope(projectProfile.scene == null))
                         if (GUILayout.Button("Capture gameplay procedure"))
                             StartGameplayProcedureCapture(target);
+                    DrawGameplayOutcomeSettings();
 
                     showProfileSetup = EditorGUILayout.Foldout(showProfileSetup, "Profile setup and references", true);
                     if (showProfileSetup)
@@ -120,13 +122,55 @@ namespace SimulationFidelity
             finally { EditorGUILayout.EndScrollView(); }
         }
 
+        private void DrawGameplayOutcomeSettings()
+        {
+            showProcedureOutcomes = EditorGUILayout.Foldout(showProcedureOutcomes, "Gameplay outcome checks", true);
+            if (!showProcedureOutcomes)
+                return;
+            using (new EditorGUI.IndentLevelScope())
+            {
+                EditorGUILayout.LabelField("Use a discovered event as the trigger. Set the receiver’s scene path and the boolean state to verify.", EditorStyles.wordWrappedMiniLabel);
+                for (int i = 0; i < gameplayOutcomes.Count; i++)
+                {
+                    var check = gameplayOutcomes[i];
+                    using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                    {
+                        check.trigger = EditorGUILayout.TextField("Trigger event", check.trigger);
+                        check.targetPath = EditorGUILayout.TextField("Target scene path", check.targetPath);
+                        check.animatorParameter = EditorGUILayout.Popup("State source", check.animatorParameter ? 1 : 0,
+                            new[] { "Component boolean field", "Animator boolean parameter" }) == 1;
+                        check.component = check.animatorParameter ? "Animator" : EditorGUILayout.TextField("Component type", check.component);
+                        check.member = EditorGUILayout.TextField(check.animatorParameter ? "Parameter" : "Field name", check.member);
+                        check.expected = EditorGUILayout.Toggle("Expected value", check.expected);
+                        check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
+                        check.seconds = EditorGUILayout.Slider("Window (seconds)", check.seconds, 0, 120);
+                        if (GUILayout.Button("Remove outcome check"))
+                        {
+                            gameplayOutcomes.RemoveAt(i);
+                            break;
+                        }
+                    }
+                }
+                if (GUILayout.Button("Add outcome check"))
+                    gameplayOutcomes.Add(new GameplayProcedureTrace.OutcomeCheck());
+            }
+        }
+
         private string ProcedureProfileId => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
 
         private void StartGameplayProcedureCapture(string target)
         {
             WithErrorHandling(() =>
             {
-                var run = new ProjectTimingProbe.ProjectRun { captureGameplayProcedure = true, profileId = ProcedureProfileId };
+                if (gameplayOutcomes.Any(check => string.IsNullOrWhiteSpace(check.trigger) ||
+                    string.IsNullOrWhiteSpace(check.targetPath) || string.IsNullOrWhiteSpace(check.component) ||
+                    string.IsNullOrWhiteSpace(check.member)))
+                    throw new InvalidOperationException("Complete each gameplay outcome check before capturing.");
+                var run = new ProjectTimingProbe.ProjectRun
+                {
+                    captureGameplayProcedure = true, profileId = ProcedureProfileId,
+                    gameplayOutcomes = gameplayOutcomes.ToArray()
+                };
                 SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
                 {
                     SessionState.SetString(ProjectTimingProbe.ProjectRunKey, JsonUtility.ToJson(run));
@@ -152,7 +196,13 @@ namespace SimulationFidelity
                 return;
 
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Count} event observations", false);
-            DrawObservation("Observed event order and configured receivers. Unexercised paths and receiver outcomes remain unverified. This trace carries no XFAM weight.", false);
+            DrawObservation("Observed event order and configured receivers. Outcome checks verify the configured state on the first trigger occurrence. This trace carries no XFAM weight.", false);
+            if (capture.outcomes != null && capture.outcomes.Count > 0)
+            {
+                EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);
+                foreach (var outcome in capture.outcomes)
+                    DrawObservation($"{ObjectNames.NicifyVariableName(outcome.status)} · {outcome.description} · {outcome.detail}", IsFailure(outcome.status));
+            }
             foreach (var entry in capture.events)
             {
                 var connection = capture.connections[entry.connection];
@@ -169,6 +219,11 @@ namespace SimulationFidelity
                     var connection = capture.connections[i];
                     string status = observed.Contains(i) ? "Observed" : connection.observedByProbe ? "Not observed" : "Event signature unsupported";
                     DrawObservation($"{status} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
+                    if (connection.observedByProbe && !runningAndroidEmulator && GUILayout.Button("Use event for outcome check", EditorStyles.miniButton))
+                    {
+                        gameplayOutcomes.Add(new GameplayProcedureTrace.OutcomeCheck { trigger = connection.source });
+                        showProcedureOutcomes = true;
+                    }
                 }
             }
         }
