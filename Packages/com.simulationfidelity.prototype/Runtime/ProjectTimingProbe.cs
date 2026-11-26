@@ -32,7 +32,7 @@ namespace SimulationFidelity
             public VisualEvidence visualEvidence;
             public string[] inputEvidence;
             public ReportObservation[] inputObservations;
-            public bool generateBaseline;
+            public bool generateBaseline, captureGameplayProcedure;
             public bool scoreVisualGeometry;
             public bool requiresPlayerCapture;
             public bool requireMatchedFrame;
@@ -52,6 +52,11 @@ namespace SimulationFidelity
         private IEnumerator Start()
         {
             var run = JsonUtility.FromJson<ProjectRun>(UnityEditor.SessionState.GetString(ProjectRunKey, ""));
+            if (run.captureGameplayProcedure)
+            {
+                yield return CaptureGameplayProcedure(run.profileId);
+                yield break;
+            }
             int referenceLevel = Array.IndexOf(QualitySettings.names, run.requestedReferenceQuality);
             if (run.generateBaseline && referenceLevel >= 0)
             {
@@ -106,6 +111,18 @@ namespace SimulationFidelity
             else
                 yield return MeasureInteractions(run);
             Complete(run);
+        }
+
+        private IEnumerator CaptureGameplayProcedure(string profileId)
+        {
+            using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene()))
+            {
+                SetProgress($"Gameplay procedure capture · play the scenario, then finish in the XFAM window ({trace.report.connections.Count} connections discovered)");
+                while (!UnityEditor.SessionState.GetBool(GameplayProcedureTrace.FinishKey, false))
+                    yield return null;
+                UnityEditor.SessionState.SetString(GameplayProcedureTrace.ReportKey + profileId, JsonUtility.ToJson(trace.report));
+            }
+            UnityEditor.EditorApplication.ExitPlaymode();
         }
 
         private IEnumerator MeasurePerformance(ProjectRun run)

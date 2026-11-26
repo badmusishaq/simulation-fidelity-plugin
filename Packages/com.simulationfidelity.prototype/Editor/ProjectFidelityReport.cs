@@ -10,6 +10,7 @@ namespace SimulationFidelity
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll;
         private bool customProjectFrameRate;
+        [SerializeField] private bool showGameplayProcedure, showProcedureConnections;
         [SerializeField] private bool showProfileSetup;
         [SerializeField] private int referenceQualityChoice;
 
@@ -38,6 +39,9 @@ namespace SimulationFidelity
                     using (new EditorGUI.DisabledScope(!validWeights || projectProfile.scene == null))
                         if (GUILayout.Button("Run project profile"))
                             RunProjectProfile(target);
+                    using (new EditorGUI.DisabledScope(projectProfile.scene == null))
+                        if (GUILayout.Button("Capture gameplay procedure"))
+                            StartGameplayProcedureCapture(target);
 
                     showProfileSetup = EditorGUILayout.Foldout(showProfileSetup, "Profile setup and references", true);
                     if (showProfileSetup)
@@ -72,6 +76,8 @@ namespace SimulationFidelity
                 EditorGUILayout.HelpBox(message, MessageType.Info);
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
+                if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false) && GUILayout.Button("Finish gameplay capture"))
+                    SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
                 string progress = SessionState.GetString(ProjectTimingProbe.ProgressKey, "");
                 if (!string.IsNullOrEmpty(progress))
                     EditorGUILayout.HelpBox(progress, MessageType.Info);
@@ -86,6 +92,7 @@ namespace SimulationFidelity
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll);
             try
             {
+                DrawGameplayProcedureCapture();
                 DrawLightingInventory(projectProfile.discoveredLighting, true);
                 DrawGeometryBenchmark();
                 DrawRenderScaleRecommendation();
@@ -111,6 +118,59 @@ namespace SimulationFidelity
                 });
             }
             finally { EditorGUILayout.EndScrollView(); }
+        }
+
+        private string ProcedureProfileId => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
+
+        private void StartGameplayProcedureCapture(string target)
+        {
+            WithErrorHandling(() =>
+            {
+                var run = new ProjectTimingProbe.ProjectRun { captureGameplayProcedure = true, profileId = ProcedureProfileId };
+                SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
+                {
+                    SessionState.SetString(ProjectTimingProbe.ProjectRunKey, JsonUtility.ToJson(run));
+                    SessionState.SetBool(GameplayProcedureTrace.FinishKey, false);
+                    SessionState.SetBool(GameplayProcedureTrace.ActiveKey, true);
+                    SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing gameplay capture");
+                });
+                showGameplayProcedure = true;
+                projectScroll = Vector2.zero;
+            });
+        }
+
+        private void DrawGameplayProcedureCapture()
+        {
+            string data = SessionState.GetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, "");
+            if (string.IsNullOrEmpty(data))
+                return;
+            var capture = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(data);
+            if (capture.scene != AssetDatabase.GetAssetPath(projectProfile.scene))
+                return;
+            showGameplayProcedure = EditorGUILayout.Foldout(showGameplayProcedure, "Gameplay procedure trace", true);
+            if (!showGameplayProcedure)
+                return;
+
+            DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Count} event observations", false);
+            DrawObservation("Observed event order and configured receivers. Unexercised paths and receiver outcomes remain unverified. This trace carries no XFAM weight.", false);
+            foreach (var entry in capture.events)
+            {
+                var connection = capture.connections[entry.connection];
+                DrawObservation($"{entry.seconds:F2} s · frame {entry.frame} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
+            }
+            if (capture.omitted > 0)
+                DrawObservation($"{capture.omitted} additional event observations omitted at the capture limit.", false);
+            showProcedureConnections = EditorGUILayout.Foldout(showProcedureConnections, $"Discovered connections ({capture.connections.Count})", true);
+            if (showProcedureConnections)
+            {
+                var observed = capture.events.Select(entry => entry.connection).ToHashSet();
+                for (int i = 0; i < capture.connections.Count; i++)
+                {
+                    var connection = capture.connections[i];
+                    string status = observed.Contains(i) ? "Observed" : connection.observedByProbe ? "Not observed" : "Event signature unsupported";
+                    DrawObservation($"{status} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
+                }
+            }
         }
 
         private void DrawReferenceQuality()
@@ -321,6 +381,12 @@ namespace SimulationFidelity
 
         private void CompleteProjectRun()
         {
+            if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false))
+            {
+                SessionState.EraseBool(GameplayProcedureTrace.ActiveKey);
+                SessionState.EraseBool(GameplayProcedureTrace.FinishKey);
+                return;
+            }
             SessionState.EraseString(ProjectTimingProbe.ProjectRunKey);
             SessionState.EraseString(ProjectTimingProbe.ProgressKey);
             projectScroll = Vector2.zero;
