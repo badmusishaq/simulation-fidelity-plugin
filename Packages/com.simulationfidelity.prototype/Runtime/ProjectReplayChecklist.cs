@@ -234,6 +234,18 @@ namespace SimulationFidelity
             input != null && input.StartsWith("mouse ", StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(input.Substring(6), out int index) && index >= 0 && index <= 4 ? index : -1;
 
+        internal bool Move(int x, int y)
+        {
+#if UNITY_EDITOR_WIN
+            if (!PointerInGame(UnityEditor.EditorWindow.focusedWindow))
+                return false;
+            mouse_event(1, x, y, 0, UIntPtr.Zero);
+            return true;
+#else
+            return false;
+#endif
+        }
+
         internal void Prepare()
         {
 #if UNITY_EDITOR_WIN

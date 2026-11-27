@@ -26,6 +26,7 @@ namespace SimulationFidelity
         public sealed class Capture
         {
             public string scene, capturedUtc;
+            public string replayStatus, replayDetail;
             public List<Connection> connections = new List<Connection>();
             public List<Occurrence> events = new List<Occurrence>();
             public int omitted;
@@ -53,6 +54,8 @@ namespace SimulationFidelity
             public string trigger, targetPath, component, member;
             public bool animatorParameter, expected, holdForWindow;
             public float seconds = 2;
+            public string approachActorPath, approachTriggerPath, resetEvent;
+            public float approachTimeoutSeconds = 60;
         }
 
         [Serializable]
@@ -67,9 +70,17 @@ namespace SimulationFidelity
             public OutcomeResult result;
             public Func<bool> read;
             public double deadline;
+            public Func<bool> inApproach;
+            public bool wasOutside, approachStarted;
         }
 
-        internal GameplayProcedureTrace(Scene scene, OutcomeCheck[] checks)
+        public static Connection[] Discover(Scene scene)
+        {
+            using var trace = new GameplayProcedureTrace(scene, null, observe: false);
+            return trace.report.connections.ToArray();
+        }
+
+        internal GameplayProcedureTrace(Scene scene, OutcomeCheck[] checks, bool observe = true)
         {
             this.scene = scene;
             this.checks = checks ?? Array.Empty<OutcomeCheck>();
@@ -113,18 +124,30 @@ namespace SimulationFidelity
                             report.connections.Add(connection);
                             if (!(signal is UnityEvent plain))
                                 continue;
+                            connection.observedByProbe = true;
+                            if (!observe)
+                                continue;
                             UnityAction callback = () => Record(index);
                             plain.AddListener(callback);
                             detach.Add(() => plain.RemoveListener(callback));
-                            connection.observedByProbe = true;
                         }
                 }
         }
 
         private void Record(int connection)
         {
+            string source = report.connections[connection].source;
+            for (int i = pending.Count - 1; i >= 0; i--)
+            {
+                var outcome = pending[i];
+                if (outcome.inApproach == null || outcome.check.resetEvent != source)
+                    continue;
+                outcome.result.detail = "The reset event occurred before the approach check completed.";
+                triggered.Remove(outcome.check);
+                pending.RemoveAt(i);
+            }
             foreach (var check in checks)
-                if (string.Equals(check.trigger, report.connections[connection].source, StringComparison.Ordinal))
+                if (string.Equals(check.trigger, source, StringComparison.Ordinal))
                     BeginOutcome(check);
             if (report.events.Count == MaximumEvents)
             {
@@ -157,12 +180,48 @@ namespace SimulationFidelity
                 result.detail = "The target or boolean state could not be resolved uniquely.";
                 return;
             }
+            Func<bool> inApproach = null;
+            if (!string.IsNullOrEmpty(check.approachTriggerPath))
+            {
+                inApproach = ResolveApproach(check);
+                if (inApproach == null)
+                {
+                    result.detail = "The approach actor or trigger colliders could not be resolved.";
+                    return;
+                }
+                result.detail = "No fresh approach completed during capture.";
+            }
             pending.Add(new PendingOutcome
             {
-                check = check, read = read, result = result,
-                deadline = Time.realtimeSinceStartupAsDouble + Mathf.Clamp(check.seconds, 0, 120)
+                check = check, read = read, result = result, inApproach = inApproach,
+                deadline = Time.realtimeSinceStartupAsDouble + (inApproach == null ? check.seconds : check.approachTimeoutSeconds)
             });
             SampleOutcomes();
+        }
+
+        private Func<bool> ResolveApproach(OutcomeCheck check)
+        {
+            var actor = VisualOutputCapture.FindUnique(scene, check.approachActorPath);
+            var area = VisualOutputCapture.FindUnique(scene, check.approachTriggerPath);
+            if (actor == null || area == null)
+                return null;
+            var actors = actor.GetComponentsInChildren<Collider>(true);
+            var triggers = Array.FindAll(area.GetComponents<Collider>(), collider => collider.isTrigger);
+            if (actors.Length == 0 || triggers.Length == 0)
+                return null;
+            return () =>
+            {
+                foreach (var trigger in triggers)
+                    foreach (var body in actors)
+                        if (trigger != null && trigger.enabled && trigger.gameObject.activeInHierarchy &&
+                            body != null && body.enabled && !body.isTrigger && body.gameObject.activeInHierarchy &&
+                            !Physics.GetIgnoreLayerCollision(trigger.gameObject.layer, body.gameObject.layer) &&
+                            !Physics.GetIgnoreCollision(trigger, body) &&
+                            Physics.ComputePenetration(trigger, trigger.transform.position, trigger.transform.rotation,
+                                body, body.transform.position, body.transform.rotation, out _, out _))
+                            return true;
+                return false;
+            };
         }
 
         private Func<bool> ResolveReader(OutcomeCheck check)
@@ -209,6 +268,31 @@ namespace SimulationFidelity
             for (int i = pending.Count - 1; i >= 0; i--)
             {
                 var outcome = pending[i];
+                if (outcome.inApproach != null)
+                {
+                    bool inside = outcome.inApproach();
+                    if (!outcome.approachStarted)
+                    {
+                        if (now >= outcome.deadline)
+                        {
+                            outcome.result.detail = "No fresh approach was observed before the deadline.";
+                            pending.RemoveAt(i);
+                            continue;
+                        }
+                        outcome.wasOutside |= !inside;
+                        if (!inside || !outcome.wasOutside)
+                            continue;
+                        outcome.approachStarted = true;
+                        outcome.deadline = now + outcome.check.seconds;
+                        outcome.result.detail = "Approach observed. The state window did not finish.";
+                    }
+                    else if (!inside)
+                    {
+                        outcome.result.detail = "The actor left the approach trigger before the state window completed.";
+                        pending.RemoveAt(i);
+                        continue;
+                    }
+                }
                 bool matches;
                 try { matches = outcome.read() == outcome.check.expected; }
                 catch (Exception)
@@ -221,7 +305,7 @@ namespace SimulationFidelity
                 if (outcome.check.holdForWindow ? matches && !expired : !matches && !expired)
                     continue;
                 outcome.result.status = matches ? "pass" : "fail";
-                outcome.result.detail = matches ? "Expected state verified." :
+                outcome.result.detail = matches ? (outcome.inApproach == null ? "Expected state verified." : "Expected state verified during the approach.") :
                     outcome.check.holdForWindow ? "Observed a different state during the hold window." :
                     "Expected state was not reached before the deadline.";
                 pending.RemoveAt(i);

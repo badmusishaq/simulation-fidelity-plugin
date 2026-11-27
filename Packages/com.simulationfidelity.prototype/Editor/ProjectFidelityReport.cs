@@ -8,11 +8,15 @@ namespace SimulationFidelity
     public sealed partial class FidelityWindow
     {
         [SerializeField] private ProjectFidelityProfile projectProfile;
-        private Vector2 projectScroll;
+        private Vector2 projectScroll, procedureScroll;
         private bool customProjectFrameRate;
         [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes;
         [SerializeField] private System.Collections.Generic.List<GameplayProcedureTrace.OutcomeCheck> gameplayOutcomes = new();
-        [SerializeField] private bool showProfileSetup;
+        [SerializeField] private bool showProfileSetup, showProcedureReplay, showDiscoveredProcedureSteps;
+        private GameplayProcedureTrace.Connection[] discoveredProcedureSteps;
+        private string discoveredProcedureScenePath;
+        private Vector2 discoveryScroll;
+        [SerializeField] private System.Collections.Generic.List<ProjectTimingProbe.ProcedureStep> procedureSteps = new();
         [SerializeField] private int referenceQualityChoice;
 
         private void DrawProjectProfile(string target)
@@ -44,6 +48,7 @@ namespace SimulationFidelity
                         if (GUILayout.Button("Capture gameplay procedure"))
                             StartGameplayProcedureCapture(target);
                     DrawGameplayOutcomeSettings();
+                    DrawProcedureReplay(target);
 
                     showProfileSetup = EditorGUILayout.Foldout(showProfileSetup, "Profile setup and references", true);
                     if (showProfileSetup)
@@ -122,6 +127,133 @@ namespace SimulationFidelity
             finally { EditorGUILayout.EndScrollView(); }
         }
 
+        [Serializable]
+        private sealed class ProcedureReplayConfiguration
+        {
+            public ProjectTimingProbe.ProcedureStep[] steps;
+            public GameplayProcedureTrace.OutcomeCheck[] checks;
+        }
+
+        private void DrawProcedureReplay(string target)
+        {
+            showProcedureReplay = EditorGUILayout.Foldout(showProcedureReplay, "Gameplay sequence replay", true);
+            if (!showProcedureReplay)
+                return;
+            DrawDiscoveredProcedureSteps();
+            EditorGUILayout.LabelField("Add steps in execution order. Use a discovered event name to verify a checkpoint.", EditorStyles.wordWrappedMiniLabel);
+            if (GUILayout.Button("Load replay sequence…"))
+                WithErrorHandling(() =>
+                {
+                    string path = EditorUtility.OpenFilePanel("Load gameplay replay sequence", "", "json");
+                    if (string.IsNullOrEmpty(path))
+                        return;
+                    var config = JsonUtility.FromJson<ProcedureReplayConfiguration>(System.IO.File.ReadAllText(path));
+                    if (config?.steps == null || config.steps.Length == 0 || config.steps.Any(step => step == null || !step.Valid))
+                        throw new InvalidOperationException("The file needs a steps array of valid replay steps.");
+                    if (config.checks != null && config.checks.Any(check => !ValidGameplayOutcome(check)))
+                        throw new InvalidOperationException("The file contains an incomplete gameplay outcome check.");
+                    procedureSteps.Clear();
+                    procedureSteps.AddRange(config.steps);
+                    if (config.checks != null)
+                    {
+                        gameplayOutcomes.Clear();
+                        gameplayOutcomes.AddRange(config.checks);
+                    }
+                    message = $"Loaded {procedureSteps.Count} replay steps and {gameplayOutcomes.Count} outcome checks.";
+                });
+            procedureScroll = EditorGUILayout.BeginScrollView(procedureScroll, GUILayout.MaxHeight(220));
+            for (int i = 0; i < procedureSteps.Count; i++)
+            {
+                var step = procedureSteps[i];
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    step.action = (ProjectTimingProbe.ProcedureAction)EditorGUILayout.EnumPopup($"Step {i + 1}", step.action);
+                    switch (step.action)
+                    {
+                        case ProjectTimingProbe.ProcedureAction.MouseLook:
+                            step.x = EditorGUILayout.IntField("Horizontal delta", step.x);
+                            step.y = EditorGUILayout.IntField("Vertical delta", step.y);
+                            break;
+                        case ProjectTimingProbe.ProcedureAction.HoldKey:
+                            step.input = EditorGUILayout.TextField("Key", step.input);
+                            break;
+                        case ProjectTimingProbe.ProcedureAction.HoldMouseButton:
+                            step.input = EditorGUILayout.TextField("Button (mouse 0–4)", step.input);
+                            break;
+                        case ProjectTimingProbe.ProcedureAction.WaitForEvent:
+                            step.input = EditorGUILayout.TextField("Event name", step.input);
+                            break;
+                    }
+                    step.seconds = EditorGUILayout.FloatField("Seconds", step.seconds);
+                    if (GUILayout.Button("Remove step"))
+                    {
+                        procedureSteps.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+            EditorGUILayout.EndScrollView();
+            if (GUILayout.Button("Add replay step"))
+                procedureSteps.Add(new ProjectTimingProbe.ProcedureStep());
+            bool valid = procedureSteps.Count > 0 && procedureSteps.All(step => step.Valid);
+            if (procedureSteps.Count > 0 && !valid)
+                EditorGUILayout.HelpBox("Complete each step. Durations must be 0.05–120 seconds and mouse deltas within ±1000.", MessageType.Warning);
+            if (Application.platform != RuntimePlatform.WindowsEditor)
+                EditorGUILayout.HelpBox("Keyboard and mouse sequence replay requires the Windows Editor.", MessageType.Info);
+            using (new EditorGUI.DisabledScope(!valid || projectProfile.scene == null || Application.platform != RuntimePlatform.WindowsEditor))
+                if (GUILayout.Button("Run gameplay sequence"))
+                    StartGameplayProcedureCapture(target, procedureSteps.ToArray());
+        }
+
+        private void DrawDiscoveredProcedureSteps()
+        {
+            string path = AssetDatabase.GetAssetPath(projectProfile.scene);
+            if (string.IsNullOrEmpty(path))
+                return;
+
+            showDiscoveredProcedureSteps = EditorGUILayout.Foldout(showDiscoveredProcedureSteps, "Discovered procedure steps", true);
+            if (!showDiscoveredProcedureSteps)
+                return;
+
+            if (GUILayout.Button("Refresh discovery") || discoveredProcedureScenePath != path)
+                WithErrorHandling(() =>
+                {
+                    discoveredProcedureScenePath = path;
+                    discoveredProcedureSteps = null;
+                    var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
+                    bool openedPreview = !scene.IsValid() || !scene.isLoaded;
+                    if (openedPreview)
+                        scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
+                    try { discoveredProcedureSteps = GameplayProcedureTrace.Discover(scene); }
+                    finally
+                    {
+                        if (openedPreview)
+                            UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                    }
+                });
+
+            if (discoveredProcedureSteps == null)
+                return;
+            EditorGUILayout.LabelField($"{discoveredProcedureSteps.Length} event connections. Discovery supplies checkpoint names and receivers. Replay also needs an input route and execution order.", EditorStyles.wordWrappedMiniLabel);
+            discoveryScroll = EditorGUILayout.BeginScrollView(discoveryScroll, GUILayout.MaxHeight(160));
+            try
+            {
+                foreach (var step in discoveredProcedureSteps)
+                {
+                    EditorGUILayout.LabelField(step.source, EditorStyles.wordWrappedMiniLabel);
+                    EditorGUILayout.LabelField(string.Join(", ", step.receivers), EditorStyles.wordWrappedMiniLabel);
+                    if (!step.observedByProbe)
+                        EditorGUILayout.LabelField("Checkpoint capture requires a parameterless event.", EditorStyles.wordWrappedMiniLabel);
+                    else if (GUILayout.Button("Add event checkpoint"))
+                        procedureSteps.Add(new ProjectTimingProbe.ProcedureStep
+                        {
+                            action = ProjectTimingProbe.ProcedureAction.WaitForEvent, input = step.source, seconds = 10
+                        });
+                }
+            }
+            finally { EditorGUILayout.EndScrollView(); }
+        }
+
         private void DrawGameplayOutcomeSettings()
         {
             showProcedureOutcomes = EditorGUILayout.Foldout(showProcedureOutcomes, "Gameplay outcome checks", true);
@@ -130,6 +262,20 @@ namespace SimulationFidelity
             using (new EditorGUI.IndentLevelScope())
             {
                 EditorGUILayout.LabelField("Use a discovered event as the trigger. Set the receiver’s scene path and the boolean state to verify.", EditorStyles.wordWrappedMiniLabel);
+                if (GUILayout.Button("Load outcome checks…"))
+                    WithErrorHandling(() =>
+                    {
+                        string path = EditorUtility.OpenFilePanel("Load gameplay outcome checks", "", "json");
+                        if (string.IsNullOrEmpty(path))
+                            return;
+                        var config = JsonUtility.FromJson<GameplayOutcomeConfiguration>(System.IO.File.ReadAllText(path));
+                        if (config?.checks == null || config.checks.Length == 0 || config.checks.Any(check => !ValidGameplayOutcome(check)))
+                            throw new InvalidOperationException("The file needs a checks array of complete gameplay outcome checks.");
+                        gameplayOutcomes.Clear();
+                        gameplayOutcomes.AddRange(config.checks);
+                        showProcedureOutcomes = false;
+                        message = $"Loaded {gameplayOutcomes.Count} gameplay outcome checks.";
+                    });
                 for (int i = 0; i < gameplayOutcomes.Count; i++)
                 {
                     var check = gameplayOutcomes[i];
@@ -144,6 +290,13 @@ namespace SimulationFidelity
                         check.expected = EditorGUILayout.Toggle("Expected value", check.expected);
                         check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
                         check.seconds = EditorGUILayout.Slider("Window (seconds)", check.seconds, 0, 120);
+                        check.approachTriggerPath = EditorGUILayout.TextField("Approach trigger path", check.approachTriggerPath);
+                        if (!string.IsNullOrWhiteSpace(check.approachTriggerPath))
+                        {
+                            check.approachActorPath = EditorGUILayout.TextField("Approaching actor path", check.approachActorPath);
+                            check.approachTimeoutSeconds = EditorGUILayout.Slider("Approach timeout (s)", check.approachTimeoutSeconds, 1, 120);
+                            check.resetEvent = EditorGUILayout.TextField("Reset event (optional)", check.resetEvent);
+                        }
                         if (GUILayout.Button("Remove outcome check"))
                         {
                             gameplayOutcomes.RemoveAt(i);
@@ -156,20 +309,31 @@ namespace SimulationFidelity
             }
         }
 
+        [Serializable]
+        private sealed class GameplayOutcomeConfiguration
+        {
+            public GameplayProcedureTrace.OutcomeCheck[] checks;
+        }
+
+        private static bool ValidGameplayOutcome(GameplayProcedureTrace.OutcomeCheck check) =>
+            check != null && !string.IsNullOrWhiteSpace(check.trigger) && !string.IsNullOrWhiteSpace(check.targetPath) &&
+            !string.IsNullOrWhiteSpace(check.component) && !string.IsNullOrWhiteSpace(check.member) &&
+            Finite(check.seconds) && check.seconds >= 0 && check.seconds <= 120 &&
+            (string.IsNullOrWhiteSpace(check.approachTriggerPath) || (!string.IsNullOrWhiteSpace(check.approachActorPath) &&
+                Finite(check.approachTimeoutSeconds) && check.approachTimeoutSeconds >= 1 && check.approachTimeoutSeconds <= 120));
+
         private string ProcedureProfileId => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
 
-        private void StartGameplayProcedureCapture(string target)
+        private void StartGameplayProcedureCapture(string target, ProjectTimingProbe.ProcedureStep[] steps = null)
         {
             WithErrorHandling(() =>
             {
-                if (gameplayOutcomes.Any(check => string.IsNullOrWhiteSpace(check.trigger) ||
-                    string.IsNullOrWhiteSpace(check.targetPath) || string.IsNullOrWhiteSpace(check.component) ||
-                    string.IsNullOrWhiteSpace(check.member)))
+                if (gameplayOutcomes.Any(check => !ValidGameplayOutcome(check)))
                     throw new InvalidOperationException("Complete each gameplay outcome check before capturing.");
                 var run = new ProjectTimingProbe.ProjectRun
                 {
                     captureGameplayProcedure = true, profileId = ProcedureProfileId,
-                    gameplayOutcomes = gameplayOutcomes.ToArray()
+                    gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = steps
                 };
                 SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
                 {
@@ -196,7 +360,9 @@ namespace SimulationFidelity
                 return;
 
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Count} event observations", false);
-            DrawObservation("Observed event order and configured receivers. Outcome checks verify the configured state on the first trigger occurrence. This trace carries no XFAM weight.", false);
+            DrawObservation("Observed events and configured outcomes. This trace carries no XFAM weight.", false);
+            if (!string.IsNullOrEmpty(capture.replayDetail))
+                DrawObservation($"Replay · {capture.replayDetail}", capture.replayStatus == "fail");
             if (capture.outcomes != null && capture.outcomes.Count > 0)
             {
                 EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);

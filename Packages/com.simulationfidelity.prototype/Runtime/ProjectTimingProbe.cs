@@ -34,6 +34,7 @@ namespace SimulationFidelity
             public ReportObservation[] inputObservations;
             public bool generateBaseline, captureGameplayProcedure;
             public GameplayProcedureTrace.OutcomeCheck[] gameplayOutcomes;
+            public ProcedureStep[] procedureSteps;
             public bool scoreVisualGeometry;
             public bool requiresPlayerCapture;
             public bool requireMatchedFrame;
@@ -41,6 +42,28 @@ namespace SimulationFidelity
             public string requestedReferenceQuality;
             public float rasterFloor;
             public VisualOutputCapture approvedOutput, renderedOutput;
+        }
+
+        public enum ProcedureAction { Wait, HoldKey, MouseLook, HoldMouseButton, WaitForEvent }
+
+        [Serializable]
+        public sealed class ProcedureStep
+        {
+            public ProcedureAction action;
+            public string input;
+            public float seconds = 1;
+            public int x, y;
+
+            public bool Valid => seconds >= 0.05f && seconds <= 120 && (action switch
+            {
+                ProcedureAction.Wait => true,
+                ProcedureAction.HoldKey => ProjectReplayKeyboard.TryVirtualKey(input, out _),
+                ProcedureAction.MouseLook => (x != 0 || y != 0) && x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000,
+                ProcedureAction.HoldMouseButton => input != null && input.StartsWith("mouse ", StringComparison.Ordinal)
+                    && int.TryParse(input.Substring(6), out _) && ProjectReplayMouse.IsSupported(input),
+                ProcedureAction.WaitForEvent => !string.IsNullOrWhiteSpace(input),
+                _ => false
+            });
         }
 
         private string progress;
@@ -55,7 +78,7 @@ namespace SimulationFidelity
             var run = JsonUtility.FromJson<ProjectRun>(UnityEditor.SessionState.GetString(ProjectRunKey, ""));
             if (run.captureGameplayProcedure)
             {
-                yield return CaptureGameplayProcedure(run.profileId, run.gameplayOutcomes);
+                yield return CaptureGameplayProcedure(run);
                 yield break;
             }
             int referenceLevel = Array.IndexOf(QualitySettings.names, run.requestedReferenceQuality);
@@ -114,19 +137,97 @@ namespace SimulationFidelity
             Complete(run);
         }
 
-        private IEnumerator CaptureGameplayProcedure(string profileId, GameplayProcedureTrace.OutcomeCheck[] outcomes)
+        private IEnumerator CaptureGameplayProcedure(ProjectRun run)
         {
-            using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), outcomes))
+            using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), run.gameplayOutcomes))
             {
                 SetProgress($"Gameplay procedure capture · play the scenario, then finish in the XFAM window ({trace.report.connections.Count} connections discovered)");
-                while (!UnityEditor.SessionState.GetBool(GameplayProcedureTrace.FinishKey, false))
+                if (run.procedureSteps?.Length > 0)
+                    yield return ReplayProcedure(trace, run.procedureSteps);
+                while ((run.procedureSteps?.Length ?? 0) == 0 && !FinishRequested)
                 {
                     trace.SampleOutcomes();
                     yield return null;
                 }
-                UnityEditor.SessionState.SetString(GameplayProcedureTrace.ReportKey + profileId, JsonUtility.ToJson(trace.report));
+                UnityEditor.SessionState.SetString(GameplayProcedureTrace.ReportKey + run.profileId, JsonUtility.ToJson(trace.report));
             }
             UnityEditor.EditorApplication.ExitPlaymode();
+        }
+
+        private static bool FinishRequested =>
+            UnityEditor.SessionState.GetBool(GameplayProcedureTrace.FinishKey, false);
+
+        private IEnumerator ReplayProcedure(GameplayProcedureTrace trace, ProcedureStep[] steps)
+        {
+            yield return null;
+            int eventCursor = 0;
+            for (int i = 0; i < steps.Length; i++)
+            {
+                var step = steps[i];
+                string label = $"Step {i + 1}/{steps.Length} · {step.action} {step.input}";
+                SetProgress(label);
+                bool usesInput = step.action != ProcedureAction.Wait && step.action != ProcedureAction.WaitForEvent;
+                int connectionIndex = step.action == ProcedureAction.WaitForEvent
+                    ? trace.report.connections.FindIndex(connection => connection.observedByProbe && connection.source == step.input)
+                    : -1;
+                string error = step.action == ProcedureAction.WaitForEvent && connectionIndex < 0
+                    ? "Event is unavailable to the trace." : null;
+                try
+                {
+                    if (usesInput && !FinishRequested)
+                    {
+                        bool sent = keyboard.IsGameFocused() && (step.action switch
+                        {
+                            ProcedureAction.HoldKey => keyboard.Press(step.input),
+                            ProcedureAction.MouseLook => mouse.Move(step.x, step.y),
+                            ProcedureAction.HoldMouseButton => mouse.Press(step.input),
+                            _ => false
+                        });
+                        if (!sent)
+                            error = "Input could not be sent to the focused Game view.";
+                    }
+
+                    double deadline = Time.realtimeSinceStartupAsDouble + step.seconds;
+                    bool observed = false;
+                    while (error == null && !FinishRequested)
+                    {
+                        trace.SampleOutcomes();
+                        if (connectionIndex >= 0)
+                        {
+                            while (eventCursor < trace.report.events.Count && !observed)
+                                observed = trace.report.events[eventCursor++].connection == connectionIndex;
+                            if (observed)
+                                break;
+                        }
+                        if (usesInput && !keyboard.IsGameFocused())
+                            error = "Game view lost focus.";
+                        if (Time.realtimeSinceStartupAsDouble >= deadline)
+                            break;
+                        yield return null;
+                    }
+                    if (connectionIndex >= 0 && !observed && error == null)
+                        error = "Event timed out.";
+                }
+                finally
+                {
+                    keyboard.Release();
+                    mouse.Release();
+                }
+
+                if (error != null || FinishRequested)
+                {
+                    trace.report.replayStatus = FinishRequested ? "untested" : "fail";
+                    trace.report.replayDetail = $"{label} · {(FinishRequested ? "Capture stopped." : error)}";
+                    yield break;
+                }
+
+                // Let Unity process the release before another input is pressed.
+                yield return null;
+            }
+
+            trace.SampleOutcomes();
+            trace.report.replayStatus = "pass";
+            trace.report.replayDetail = $"Completed {steps.Length} replay steps.";
         }
 
         private IEnumerator MeasurePerformance(ProjectRun run)
@@ -211,7 +312,12 @@ namespace SimulationFidelity
             UnityEditor.EditorApplication.ExitPlaymode();
         }
 
-        private void OnDestroy() => RestoreQuality();
+        private void OnDestroy()
+        {
+            keyboard.Release();
+            mouse.Release();
+            RestoreQuality();
+        }
 
         private void RestoreQuality()
         {
