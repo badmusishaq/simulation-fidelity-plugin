@@ -237,8 +237,16 @@ namespace SimulationFidelity
         internal bool Move(int x, int y)
         {
 #if UNITY_EDITOR_WIN
-            if (!PointerInGame(UnityEditor.EditorWindow.focusedWindow))
+            var game = UnityEditor.EditorWindow.focusedWindow;
+            if (game?.GetType().FullName != "UnityEditor.GameView")
                 return false;
+            // Captured relative mouse input does not require a screen-space pointer over the view.
+            if (Cursor.lockState != CursorLockMode.Locked && !PointerInGame(game))
+            {
+                Prepare();
+                if (!PointerInGame(game))
+                    return false;
+            }
             mouse_event(1, x, y, 0, UIntPtr.Zero);
             return true;
 #else

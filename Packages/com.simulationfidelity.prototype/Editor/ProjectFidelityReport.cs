@@ -15,6 +15,8 @@ namespace SimulationFidelity
         [SerializeField] private bool showProfileSetup, showProcedureReplay, showDiscoveredProcedureSteps;
         private GameplayProcedureTrace.Connection[] discoveredProcedureSteps;
         private string discoveredProcedureScenePath;
+        private MovementReplay[] discoveredProcedureInputs;
+        private string[] discoveredAimTargets, discoveredAimCameras;
         private Vector2 discoveryScroll;
         [SerializeField] private System.Collections.Generic.List<ProjectTimingProbe.ProcedureStep> procedureSteps = new();
         [SerializeField] private int referenceQualityChoice;
@@ -148,8 +150,11 @@ namespace SimulationFidelity
                     if (string.IsNullOrEmpty(path))
                         return;
                     var config = JsonUtility.FromJson<ProcedureReplayConfiguration>(System.IO.File.ReadAllText(path));
-                    if (config?.steps == null || config.steps.Length == 0 || config.steps.Any(step => step == null || !step.Valid))
-                        throw new InvalidOperationException("The file needs a steps array of valid replay steps.");
+                    if (config?.steps == null || config.steps.Length == 0)
+                        throw new InvalidOperationException("The file needs a nonempty steps array.");
+                    int invalidStep = Array.FindIndex(config.steps, step => step == null || !step.Valid);
+                    if (invalidStep >= 0)
+                        throw new InvalidOperationException($"Replay step {invalidStep + 1} ({config.steps[invalidStep]?.action}) has invalid settings.");
                     if (config.checks != null && config.checks.Any(check => !ValidGameplayOutcome(check)))
                         throw new InvalidOperationException("The file contains an incomplete gameplay outcome check.");
                     procedureSteps.Clear();
@@ -170,6 +175,28 @@ namespace SimulationFidelity
                     step.action = (ProjectTimingProbe.ProcedureAction)EditorGUILayout.EnumPopup($"Step {i + 1}", step.action);
                     switch (step.action)
                     {
+                        case ProjectTimingProbe.ProcedureAction.Aim:
+                        case ProjectTimingProbe.ProcedureAction.Interact:
+                            step.destinationPath = EditorGUILayout.TextField("Aim target path", step.destinationPath);
+                            step.cameraPath = EditorGUILayout.TextField("Camera path (optional)", step.cameraPath);
+                            step.aimTolerance = EditorGUILayout.FloatField("Aim tolerance (degrees)", step.aimTolerance);
+                            step.invertAimX = EditorGUILayout.Toggle("Invert horizontal aim", step.invertAimX);
+                            step.invertAimY = EditorGUILayout.Toggle("Invert vertical aim", step.invertAimY);
+                            if (step.action == ProjectTimingProbe.ProcedureAction.Interact)
+                                step.input = EditorGUILayout.TextField("Interaction key", step.input);
+                            break;
+                        case ProjectTimingProbe.ProcedureAction.Navigate:
+                            step.actorPath = EditorGUILayout.TextField("Actor scene path", step.actorPath);
+                            step.destinationPath = EditorGUILayout.TextField("Destination scene path (optional)", step.destinationPath);
+                            if (string.IsNullOrWhiteSpace(step.destinationPath))
+                                step.destination = EditorGUILayout.Vector3Field("Destination (world space)", step.destination);
+                            step.planOnNavMesh = EditorGUILayout.Toggle("Use existing NavMesh", step.planOnNavMesh);
+                            step.arrivalRadius = EditorGUILayout.FloatField("Arrival radius", step.arrivalRadius);
+                            step.forward = EditorGUILayout.TextField("Forward key", step.forward);
+                            step.backward = EditorGUILayout.TextField("Backward key", step.backward);
+                            step.left = EditorGUILayout.TextField("Left key", step.left);
+                            step.right = EditorGUILayout.TextField("Right key", step.right);
+                            break;
                         case ProjectTimingProbe.ProcedureAction.MouseLook:
                             step.x = EditorGUILayout.IntField("Horizontal delta", step.x);
                             step.y = EditorGUILayout.IntField("Vertical delta", step.y);
@@ -184,6 +211,11 @@ namespace SimulationFidelity
                             step.input = EditorGUILayout.TextField("Event name", step.input);
                             break;
                     }
+                    if (step.action == ProjectTimingProbe.ProcedureAction.Interact ||
+                        step.action == ProjectTimingProbe.ProcedureAction.HoldKey ||
+                        step.action == ProjectTimingProbe.ProcedureAction.HoldMouseButton ||
+                        step.action == ProjectTimingProbe.ProcedureAction.MouseLook)
+                        step.untilEvent = EditorGUILayout.TextField("Until event (optional)", step.untilEvent);
                     step.seconds = EditorGUILayout.FloatField("Seconds", step.seconds);
                     if (GUILayout.Button("Remove step"))
                     {
@@ -197,7 +229,7 @@ namespace SimulationFidelity
                 procedureSteps.Add(new ProjectTimingProbe.ProcedureStep());
             bool valid = procedureSteps.Count > 0 && procedureSteps.All(step => step.Valid);
             if (procedureSteps.Count > 0 && !valid)
-                EditorGUILayout.HelpBox("Complete each step. Durations must be 0.05–120 seconds and mouse deltas within ±1000.", MessageType.Warning);
+                EditorGUILayout.HelpBox("Complete each step. Durations must be 0.05–120 seconds, mouse deltas within ±1000, and arrival radii 0.1–10.", MessageType.Warning);
             if (Application.platform != RuntimePlatform.WindowsEditor)
                 EditorGUILayout.HelpBox("Keyboard and mouse sequence replay requires the Windows Editor.", MessageType.Info);
             using (new EditorGUI.DisabledScope(!valid || projectProfile.scene == null || Application.platform != RuntimePlatform.WindowsEditor))
@@ -224,7 +256,28 @@ namespace SimulationFidelity
                     bool openedPreview = !scene.IsValid() || !scene.isLoaded;
                     if (openedPreview)
                         scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
-                    try { discoveredProcedureSteps = GameplayProcedureTrace.Discover(scene); }
+                    try
+                    {
+                        var roots = scene.GetRootGameObjects();
+                        discoveredAimCameras = roots.SelectMany(root => root.GetComponentsInChildren<Camera>(true))
+                            .Select(camera => AnimationUtility.CalculateTransformPath(camera.transform, null))
+                            .Distinct().ToArray();
+                        discoveredAimTargets = roots.SelectMany(root => root.GetComponentsInChildren<Collider>(true))
+                            .Where(collider => collider.attachedRigidbody != null || collider.isTrigger ||
+                                collider.GetComponents<MonoBehaviour>().Any(component => component != null))
+                            .Select(collider => AnimationUtility.CalculateTransformPath(collider.transform, null))
+                            .Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
+                        var scanner = new InteractionDiscovery(roots);
+                        discoveredProcedureInputs = scanner.InputDeliveryChecks()
+                            .Concat(roots.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
+                                .Where(InteractionDiscovery.IsMover)
+                                .SelectMany(mover => scanner.ForTarget(mover, AnimationUtility.CalculateTransformPath(mover, null))))
+                            .Where(binding => binding.backend == ReplayBackend.WindowsKeyboard ||
+                                (binding.backend == ReplayBackend.WindowsMouse && binding.input != "mouse scroll"))
+                            .GroupBy(binding => binding.input, StringComparer.OrdinalIgnoreCase)
+                            .Select(group => group.First()).ToArray();
+                        discoveredProcedureSteps = GameplayProcedureTrace.Discover(scene);
+                    }
                     finally
                     {
                         if (openedPreview)
@@ -238,6 +291,39 @@ namespace SimulationFidelity
             discoveryScroll = EditorGUILayout.BeginScrollView(discoveryScroll, GUILayout.MaxHeight(160));
             try
             {
+                if (discoveredProcedureInputs?.Length > 0)
+                {
+                    EditorGUILayout.LabelField("Discovered replay inputs", EditorStyles.boldLabel);
+                    foreach (var binding in discoveredProcedureInputs)
+                    {
+                        if (!GUILayout.Button(new GUIContent($"Add {binding.input}", binding.targetPath)))
+                            continue;
+                        bool horizontal = binding.input == "mouse delta x";
+                        bool vertical = binding.input == "mouse delta y";
+                        procedureSteps.Add(new ProjectTimingProbe.ProcedureStep
+                        {
+                            action = horizontal || vertical ? ProjectTimingProbe.ProcedureAction.MouseLook :
+                                binding.backend == ReplayBackend.WindowsMouse ? ProjectTimingProbe.ProcedureAction.HoldMouseButton :
+                                ProjectTimingProbe.ProcedureAction.HoldKey,
+                            input = horizontal || vertical ? null : binding.input,
+                            x = horizontal ? 24 : 0, y = vertical ? -24 : 0,
+                            seconds = binding.holdSeconds
+                        });
+                    }
+                }
+                if (discoveredAimTargets?.Length > 0)
+                {
+                    EditorGUILayout.LabelField("Collider targets for aiming", EditorStyles.boldLabel);
+                    foreach (string targetPath in discoveredAimTargets)
+                        if (GUILayout.Button(new GUIContent($"Aim at {targetPath}", "Adds an aim step. Assign the camera if the scene has multiple gameplay cameras.")))
+                            procedureSteps.Add(new ProjectTimingProbe.ProcedureStep
+                            {
+                                action = ProjectTimingProbe.ProcedureAction.Aim,
+                                destinationPath = targetPath,
+                                cameraPath = discoveredAimCameras.Length == 1 ? discoveredAimCameras[0] : null,
+                                seconds = 5
+                            });
+                }
                 foreach (var step in discoveredProcedureSteps)
                 {
                     EditorGUILayout.LabelField(step.source, EditorStyles.wordWrappedMiniLabel);

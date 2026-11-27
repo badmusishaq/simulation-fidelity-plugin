@@ -44,19 +44,34 @@ namespace SimulationFidelity
             public VisualOutputCapture approvedOutput, renderedOutput;
         }
 
-        public enum ProcedureAction { Wait, HoldKey, MouseLook, HoldMouseButton, WaitForEvent }
+        public enum ProcedureAction { Wait, HoldKey, MouseLook, HoldMouseButton, WaitForEvent, Navigate, Aim, Interact }
 
         [Serializable]
         public sealed class ProcedureStep
         {
             public ProcedureAction action;
-            public string input;
+            public string input, untilEvent;
             public float seconds = 1;
             public int x, y;
+            public string actorPath, destinationPath, cameraPath;
+            public float aimTolerance = 2;
+            public bool invertAimX, invertAimY;
+            public Vector3 destination;
+            public string forward = "w", backward = "s", left = "a", right = "d";
+            public float arrivalRadius = 0.5f;
+            public bool planOnNavMesh;
 
             public bool Valid => seconds >= 0.05f && seconds <= 120 && (action switch
             {
                 ProcedureAction.Wait => true,
+                ProcedureAction.Aim => !string.IsNullOrWhiteSpace(destinationPath) && aimTolerance >= 0.25f && aimTolerance <= 10,
+                ProcedureAction.Interact => ProjectReplayKeyboard.TryVirtualKey(input, out _) &&
+                    (string.IsNullOrWhiteSpace(destinationPath) || (aimTolerance >= 0.25f && aimTolerance <= 10)),
+                ProcedureAction.Navigate => !string.IsNullOrWhiteSpace(actorPath) &&
+                    arrivalRadius >= 0.1f && arrivalRadius <= 10 &&
+                    ProjectReplayKeyboard.TryVirtualKey(forward, out _) && ProjectReplayKeyboard.TryVirtualKey(backward, out _) &&
+                    ProjectReplayKeyboard.TryVirtualKey(left, out _) && ProjectReplayKeyboard.TryVirtualKey(right, out _) &&
+                    !float.IsInfinity(destination.sqrMagnitude) && !float.IsNaN(destination.sqrMagnitude),
                 ProcedureAction.HoldKey => ProjectReplayKeyboard.TryVirtualKey(input, out _),
                 ProcedureAction.MouseLook => (x != 0 || y != 0) && x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000,
                 ProcedureAction.HoldMouseButton => input != null && input.StartsWith("mouse ", StringComparison.Ordinal)
@@ -166,19 +181,52 @@ namespace SimulationFidelity
                 var step = steps[i];
                 string label = $"Step {i + 1}/{steps.Length} · {step.action} {step.input}";
                 SetProgress(label);
+                if (step.action == ProcedureAction.Navigate)
+                {
+                    string navigationError = null;
+                    yield return NavigateProcedure(trace, step, detail => navigationError = detail);
+                    if (navigationError != null || FinishRequested)
+                    {
+                        trace.report.replayStatus = FinishRequested ? "untested" : "fail";
+                        trace.report.replayDetail = $"{label} · {navigationError ?? "Capture stopped."}";
+                        yield break;
+                    }
+                    yield return null;
+                    continue;
+                }
+
+                if (step.action == ProcedureAction.Aim ||
+                    (step.action == ProcedureAction.Interact && !string.IsNullOrWhiteSpace(step.destinationPath)))
+                {
+                    string aimError = null;
+                    yield return AimProcedure(trace, step, detail => aimError = detail);
+                    if (aimError != null || FinishRequested)
+                    {
+                        trace.report.replayStatus = FinishRequested ? "untested" : "fail";
+                        trace.report.replayDetail = $"{label} · {aimError ?? "Capture stopped."}";
+                        yield break;
+                    }
+                    if (step.action == ProcedureAction.Aim)
+                        continue;
+                }
+
                 bool usesInput = step.action != ProcedureAction.Wait && step.action != ProcedureAction.WaitForEvent;
-                int connectionIndex = step.action == ProcedureAction.WaitForEvent
-                    ? trace.report.connections.FindIndex(connection => connection.observedByProbe && connection.source == step.input)
+                string expectedEvent = step.action == ProcedureAction.WaitForEvent ? step.input : usesInput ? step.untilEvent : null;
+                bool expectsEvent = !string.IsNullOrWhiteSpace(expectedEvent);
+                if (usesInput && expectsEvent)
+                    eventCursor = trace.report.events.Count;
+                int connectionIndex = expectsEvent
+                    ? trace.report.connections.FindIndex(connection => connection.observedByProbe && connection.source == expectedEvent)
                     : -1;
-                string error = step.action == ProcedureAction.WaitForEvent && connectionIndex < 0
+                string error = expectsEvent && connectionIndex < 0
                     ? "Event is unavailable to the trace." : null;
                 try
                 {
-                    if (usesInput && !FinishRequested)
+                    if (usesInput && error == null && !FinishRequested)
                     {
                         bool sent = keyboard.IsGameFocused() && (step.action switch
                         {
-                            ProcedureAction.HoldKey => keyboard.Press(step.input),
+                            ProcedureAction.HoldKey or ProcedureAction.Interact => keyboard.Press(step.input),
                             ProcedureAction.MouseLook => mouse.Move(step.x, step.y),
                             ProcedureAction.HoldMouseButton => mouse.Press(step.input),
                             _ => false
@@ -188,6 +236,7 @@ namespace SimulationFidelity
                     }
 
                     double deadline = Time.realtimeSinceStartupAsDouble + step.seconds;
+                    int startFrame = Time.frameCount;
                     bool observed = false;
                     while (error == null && !FinishRequested)
                     {
@@ -199,14 +248,17 @@ namespace SimulationFidelity
                             if (observed)
                                 break;
                         }
+                        if (step.action == ProcedureAction.Interact && Time.frameCount > startFrame)
+                            keyboard.Release();
                         if (usesInput && !keyboard.IsGameFocused())
                             error = "Game view lost focus.";
-                        if (Time.realtimeSinceStartupAsDouble >= deadline)
+                        if ((step.action == ProcedureAction.Interact && !expectsEvent && Time.frameCount > startFrame) ||
+                            Time.realtimeSinceStartupAsDouble >= deadline)
                             break;
                         yield return null;
                     }
                     if (connectionIndex >= 0 && !observed && error == null)
-                        error = "Event timed out.";
+                        error = $"Event timed out: {expectedEvent}";
                 }
                 finally
                 {
@@ -228,6 +280,148 @@ namespace SimulationFidelity
             trace.SampleOutcomes();
             trace.report.replayStatus = "pass";
             trace.report.replayDetail = $"Completed {steps.Length} replay steps.";
+        }
+
+        private IEnumerator AimProcedure(GameplayProcedureTrace trace, ProcedureStep step, Action<string> fail)
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var target = VisualOutputCapture.FindUnique(scene, step.destinationPath);
+            var camera = string.IsNullOrWhiteSpace(step.cameraPath) ? Camera.main :
+                VisualOutputCapture.FindUnique(scene, step.cameraPath)?.GetComponent<Camera>();
+            if (target == null || camera == null || camera.gameObject.scene != scene)
+            {
+                fail("Aim requires a unique target and a camera in the active scene.");
+                yield break;
+            }
+
+            var collider = target.GetComponentInChildren<Collider>();
+            double deadline = Time.realtimeSinceStartupAsDouble + step.seconds;
+            while (!FinishRequested)
+            {
+                trace.SampleOutcomes();
+                if (!keyboard.IsGameFocused() || target == null || !target.activeInHierarchy || camera == null || !camera.isActiveAndEnabled)
+                {
+                    fail("The Game view, camera or aim target became unavailable.");
+                    yield break;
+                }
+
+                Vector3 point = collider != null && collider.enabled ? collider.bounds.center : target.transform.position;
+                Vector3 direction = camera.transform.InverseTransformPoint(point);
+                if (direction.sqrMagnitude > 0 && Vector3.Angle(Vector3.forward, direction) <= step.aimTolerance)
+                    yield break;
+                if (Time.realtimeSinceStartupAsDouble >= deadline)
+                {
+                    fail($"Camera did not align with {step.destinationPath}.");
+                    yield break;
+                }
+
+                float yaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
+                float pitch = Mathf.Atan2(-direction.y, new Vector2(direction.x, direction.z).magnitude) * Mathf.Rad2Deg;
+                int x = AimDelta(yaw, step.invertAimX);
+                int y = AimDelta(pitch, step.invertAimY);
+                if (!mouse.Move(x, y))
+                {
+                    fail("Mouse motion could not be sent to the focused Game view.");
+                    yield break;
+                }
+                // Give the game time to observe the delta and update its camera.
+                yield return null;
+                yield return null;
+            }
+        }
+
+        private static int AimDelta(float error, bool inverted)
+        {
+            if (Mathf.Abs(error) < 0.25f)
+                return 0;
+            int magnitude = Mathf.Clamp(Mathf.CeilToInt(Mathf.Abs(error) * 0.5f), 1, 24);
+            return error < 0 ^ inverted ? -magnitude : magnitude;
+        }
+
+        private IEnumerator NavigateProcedure(GameplayProcedureTrace trace, ProcedureStep step, Action<string> fail)
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var actor = VisualOutputCapture.FindUnique(scene, step.actorPath);
+            bool usesTarget = !string.IsNullOrWhiteSpace(step.destinationPath);
+            var target = usesTarget ? VisualOutputCapture.FindUnique(scene, step.destinationPath) : null;
+            if (actor == null || (usesTarget && target == null))
+            {
+                fail("Actor or destination path is missing or ambiguous.");
+                yield break;
+            }
+
+            Vector3 destination = usesTarget ? target.transform.position : step.destination;
+            Vector3[] waypoints = { destination };
+            if (step.planOnNavMesh)
+            {
+                var route = new UnityEngine.AI.NavMeshPath();
+                const int areas = UnityEngine.AI.NavMesh.AllAreas;
+                if (!UnityEngine.AI.NavMesh.SamplePosition(actor.transform.position, out var start, 1.5f, areas) ||
+                    !UnityEngine.AI.NavMesh.SamplePosition(destination, out var end, 1.5f, areas) ||
+                    !UnityEngine.AI.NavMesh.CalculatePath(start.position, end.position, areas, route) ||
+                    route.status != UnityEngine.AI.NavMeshPathStatus.PathComplete)
+                {
+                    fail("No complete route on the loaded NavMesh.");
+                    yield break;
+                }
+                waypoints = route.corners;
+                if (waypoints.Length == 0)
+                {
+                    fail("The NavMesh returned no route corners.");
+                    yield break;
+                }
+            }
+
+            double deadline = Time.realtimeSinceStartupAsDouble + step.seconds;
+            string held = null;
+            try
+            {
+                foreach (Vector3 point in waypoints)
+                {
+                    while (!FinishRequested)
+                    {
+                        trace.SampleOutcomes();
+                        if (actor == null || !actor.activeInHierarchy)
+                        {
+                            fail("The navigation actor became unavailable.");
+                            yield break;
+                        }
+
+                        Vector3 offset = Vector3.ProjectOnPlane(point - actor.transform.position, Vector3.up);
+                        if (offset.sqrMagnitude <= step.arrivalRadius * step.arrivalRadius)
+                            break;
+                        if (Time.realtimeSinceStartupAsDouble >= deadline || !keyboard.IsGameFocused())
+                        {
+                            fail($"Could not reach waypoint {point}. Last actor position: {actor.transform.position}.");
+                            yield break;
+                        }
+
+                        Vector3 forward = Vector3.ProjectOnPlane(actor.transform.forward, Vector3.up).normalized;
+                        if (forward.sqrMagnitude == 0)
+                        {
+                            fail("The actor has no horizontal forward direction.");
+                            yield break;
+                        }
+                        float along = Vector3.Dot(offset, forward);
+                        float across = Vector3.Dot(offset, Vector3.Cross(Vector3.up, forward));
+                        string next = Mathf.Abs(along) >= Mathf.Abs(across)
+                            ? (along >= 0 ? step.forward : step.backward)
+                            : (across >= 0 ? step.right : step.left);
+                        if (next != held)
+                        {
+                            keyboard.Release();
+                            if (!keyboard.Press(next))
+                            {
+                                fail($"Could not send movement key {next}.");
+                                yield break;
+                            }
+                            held = next;
+                        }
+                        yield return null;
+                    }
+                }
+            }
+            finally { keyboard.Release(); }
         }
 
         private IEnumerator MeasurePerformance(ProjectRun run)
