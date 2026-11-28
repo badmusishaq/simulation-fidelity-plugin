@@ -326,15 +326,16 @@ namespace SimulationFidelity
             var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
             if (checks.Length == 0)
                 return;
-            float config = configuration.Count(check => check.status == "pass") / (float)checks.Length;
+            var configFindings = configuration.Concat(report.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
+            float config = configFindings.Count(check => check.status == "pass") / (float)configFindings.Length;
             float connectivity = graph.Count(check => check.status == "pass") / (float)checks.Length;
             int passed = report.outcomes.Count(outcome => outcome.status == "pass");
             int measured = report.outcomes.Count(outcome => outcome.status == "pass" || outcome.status == "fail");
             float execution = Mathf.Max(0, passed / (float)checks.Length -
                 .05f * (report.orderViolations + report.timeouts + report.runtimeErrors));
-            result.observations = configuration.Concat(graph).Concat(report.outcomes.Select(outcome =>
+            result.observations = configFindings.Concat(graph).Concat(report.outcomes.Select(outcome =>
                 new ReportObservation($"{outcome.description} · {outcome.detail}", outcome.status))).ToArray();
-            result.observed = $"Configuration {config:P0} · Connectivity {connectivity:P0} · Execution coverage {measured}/{checks.Length}.";
+            result.observed = $"Configuration {config:P0} ({configFindings.Count(check => check.status == "pass")}/{configFindings.Length} checks) · Connectivity {connectivity:P0} · Execution coverage {measured}/{checks.Length}.";
             if (measured == 0)
                 return;
             result.Record(config == 1 && connectivity == 1 && execution == 1,

@@ -732,14 +732,16 @@ namespace SimulationFidelity
             if (compatible && TryWeightedScore(run.result.visual, run.result.interaction, score, run.result.performance,
                 run.weights, out float weighted))
                 total = $"{weighted * 100:F2}/100";
-            int validConfig = score.observations?.Take(capture.outcomes.Count).Count(check => check.status == "pass") ?? 0;
+            var configuration = (capture.configurationReport ?? Array.Empty<ReportObservation>())
+                .Concat(capture.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
+            int validConfig = configuration.Count(check => check.status == "pass");
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.Width(Mathf.Max(80, (position.width - 48) / 2))))
             {
                 reportTextWidth = Mathf.Max(40, (position.width - 72) / 2);
                 DrawReportText(title, false, heading: true);
                 DrawReportText(FormatLocalReportTime(capture.capturedUtc), false);
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
-                DrawReportText($"Configuration {validConfig}/{capture.outcomes.Count}", validConfig < capture.outcomes.Count);
+                DrawReportText($"Configuration {validConfig}/{configuration.Length}", validConfig < configuration.Length);
                 DrawReportText($"Procedural {(score.HasScore ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score.status));
                 DrawReportText($"Total XFAM {total}", IsFailure(score.status) && total != "Pending");
                 reportTextWidth = 0;
