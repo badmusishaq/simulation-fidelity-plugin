@@ -141,8 +141,7 @@ namespace SimulationFidelity
                     string member = call.Groups["method"].Value;
                     foreach (var item in scripts)
                     {
-                        if (!item.TryGetComponent<Rigidbody>(out _) ||
-                            !item.GetType().GetInterfaces().Any(contract => contract.Name == declaration.Groups["type"].Value) ||
+                        if (!item.GetType().GetInterfaces().Any(contract => contract.Name == declaration.Groups["type"].Value) ||
                             !Regex.IsMatch(MonoScript.FromMonoBehaviour(item)?.text ?? "", $@"\b{Regex.Escape(member)}\s*\(\s*Transform\s+(?<carry>\w+)\s*\)\s*\{{[^}}]*\.\s*SetParent\s*\(\s*\k<carry>\s*\)"))
                             continue;
                         foreach (var collisionTarget in scripts)

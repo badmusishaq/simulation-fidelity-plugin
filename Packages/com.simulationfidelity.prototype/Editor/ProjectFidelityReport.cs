@@ -10,7 +10,7 @@ namespace SimulationFidelity
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll, procedureScroll;
         private bool customProjectFrameRate;
-        [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes;
+        [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes, showReplayPlan;
         [SerializeField] private System.Collections.Generic.List<GameplayProcedureTrace.OutcomeCheck> gameplayOutcomes = new();
         [SerializeField] private bool showProfileSetup, showProcedureReplay, showDiscoveredProcedureSteps;
         private GameplayProcedureTrace.Connection[] discoveredProcedureSteps;
@@ -18,7 +18,7 @@ namespace SimulationFidelity
         private MovementReplay[] discoveredProcedureInputs;
         private string[] discoveredAimTargets, discoveredAimCameras;
         private (string input, string camera, string attachment, string item, string placement, string removal)[] discoveredCarryProcedures;
-        private Vector2 discoveryScroll, procedureValidationScroll;
+        private Vector2 discoveryScroll, procedureValidationScroll, gameplayOutcomeScroll;
         private ReportObservation[] procedureConfiguration;
         private string procedureConfigurationSnapshot;
         [SerializeField] private System.Collections.Generic.List<ProjectTimingProbe.ProcedureStep> procedureSteps = new();
@@ -50,7 +50,7 @@ namespace SimulationFidelity
                         if (GUILayout.Button("Run project profile"))
                             RunProjectProfile(target);
                     using (new EditorGUI.DisabledScope(projectProfile.scene == null))
-                        if (GUILayout.Button("Capture gameplay procedure"))
+                        if (GUILayout.Button("Start tester-led capture"))
                             StartGameplayProcedureCapture(target);
                     DrawGameplayOutcomeSettings();
                     DrawProcedureReplay(target);
@@ -146,7 +146,7 @@ namespace SimulationFidelity
 
         private void DrawProcedureReplay(string target)
         {
-            showProcedureReplay = EditorGUILayout.Foldout(showProcedureReplay, "Gameplay sequence replay", true);
+            showProcedureReplay = EditorGUILayout.Foldout(showProcedureReplay, "Gameplay procedure setup and optional replay", true);
             if (!showProcedureReplay)
                 return;
             DrawProcedureProfileActions();
@@ -470,39 +470,107 @@ namespace SimulationFidelity
                         showProcedureOutcomes = false;
                         message = $"Loaded {gameplayOutcomes.Count} gameplay outcome checks.";
                     });
-                for (int i = 0; i < gameplayOutcomes.Count; i++)
+                if (GUILayout.Button("Discover required objects"))
+                    WithErrorHandling(DiscoverProcedureParticipants);
+                using (var scroll = new EditorGUILayout.ScrollViewScope(gameplayOutcomeScroll, GUILayout.MaxHeight(245)))
                 {
-                    var check = gameplayOutcomes[i];
-                    using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                    gameplayOutcomeScroll = scroll.scrollPosition;
+                    for (int i = 0; i < gameplayOutcomes.Count; i++)
                     {
-                        check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
-                        check.prerequisites = EditorGUILayout.TextField("Prerequisite IDs (comma separated)", check.prerequisites);
-                        check.trigger = EditorGUILayout.TextField("Trigger event", check.trigger);
-                        check.targetPath = EditorGUILayout.TextField("Target scene path", check.targetPath);
-                        check.animatorParameter = EditorGUILayout.Popup("State source", check.animatorParameter ? 1 : 0,
-                            new[] { "Component boolean field", "Animator boolean parameter" }) == 1;
-                        check.component = check.animatorParameter ? "Animator" : EditorGUILayout.TextField("Component type", check.component);
-                        check.member = EditorGUILayout.TextField(check.animatorParameter ? "Parameter" : "Field name", check.member);
-                        check.expected = EditorGUILayout.Toggle("Expected value", check.expected);
-                        check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
-                        check.seconds = EditorGUILayout.Slider("Window (seconds)", check.seconds, 0, 120);
-                        check.approachTriggerPath = EditorGUILayout.TextField("Approach trigger path", check.approachTriggerPath);
-                        if (!string.IsNullOrWhiteSpace(check.approachTriggerPath))
+                        var check = gameplayOutcomes[i];
+                        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                         {
-                            check.approachActorPath = EditorGUILayout.TextField("Approaching actor path", check.approachActorPath);
-                            check.approachTimeoutSeconds = EditorGUILayout.Slider("Approach timeout (s)", check.approachTimeoutSeconds, 1, 120);
-                            check.resetEvent = EditorGUILayout.TextField("Reset event (optional)", check.resetEvent);
-                        }
-                        if (GUILayout.Button("Remove outcome check"))
-                        {
-                            gameplayOutcomes.RemoveAt(i);
-                            break;
+                            check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
+                            check.prerequisites = EditorGUILayout.TextField("Prerequisite IDs (comma separated)", check.prerequisites);
+                            check.trigger = EditorGUILayout.TextField("Trigger event", check.trigger);
+                            check.targetPath = EditorGUILayout.TextField("Target scene path", check.targetPath);
+                            check.animatorParameter = EditorGUILayout.Popup("State source", check.animatorParameter ? 1 : 0,
+                                new[] { "Component boolean field", "Animator boolean parameter" }) == 1;
+                            check.component = check.animatorParameter ? "Animator" : EditorGUILayout.TextField("Component type", check.component);
+                            check.member = EditorGUILayout.TextField(check.animatorParameter ? "Parameter" : "Field name", check.member);
+                            check.expected = EditorGUILayout.Toggle("Expected value", check.expected);
+                            check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
+                            check.seconds = EditorGUILayout.Slider("Window (seconds)", check.seconds, 0, 120);
+                            check.approachTriggerPath = EditorGUILayout.TextField("Approach trigger path", check.approachTriggerPath);
+                            if (!string.IsNullOrWhiteSpace(check.approachTriggerPath))
+                            {
+                                check.approachActorPath = EditorGUILayout.TextField("Approaching actor path", check.approachActorPath);
+                                check.approachTimeoutSeconds = EditorGUILayout.Slider("Approach timeout (s)", check.approachTimeoutSeconds, 1, 120);
+                                check.resetEvent = EditorGUILayout.TextField("Reset event (optional)", check.resetEvent);
+                            }
+                            DrawProcedureParticipants(check);
+                            if (GUILayout.Button("Remove outcome check"))
+                            {
+                                gameplayOutcomes.RemoveAt(i);
+                                break;
+                            }
                         }
                     }
                 }
                 if (GUILayout.Button("Add outcome check"))
                     gameplayOutcomes.Add(new GameplayProcedureTrace.OutcomeCheck());
             }
+        }
+
+        private void DiscoverProcedureParticipants()
+        {
+            string path = AssetDatabase.GetAssetPath(projectProfile.scene);
+            if (string.IsNullOrEmpty(path))
+                return;
+            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
+            bool preview = !scene.IsValid() || !scene.isLoaded;
+            if (preview)
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
+            try
+            {
+                var scanner = new InteractionDiscovery(scene.GetRootGameObjects());
+                var candidates = scanner.DiscoverCarryProcedures().ToArray();
+                int matched = 0;
+                foreach (var check in gameplayOutcomes)
+                {
+                    foreach (var group in candidates.Where(candidate => candidate.placement == check.trigger ||
+                        candidate.removal == check.trigger).GroupBy(candidate => candidate.placement))
+                    {
+                        matched++;
+                        AddProcedureParticipant(check, group.Key.Substring(0, group.Key.LastIndexOf(" · ", StringComparison.Ordinal)), "Collider");
+                        foreach (var candidate in group)
+                            AddProcedureParticipant(check, candidate.item, "Collider, Rigidbody");
+                    }
+                }
+                message = $"Discovered required objects for {matched} outcome checks.";
+            }
+            finally
+            {
+                if (preview)
+                    UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+
+        private static void AddProcedureParticipant(GameplayProcedureTrace.OutcomeCheck check, string path, string components)
+        {
+            var items = check.participants ?? Array.Empty<GameplayProcedureTrace.Participant>();
+            if (!items.Any(item => item?.path == path))
+                check.participants = items.Append(new GameplayProcedureTrace.Participant
+                    { path = path, requiredComponents = components }).ToArray();
+        }
+
+        private static void DrawProcedureParticipants(GameplayProcedureTrace.OutcomeCheck check)
+        {
+            EditorGUILayout.LabelField("Required scene objects", EditorStyles.boldLabel);
+            var items = check.participants ?? Array.Empty<GameplayProcedureTrace.Participant>();
+            for (int i = 0; i < items.Length; i++)
+            {
+                var item = items[i] ?? (items[i] = new GameplayProcedureTrace.Participant());
+                item.path = EditorGUILayout.TextField("Scene path", item.path);
+                item.requiredComponents = EditorGUILayout.TextField("Required components", item.requiredComponents);
+                if (GUILayout.Button("Remove required object"))
+                {
+                    check.participants = items.Where((entry, index) => index != i).ToArray();
+                    return;
+                }
+            }
+            if (GUILayout.Button("Add required object"))
+                check.participants = items.Append(new GameplayProcedureTrace.Participant()).ToArray();
         }
 
         [Serializable]
@@ -574,12 +642,52 @@ namespace SimulationFidelity
             {
                 EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);
                 foreach (var outcome in capture.outcomes)
-                    DrawObservation($"{ObjectNames.NicifyVariableName(outcome.status)} · {outcome.description} · {outcome.detail}", IsFailure(outcome.status));
+                {
+                    bool failed = IsFailure(outcome.status);
+                    if (string.IsNullOrEmpty(outcome.expectedState))
+                    {
+                        DrawObservation($"{ObjectNames.NicifyVariableName(outcome.status)} · {outcome.description} · {outcome.detail}", failed);
+                        continue;
+                    }
+                    DrawObservation($"{ObjectNames.NicifyVariableName(outcome.status)} · {outcome.detail}", failed);
+                    DrawObservation($"Trigger · {outcome.trigger}", false);
+                    if (!string.IsNullOrWhiteSpace(outcome.prerequisiteIds))
+                        DrawObservation($"Prerequisites · {outcome.prerequisiteIds}", false);
+                    DrawObservation($"Expected state · {outcome.expectedState}", false);
+                    DrawObservation($"Observed state · {outcome.observedState ?? "No state sample"}", failed);
+                }
             }
-            foreach (var entry in capture.events)
+            if (capture.plannedInteractions?.Length > 0)
             {
-                var connection = capture.connections[entry.connection];
-                DrawObservation($"{entry.seconds:F2} s · frame {entry.frame} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
+                showReplayPlan = EditorGUILayout.Foldout(showReplayPlan, "Expected replay interactions", true);
+                if (showReplayPlan)
+                    for (int i = 0; i < capture.plannedInteractions.Length; i++)
+                    {
+                        bool failed = i == capture.completedReplaySteps && capture.replayStatus == "fail";
+                        string status = i < capture.completedReplaySteps ? "Completed" : failed ? "Failed" : "Untested";
+                        DrawObservation($"{i + 1}. {status} · {capture.plannedInteractions[i]}", failed);
+                    }
+            }
+            EditorGUILayout.LabelField("Event timeline", EditorStyles.boldLabel);
+            for (int i = 0; i < capture.events.Count;)
+            {
+                var first = capture.events[i++];
+                var last = first;
+                int count = 1;
+                while (i < capture.events.Count && capture.events[i].connection == first.connection &&
+                    capture.events[i].frame - last.frame <= 1 &&
+                    capture.events[i].seconds - last.seconds <= 0.25)
+                {
+                    last = capture.events[i++];
+                    count++;
+                }
+
+                var connection = capture.connections[first.connection];
+                string span = count == 1 ? $"{first.seconds:F2} s · frame {first.frame}" :
+                    $"{first.seconds:F2}–{last.seconds:F2} s · frames {first.frame}–{last.frame} · {count} observations";
+                bool hasOutcome = capture.outcomes?.Any(outcome => outcome.trigger == connection.source) == true;
+                string context = hasOutcome ? "Outcome check configured" : "Event observation";
+                DrawObservation($"{span} · {context} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
             }
             if (capture.omitted > 0)
                 DrawObservation($"{capture.omitted} additional event observations omitted at the capture limit.", false);

@@ -179,6 +179,7 @@ namespace SimulationFidelity
         private IEnumerator ReplayProcedure(GameplayProcedureTrace trace, ProcedureStep[] steps)
         {
             yield return null;
+            trace.report.plannedInteractions = steps.Select(DescribeReplayStep).ToArray();
             int eventCursor = 0;
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
             var objects = steps.Where(step => step.action == ProcedureAction.Interact)
@@ -187,6 +188,7 @@ namespace SimulationFidelity
                 .ToDictionary(path => path, path => VisualOutputCapture.FindUnique(scene, path), StringComparer.Ordinal);
             for (int i = 0; i < steps.Length; i++)
             {
+                trace.report.completedReplaySteps = i;
                 var step = steps[i];
                 string label = $"Step {i + 1}/{steps.Length} · {step.action} {step.input}";
                 SetProgress(label);
@@ -304,8 +306,29 @@ namespace SimulationFidelity
             }
 
             trace.SampleOutcomes();
+            trace.report.completedReplaySteps = steps.Length;
             trace.report.replayStatus = "pass";
             trace.report.replayDetail = $"Completed {steps.Length} replay steps.";
+        }
+
+        private static string DescribeReplayStep(ProcedureStep step)
+        {
+            string action = step.action switch
+            {
+                ProcedureAction.Navigate => $"Navigate {step.actorPath} to {(string.IsNullOrWhiteSpace(step.destinationPath) ? step.destination.ToString() : step.destinationPath)}",
+                ProcedureAction.Aim => $"Aim at {step.destinationPath}",
+                ProcedureAction.Interact => string.IsNullOrWhiteSpace(step.destinationPath)
+                    ? $"Press {step.input}" : $"Aim at {step.destinationPath} and press {step.input}",
+                ProcedureAction.MouseLook => $"Move mouse ({step.x}, {step.y})",
+                ProcedureAction.WaitForEvent => $"Wait for {step.input}",
+                ProcedureAction.Wait => "Wait",
+                _ => $"Hold {step.input}"
+            };
+            if (!string.IsNullOrWhiteSpace(step.untilEvent))
+                action += $" · expected event {step.untilEvent}";
+            if (step.action == ProcedureAction.Interact && !string.IsNullOrWhiteSpace(step.observedObjectPath))
+                action += $" · expected {(step.expectDetached ? "detach" : "attach")} {step.observedObjectPath} · {step.attachmentPath}";
+            return action;
         }
 
         private IEnumerator AimProcedure(GameplayProcedureTrace trace, ProcedureStep step, Action<string> fail)

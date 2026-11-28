@@ -30,6 +30,8 @@ namespace SimulationFidelity
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;
             public ScoredCheck procedural;
             public int orderViolations, timeouts, runtimeErrors;
+            public string[] plannedInteractions;
+            public int completedReplaySteps;
             public List<Connection> connections = new List<Connection>();
             public List<Occurrence> events = new List<Occurrence>();
             public int omitted;
@@ -60,12 +62,20 @@ namespace SimulationFidelity
             public float seconds = 2;
             public string approachActorPath, approachTriggerPath, resetEvent;
             public float approachTimeoutSeconds = 60;
+            public Participant[] participants;
+        }
+
+        [Serializable]
+        public sealed class Participant
+        {
+            public string path, requiredComponents;
         }
 
         [Serializable]
         public sealed class OutcomeResult
         {
             public string description, status, detail;
+            public string trigger, expectedState, observedState, prerequisiteIds;
         }
 
         private sealed class PendingOutcome
@@ -91,7 +101,8 @@ namespace SimulationFidelity
             foreach (var check in this.checks)
                 report.outcomes.Add(new OutcomeResult
                 {
-                    description = Describe(check), status = "untested", detail = "Trigger was not observed."
+                    description = Describe(check), trigger = check.trigger, expectedState = ExpectedState(check),
+                    prerequisiteIds = check.prerequisites, status = "untested", detail = "Trigger was not observed."
                 });
             report.scene = scene.path;
             report.capturedUtc = DateTime.UtcNow.ToString("O");
@@ -170,11 +181,38 @@ namespace SimulationFidelity
                         !(check.approachTimeoutSeconds >= 1 && check.approachTimeoutSeconds <= 120)))
                     issues.Add("Timeout is outside the supported range");
 
+                foreach (var participant in check.participants ?? Array.Empty<Participant>())
+                {
+                    if (participant == null || string.IsNullOrWhiteSpace(participant.path))
+                    {
+                        issues.Add("A required participant has no scene path");
+                        continue;
+                    }
+                    var item = VisualOutputCapture.FindUnique(scene, participant.path);
+                    if (item == null)
+                    {
+                        issues.Add($"{participant.path} is missing or ambiguous");
+                        continue;
+                    }
+
+                    foreach (string required in (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0))
+                        if (!item.GetComponents<Component>().Any(component => MatchesComponent(component, required)))
+                            issues.Add($"{participant.path} is missing {required}");
+                }
+
                 bool valid = issues.Count == 0;
                 results.Add(new ReportObservation($"{Describe(check)} · {(valid ? "Configuration valid." : string.Join(". ", issues) + ".")}",
                     valid ? "pass" : "fail"));
             }
             return results.ToArray();
+        }
+
+        private static bool MatchesComponent(Component component, string name)
+        {
+            for (var type = component == null ? null : component.GetType(); type != null; type = type.BaseType)
+                if (type.Name == name || type.FullName == name)
+                    return true;
+            return false;
         }
 
         private static string[] Prerequisites(OutcomeCheck step) =>
@@ -286,6 +324,9 @@ namespace SimulationFidelity
             });
         }
 
+        private static string ExpectedState(OutcomeCheck check) =>
+            $"{check.targetPath} · {check.component}.{check.member} = {check.expected}";
+
         private static string Describe(OutcomeCheck check) =>
             $"{check.targetPath} · {check.component}.{check.member} = {check.expected} after {check.trigger}";
 
@@ -296,12 +337,13 @@ namespace SimulationFidelity
             int index = Array.IndexOf(checks, check);
             report.outcomes[index] = new OutcomeResult
             {
-                description = Describe(check), status = "untested", detail = "Outcome window did not finish."
+                description = Describe(check), trigger = check.trigger, expectedState = ExpectedState(check),
+                prerequisiteIds = check.prerequisites, status = "untested", detail = "Outcome window did not finish."
             };
             var result = report.outcomes[index];
-            if (graph != null && (graph[index].status != "pass" || configuration[index].status != "pass"))
+            if (graph != null && graph[index].status != "pass")
             {
-                result.detail = "Static validation did not pass for this step.";
+                result.detail = "Prerequisite validation did not pass for this step.";
                 return;
             }
             foreach (string required in Prerequisites(check))
@@ -449,7 +491,12 @@ namespace SimulationFidelity
                     }
                 }
                 bool matches;
-                try { matches = outcome.read() == outcome.check.expected; }
+                try
+                {
+                    bool state = outcome.read();
+                    outcome.result.observedState = state.ToString();
+                    matches = state == outcome.check.expected;
+                }
                 catch (Exception)
                 {
                     outcome.result.detail = "State became unreadable during the outcome window.";
