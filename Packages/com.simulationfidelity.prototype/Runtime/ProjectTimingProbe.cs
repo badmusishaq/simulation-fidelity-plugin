@@ -168,7 +168,11 @@ namespace SimulationFidelity
                     yield return null;
                 }
                 trace.FinishEvaluation();
-                UnityEditor.SessionState.SetString(GameplayProcedureTrace.ReportKey + run.profileId, JsonUtility.ToJson(trace.report));
+                string key = GameplayProcedureTrace.ReportKey + run.profileId;
+                string previous = UnityEditor.SessionState.GetString(key, "");
+                if (!string.IsNullOrEmpty(previous))
+                    UnityEditor.SessionState.SetString(GameplayProcedureTrace.PreviousReportKey + run.profileId, previous);
+                UnityEditor.SessionState.SetString(key, JsonUtility.ToJson(trace.report));
             }
             UnityEditor.EditorApplication.ExitPlaymode();
         }

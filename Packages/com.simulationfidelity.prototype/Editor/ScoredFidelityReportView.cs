@@ -13,18 +13,39 @@ namespace SimulationFidelity
         private static readonly string[] VisualVerdicts = { "Not reviewed", "Pass", "Fail" };
         private readonly HashSet<(string report, string dimension)> expandedReportDetails =
             new HashSet<(string report, string dimension)>();
-        private GUIStyle failedObservationStyle;
+        private GUIStyle failedObservationStyle, wrappedHeadingStyle;
         private GUIStyle failedHeadingStyle, failedFoldoutStyle;
         private bool failureStylesUseDarkSkin;
 
         private static bool IsFailure(string status) =>
             string.Equals(status?.Trim(), "fail", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(status?.Trim(), "failed", StringComparison.OrdinalIgnoreCase);
+            string.Equals(status?.Trim(), "failed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status?.Trim(), "error", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status?.Trim(), "exception", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(status?.Trim(), "timeout", StringComparison.OrdinalIgnoreCase);
 
         private static string FormatLocalReportTime(string timestamp) =>
             DateTimeOffset.TryParse(timestamp, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant)
                 ? instant.ToLocalTime().ToString("G", CultureInfo.CurrentCulture)
                 : "Unavailable";
+
+        private static bool TryWeightedScore(ScoredCheck visual, ScoredCheck interaction, ScoredCheck procedural,
+            ScoredCheck performance, float[] weights, out float score)
+        {
+            score = 0;
+            if (weights?.Length != 4)
+                return false;
+            var checks = new[] { visual, interaction, procedural, performance };
+            for (int i = 0; i < checks.Length; i++)
+            {
+                if (weights[i] <= 0)
+                    continue;
+                if (checks[i]?.HasScore != true)
+                    return false;
+                score += weights[i] * checks[i].score;
+            }
+            return true;
+        }
 
         private void DrawSceneResult(ScoredFidelityReport result, float[] weights, string title, Action<int> drawEvidence, string variant = null)
         {
@@ -35,15 +56,8 @@ namespace SimulationFidelity
             EditorGUILayout.LabelField($"Unity {result.unity} · {result.graphics} · Editor Play Mode", EditorStyles.wordWrappedLabel);
             EditorGUILayout.LabelField($"Report target {result.target}. Captured {FormatLocalReportTime(result.capturedUtc)} (local time).", EditorStyles.wordWrappedLabel);
             var checks = new[] { result.visual, result.interaction, result.procedural, result.performance };
-            float total = 0;
-            bool pending = false, failed = false;
-            for (int i = 0; i < checks.Length; i++)
-            {
-                pending |= !checks[i].HasScore && (weights == null || weights[i] > 0);
-                failed |= IsFailure(checks[i].status);
-                if (weights != null && checks[i].HasScore)
-                    total += weights[i] * checks[i].score;
-            }
+            bool pending = !TryWeightedScore(result.visual, result.interaction, result.procedural, result.performance, weights, out float total);
+            bool failed = checks.Any(check => IsFailure(check.status));
             DrawObservation(failed ? "Checks · Needs attention" : pending ? "Checks · Evidence pending" : "Checks · All passed", failed);
             EditorGUILayout.LabelField("XFAM score", weights == null || pending ? "Pending" : $"{total * 100:F2} / 100");
             for (int i = 0; i < checks.Length; i++)
@@ -62,8 +76,7 @@ namespace SimulationFidelity
 
         private void DrawReportDetails(string report, string dimension, string heading, CheckResult check, Action drawEvidence = null)
         {
-            EditorGUILayout.LabelField($"{heading} — {ObjectNames.NicifyVariableName(check.status)}",
-                ReportLabelStyle(IsFailure(check.status), heading: true));
+            DrawReportText($"{heading} — {ObjectNames.NicifyVariableName(check.status)}", IsFailure(check.status), heading: true);
 
             var key = (report, dimension);
             if (!DrawReportFoldout(expandedReportDetails.Contains(key), $"{dimension} report details", IsFailure(check.status)))
@@ -121,22 +134,53 @@ namespace SimulationFidelity
                 failedFoldoutStyle ??= CreateFailureStyle(EditorStyles.foldout, failureStylesUseDarkSkin));
         }
 
-        private void DrawObservation(string text, bool failed)
+        private void DrawObservation(string text, bool failed) => DrawReportText(text, failed);
+
+        private void DrawReportText(string text, bool failed, bool heading = false)
         {
-            if (!string.IsNullOrEmpty(text))
-                EditorGUILayout.LabelField(text, ReportLabelStyle(failed));
+            if (string.IsNullOrEmpty(text))
+                return;
+            var style = ReportLabelStyle(failed, heading);
+            var originalContent = GUI.contentColor;
+            var originalColor = GUI.color;
+            try
+            {
+                if (failed)
+                    GUI.color = GUI.contentColor = Color.white;
+                if (failed)
+                {
+                    string color = EditorGUIUtility.isProSkin ? "#FF6B6B" : "#AD1414";
+                    text = $"<color={color}>{text.Replace("<", "<\u200B")}</color>";
+                }
+                GUILayout.Label(text, style, GUILayout.ExpandWidth(true), GUILayout.MinWidth(0));
+            }
+            finally
+            {
+                GUI.contentColor = originalContent;
+                GUI.color = originalColor;
+            }
         }
 
         private GUIStyle ReportLabelStyle(bool failed, bool heading = false)
         {
-            var baseStyle = heading ? EditorStyles.miniBoldLabel : EditorStyles.wordWrappedLabel;
+            var baseStyle = heading
+                ? wrappedHeadingStyle ??= new GUIStyle(EditorStyles.miniBoldLabel)
+                    { wordWrap = true, fixedHeight = 0, clipping = TextClipping.Clip }
+                : EditorStyles.wordWrappedLabel;
             if (!failed)
                 return baseStyle;
 
             RefreshFailureStyles();
             if (heading)
-                return failedHeadingStyle ??= CreateFailureStyle(baseStyle, failureStylesUseDarkSkin);
-            return failedObservationStyle ??= CreateFailureStyle(baseStyle, failureStylesUseDarkSkin);
+                return failedHeadingStyle ??= new GUIStyle(baseStyle) { richText = true };
+            if (failedObservationStyle == null)
+            {
+                failedObservationStyle = new GUIStyle(baseStyle) { richText = true };
+                failedObservationStyle.wordWrap = true;
+                failedObservationStyle.fixedHeight = 0;
+                failedObservationStyle.clipping = TextClipping.Clip;
+            }
+            return failedObservationStyle;
         }
 
         private void RefreshFailureStyles()

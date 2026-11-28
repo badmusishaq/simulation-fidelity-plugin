@@ -8,7 +8,8 @@ namespace SimulationFidelity
     public sealed partial class FidelityWindow
     {
         [SerializeField] private ProjectFidelityProfile projectProfile;
-        private Vector2 projectScroll, procedureScroll;
+        private Vector2 projectScroll, procedureScroll, projectLayoutScroll;
+        [SerializeField] private float outcomePaneHeight = 190, replayPaneHeight = 130, reportPaneHeight = 300;
         private bool customProjectFrameRate;
         [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes, showReplayPlan;
         [SerializeField] private System.Collections.Generic.List<GameplayProcedureTrace.OutcomeCheck> gameplayOutcomes = new();
@@ -25,6 +26,13 @@ namespace SimulationFidelity
         [SerializeField] private int referenceQualityChoice;
 
         private void DrawProjectProfile(string target)
+        {
+            using var scroll = new EditorGUILayout.ScrollViewScope(projectLayoutScroll);
+            projectLayoutScroll = scroll.scrollPosition;
+            DrawProjectProfileContent(target);
+        }
+
+        private void DrawProjectProfileContent(string target)
         {
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode || runningAndroidEmulator))
             {
@@ -101,10 +109,11 @@ namespace SimulationFidelity
             var run = string.IsNullOrEmpty(data) ? null : JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (run != null && run.profileId != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile)))
                 run = null;
-            projectScroll = EditorGUILayout.BeginScrollView(projectScroll);
+            projectScroll = EditorGUILayout.BeginScrollView(projectScroll, GUILayout.Height(PaneHeight(reportPaneHeight)));
             try
             {
                 var gameplay = ReadGameplayProcedureCapture();
+                DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
                 DrawGameplayProcedureCapture(gameplay);
                 DrawLightingInventory(projectProfile.discoveredLighting, true);
                 DrawGeometryBenchmark();
@@ -134,7 +143,7 @@ namespace SimulationFidelity
                             DrawLegacyObservations(evidence);
                 });
             }
-            finally { EditorGUILayout.EndScrollView(); }
+            finally { EditorGUILayout.EndScrollView(); DrawPaneResize("Report", ref reportPaneHeight); }
         }
 
         [Serializable]
@@ -175,7 +184,7 @@ namespace SimulationFidelity
                     }
                     message = $"Loaded {procedureSteps.Count} replay steps and {gameplayOutcomes.Count} outcome checks.";
                 });
-            procedureScroll = EditorGUILayout.BeginScrollView(procedureScroll, GUILayout.MaxHeight(220));
+            procedureScroll = EditorGUILayout.BeginScrollView(procedureScroll, GUILayout.Height(PaneHeight(replayPaneHeight)));
             for (int i = 0; i < procedureSteps.Count; i++)
             {
                 var step = procedureSteps[i];
@@ -240,6 +249,7 @@ namespace SimulationFidelity
                 }
             }
             EditorGUILayout.EndScrollView();
+            DrawPaneResize("Replay sequence", ref replayPaneHeight);
             if (GUILayout.Button("Add replay step"))
                 procedureSteps.Add(new ProjectTimingProbe.ProcedureStep());
             bool valid = procedureSteps.Count > 0 && procedureSteps.All(step => step.Valid);
@@ -254,6 +264,34 @@ namespace SimulationFidelity
 
         private GameplayOutcomeConfiguration CurrentOutcomeConfiguration() =>
             new GameplayOutcomeConfiguration { checks = gameplayOutcomes.ToArray() };
+
+        private float PaneHeight(float preferred) => Mathf.Clamp(preferred, 70, Mathf.Max(70, position.height - 260));
+
+        private void DrawPaneResize(string label, ref float height)
+        {
+            Rect row = GUILayoutUtility.GetRect(0, 13, GUILayout.ExpandWidth(true));
+            int control = GUIUtility.GetControlID(label.GetHashCode(), FocusType.Passive, row);
+            GUI.Label(row, new GUIContent("  ↕ " + label, "Drag to resize this section."), EditorStyles.miniLabel);
+            EditorGUIUtility.AddCursorRect(row, MouseCursor.ResizeVertical);
+            var evt = Event.current;
+            switch (evt.GetTypeForControl(control))
+            {
+                case EventType.MouseDown when evt.button == 0 && row.Contains(evt.mousePosition):
+                    GUIUtility.hotControl = control;
+                    height = PaneHeight(height);
+                    evt.Use();
+                    break;
+                case EventType.MouseDrag when GUIUtility.hotControl == control:
+                    height = PaneHeight(height + evt.delta.y);
+                    evt.Use();
+                    Repaint();
+                    break;
+                case EventType.MouseUp when GUIUtility.hotControl == control:
+                    GUIUtility.hotControl = 0;
+                    evt.Use();
+                    break;
+            }
+        }
 
         private void DrawProcedureProfileActions()
         {
@@ -472,7 +510,7 @@ namespace SimulationFidelity
                     });
                 if (GUILayout.Button("Discover required objects"))
                     WithErrorHandling(DiscoverProcedureParticipants);
-                using (var scroll = new EditorGUILayout.ScrollViewScope(gameplayOutcomeScroll, GUILayout.MaxHeight(245)))
+                using (var scroll = new EditorGUILayout.ScrollViewScope(gameplayOutcomeScroll, GUILayout.Height(PaneHeight(outcomePaneHeight))))
                 {
                     gameplayOutcomeScroll = scroll.scrollPosition;
                     for (int i = 0; i < gameplayOutcomes.Count; i++)
@@ -507,6 +545,7 @@ namespace SimulationFidelity
                         }
                     }
                 }
+                DrawPaneResize("Outcome checks", ref outcomePaneHeight);
                 if (GUILayout.Button("Add outcome check"))
                     gameplayOutcomes.Add(new GameplayProcedureTrace.OutcomeCheck());
             }
@@ -613,13 +652,50 @@ namespace SimulationFidelity
             });
         }
 
-        private GameplayProcedureTrace.Capture ReadGameplayProcedureCapture()
+        private GameplayProcedureTrace.Capture ReadGameplayProcedureCapture(bool previous = false)
         {
-            string data = SessionState.GetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, "");
+            string data = SessionState.GetString((previous ? GameplayProcedureTrace.PreviousReportKey : GameplayProcedureTrace.ReportKey) + ProcedureProfileId, "");
             if (string.IsNullOrEmpty(data))
                 return null;
             var capture = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(data);
             return capture?.scene == AssetDatabase.GetAssetPath(projectProfile.scene) ? capture : null;
+        }
+
+        private void DrawProcedureComparison(ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture current,
+            GameplayProcedureTrace.Capture previous)
+        {
+            if (current?.procedural == null || previous?.procedural == null ||
+                current.editorTarget != previous.editorTarget)
+                return;
+
+            EditorGUILayout.LabelField("Gameplay capture comparison", EditorStyles.boldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                DrawProcedureComparisonColumn("Previous capture", run, previous);
+                DrawProcedureComparisonColumn("Latest capture", run, current);
+            }
+        }
+
+        private void DrawProcedureComparisonColumn(string title, ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture)
+        {
+            bool compatible = run != null && !run.requiresPlayerCapture && run.editorTarget == capture.editorTarget &&
+                run.scenePath == capture.scene;
+            var score = capture.procedural;
+            int verified = capture.outcomes.Count(check => check.status == "pass" || check.status == "fail");
+            string total = "Pending";
+            if (compatible && TryWeightedScore(run.result.visual, run.result.interaction, score, run.result.performance,
+                run.weights, out float weighted))
+                total = $"{weighted * 100:F2}/100";
+            int validConfig = score.observations?.Take(capture.outcomes.Count).Count(check => check.status == "pass") ?? 0;
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.Width(Mathf.Max(80, (position.width - 48) / 2))))
+            {
+                DrawReportText(title, false, heading: true);
+                DrawReportText(FormatLocalReportTime(capture.capturedUtc), false);
+                DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
+                DrawReportText($"Configuration {validConfig}/{capture.outcomes.Count}", validConfig < capture.outcomes.Count);
+                DrawReportText($"Procedural {(score.HasScore ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score.status));
+                DrawReportText($"Total XFAM {total}", IsFailure(score.status) && total != "Pending");
+            }
         }
 
         private void DrawGameplayProcedureCapture(GameplayProcedureTrace.Capture capture)

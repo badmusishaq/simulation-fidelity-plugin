@@ -14,6 +14,7 @@ namespace SimulationFidelity
         public const string ActiveKey = "SimulationFidelity.GameplayProcedure.Active";
         public const string FinishKey = "SimulationFidelity.GameplayProcedure.Finish";
         public const string ReportKey = "SimulationFidelity.GameplayProcedure.Report/";
+        public const string PreviousReportKey = "SimulationFidelity.GameplayProcedure.PreviousReport/";
         private const int MaximumEvents = 500;
         private readonly List<Action> detach = new List<Action>();
         private readonly double started = Time.realtimeSinceStartupAsDouble;
