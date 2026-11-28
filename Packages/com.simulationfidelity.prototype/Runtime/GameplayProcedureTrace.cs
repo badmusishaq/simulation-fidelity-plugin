@@ -73,6 +73,7 @@ namespace SimulationFidelity
             public string path, requiredComponents, expectedTag;
             public int expectedLayer = -1;
             public int allowedLayers;
+            public string alternativeGroup;
         }
 
         [Serializable]
@@ -185,18 +186,33 @@ namespace SimulationFidelity
                         !(check.approachTimeoutSeconds >= 1 && check.approachTimeoutSeconds <= 120)))
                     issues.Add("Timeout is outside the supported range");
 
-                foreach (var participant in check.participants ?? Array.Empty<Participant>())
-                {
+                var participants = check.participants ?? Array.Empty<Participant>();
+                foreach (var participant in participants.Where(item => string.IsNullOrWhiteSpace(item?.alternativeGroup)))
+                    issues.AddRange(ParticipantIssues(participant));
+                foreach (var group in participants.Where(item => !string.IsNullOrWhiteSpace(item?.alternativeGroup))
+                    .GroupBy(item => item.alternativeGroup, StringComparer.Ordinal))
+                    if (!group.Any(item => ParticipantIssues(item).Count == 0))
+                        issues.Add($"No configured participant satisfies alternative group {group.Key}");
+                bool valid = issues.Count == 0;
+                results.Add(new ReportObservation($"{Describe(check)} · {(valid ? "Configuration valid." : string.Join(". ", issues) + ".")}",
+                    valid ? "pass" : "fail"));
+            }
+            return results.ToArray();
+        }
+
+        private List<string> ParticipantIssues(Participant participant)
+        {
+            var issues = new List<string>();
                     if (participant == null || string.IsNullOrWhiteSpace(participant.path))
                     {
                         issues.Add("A required participant has no scene path");
-                        continue;
+                        return issues;
                     }
                     var item = VisualOutputCapture.FindUnique(scene, participant.path);
                     if (item == null)
                     {
                         issues.Add($"{participant.path} is missing or ambiguous");
-                        continue;
+                        return issues;
                     }
 
                     if (!string.IsNullOrWhiteSpace(participant.expectedTag) && item.tag != participant.expectedTag)
@@ -208,13 +224,8 @@ namespace SimulationFidelity
                     foreach (string required in (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0))
                         if (!item.GetComponents<Component>().Any(component => MatchesComponent(component, required) && ComponentEnabled(component)))
                             issues.Add($"{participant.path} requires an enabled {required} (missing or disabled)");
-                }
 
-                bool valid = issues.Count == 0;
-                results.Add(new ReportObservation($"{Describe(check)} · {(valid ? "Configuration valid." : string.Join(". ", issues) + ".")}",
-                    valid ? "pass" : "fail"));
-            }
-            return results.ToArray();
+            return issues;
         }
 
         private static bool ComponentEnabled(Component component) => component switch
@@ -287,18 +298,17 @@ namespace SimulationFidelity
             graph = ValidatePrerequisites(checks);
             report.configurationReport = configuration;
             var objectFindings = new List<ReportObservation>();
-            foreach (var check in checks)
-                foreach (var participant in check.participants ?? Array.Empty<Participant>())
-                {
-                    var item = participant == null ? null : VisualOutputCapture.FindUnique(scene, participant.path);
-                    bool valid = item != null &&
-                        (string.IsNullOrWhiteSpace(participant.expectedTag) || item.tag == participant.expectedTag) &&
-                        (participant.expectedLayer < 0 || item.layer == participant.expectedLayer) &&
-                        (participant.allowedLayers == 0 || (participant.allowedLayers & (1 << item.layer)) != 0) &&
-                        (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0)
-                            .All(name => item.GetComponents<Component>().Any(component => MatchesComponent(component, name) && ComponentEnabled(component)));
-                    objectFindings.Add(new ReportObservation($"{participant?.path ?? "Missing participant"} · required {participant?.requiredComponents} · tag {participant?.expectedTag} · layer {participant?.expectedLayer} · {(valid ? "Valid" : "Configuration failed")}", valid ? "pass" : "fail"));
-                }
+            var unique = checks.SelectMany(check => check.participants ?? Array.Empty<Participant>())
+                .GroupBy(item => JsonUtility.ToJson(item), StringComparer.Ordinal);
+            foreach (var group in unique)
+            {
+                var participant = group.First();
+                var issues = ParticipantIssues(participant);
+                bool valid = issues.Count == 0;
+                objectFindings.Add(new ReportObservation(
+                    $"{participant?.path ?? "Missing participant"} · {(valid ? "Configuration valid" : "Configuration failed - " + string.Join(". ", issues))}",
+                    valid ? "pass" : "fail"));
+            }
             report.objectConfigurationReport = objectFindings.ToArray();
             report.connectivityReport = graph;
             Application.logMessageReceived += ObserveRuntimeError;

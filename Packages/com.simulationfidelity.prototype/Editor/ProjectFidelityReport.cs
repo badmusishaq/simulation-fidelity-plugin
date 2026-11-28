@@ -588,6 +588,7 @@ namespace SimulationFidelity
                         {
                             AddProcedureParticipant(check, candidate.item, "Collider, Rigidbody");
                             var participant = check.participants.First(item => item.path == candidate.item);
+                            participant.alternativeGroup = group.Key;
                             string ownerPath = group.Key.Substring(0, group.Key.LastIndexOf(" · ", StringComparison.Ordinal));
                             var owner = VisualOutputCapture.FindUnique(scene, ownerPath);
                             foreach (var script in owner.GetComponents<MonoBehaviour>().Where(script => script != null))
@@ -643,6 +644,7 @@ namespace SimulationFidelity
                 var item = items[i] ?? (items[i] = new GameplayProcedureTrace.Participant());
                 item.path = EditorGUILayout.TextField("Scene path", item.path);
                 item.requiredComponents = EditorGUILayout.TextField("Required components", item.requiredComponents);
+                item.alternativeGroup = EditorGUILayout.TextField("Alternative group (optional)", item.alternativeGroup);
                 item.expectedTag = EditorGUILayout.TextField("Expected tag (optional)", item.expectedTag);
                 item.expectedLayer = EditorGUILayout.IntField("Expected layer (-1 ignores)", item.expectedLayer);
                 item.allowedLayers = EditorGUILayout.IntField("Required layer mask (0 ignores)", item.allowedLayers);
