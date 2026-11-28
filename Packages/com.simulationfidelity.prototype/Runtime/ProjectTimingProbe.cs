@@ -16,7 +16,7 @@ namespace SimulationFidelity
         [Serializable]
         public sealed class ProjectRun
         {
-            public string scene, profileId;
+            public string scene, scenePath, profileId, editorTarget, procedureDefinition;
             public float warmup, frameBudget, passingMissRate, zeroScoreMissRate;
             public float timingToleranceMs;
             public int frameSamples;
@@ -53,7 +53,8 @@ namespace SimulationFidelity
             public string input, untilEvent;
             public float seconds = 1;
             public int x, y;
-            public string actorPath, destinationPath, cameraPath;
+            public string actorPath, destinationPath, cameraPath, observedObjectPath, attachmentPath;
+            public bool expectDetached;
             public float aimTolerance = 2;
             public bool invertAimX, invertAimY;
             public Vector3 destination;
@@ -102,7 +103,7 @@ namespace SimulationFidelity
                 restoreQuality = QualitySettings.GetQualityLevel();
                 QualitySettings.SetQualityLevel(referenceLevel, true);
             }
-            yield return run.checklist.MeasureProcedure(run.result.procedural, SetProgress);
+            yield return run.checklist.MeasureProcedure(new ScoredCheck("Startup activation diagnostic"), SetProgress);
             SetProgress("Waiting for the startup presentation");
             bool presentationReady = false;
             yield return VisualOutputCapture.WaitForStartupPresentation(UnityEngine.SceneManagement.SceneManager.GetActiveScene(),
@@ -156,6 +157,8 @@ namespace SimulationFidelity
         {
             using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), run.gameplayOutcomes))
             {
+                trace.StartEvaluation(run.editorTarget);
+                trace.report.procedureDefinition = run.procedureDefinition;
                 SetProgress($"Gameplay procedure capture · play the scenario, then finish in the XFAM window ({trace.report.connections.Count} connections discovered)");
                 if (run.procedureSteps?.Length > 0)
                     yield return ReplayProcedure(trace, run.procedureSteps);
@@ -164,6 +167,7 @@ namespace SimulationFidelity
                     trace.SampleOutcomes();
                     yield return null;
                 }
+                trace.FinishEvaluation();
                 UnityEditor.SessionState.SetString(GameplayProcedureTrace.ReportKey + run.profileId, JsonUtility.ToJson(trace.report));
             }
             UnityEditor.EditorApplication.ExitPlaymode();
@@ -176,6 +180,11 @@ namespace SimulationFidelity
         {
             yield return null;
             int eventCursor = 0;
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var objects = steps.Where(step => step.action == ProcedureAction.Interact)
+                .SelectMany(step => new[] { step.observedObjectPath, step.attachmentPath })
+                .Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.Ordinal)
+                .ToDictionary(path => path, path => VisualOutputCapture.FindUnique(scene, path), StringComparer.Ordinal);
             for (int i = 0; i < steps.Length; i++)
             {
                 var step = steps[i];
@@ -220,6 +229,20 @@ namespace SimulationFidelity
                     : -1;
                 string error = expectsEvent && connectionIndex < 0
                     ? "Event is unavailable to the trace." : null;
+                bool watchesAttachment = step.action == ProcedureAction.Interact &&
+                    (!string.IsNullOrWhiteSpace(step.observedObjectPath) || !string.IsNullOrWhiteSpace(step.attachmentPath));
+                GameObject observedObject = null, attachment = null;
+                if (watchesAttachment &&
+                    (string.IsNullOrWhiteSpace(step.observedObjectPath) || string.IsNullOrWhiteSpace(step.attachmentPath) ||
+                    !objects.TryGetValue(step.observedObjectPath, out observedObject) ||
+                    !objects.TryGetValue(step.attachmentPath, out attachment) ||
+                    observedObject == null || attachment == null || observedObject == attachment))
+                    error = "The watched object or attachment could not be resolved uniquely.";
+                else if (watchesAttachment && AttachmentReached())
+                    error = "The expected attachment state was already present before interaction.";
+
+                bool AttachmentReached() => observedObject != null && attachment != null &&
+                    observedObject.transform.IsChildOf(attachment.transform) != step.expectDetached;
                 try
                 {
                     if (usesInput && error == null && !FinishRequested)
@@ -245,20 +268,23 @@ namespace SimulationFidelity
                         {
                             while (eventCursor < trace.report.events.Count && !observed)
                                 observed = trace.report.events[eventCursor++].connection == connectionIndex;
-                            if (observed)
-                                break;
                         }
+                        if ((expectsEvent || watchesAttachment) && (!expectsEvent || observed) &&
+                            (!watchesAttachment || AttachmentReached()))
+                            break;
                         if (step.action == ProcedureAction.Interact && Time.frameCount > startFrame)
                             keyboard.Release();
                         if (usesInput && !keyboard.IsGameFocused())
                             error = "Game view lost focus.";
-                        if ((step.action == ProcedureAction.Interact && !expectsEvent && Time.frameCount > startFrame) ||
+                        if ((step.action == ProcedureAction.Interact && !expectsEvent && !watchesAttachment && Time.frameCount > startFrame) ||
                             Time.realtimeSinceStartupAsDouble >= deadline)
                             break;
                         yield return null;
                     }
                     if (connectionIndex >= 0 && !observed && error == null)
                         error = $"Event timed out: {expectedEvent}";
+                    if (watchesAttachment && error == null && !AttachmentReached())
+                        error = "The expected object attachment transition did not occur.";
                 }
                 finally
                 {

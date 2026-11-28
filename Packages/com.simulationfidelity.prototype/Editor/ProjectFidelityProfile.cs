@@ -7,6 +7,8 @@ namespace SimulationFidelity
     {
         public SceneAsset scene;
         public ProjectReplayChecklist checklist = new ProjectReplayChecklist();
+        [SerializeField, HideInInspector] internal GameplayProcedureTrace.OutcomeCheck[] gameplayProcedureOutcomes;
+        [SerializeField, HideInInspector] internal ProjectTimingProbe.ProcedureStep[] gameplayProcedureReplay;
         [HideInInspector] public string[] visual;
         [Tooltip("Legacy Editor inventory ranges for diagnostics. Rendered output determines Visual Fidelity.")]
         public VisualReferenceCheck[] visualReferences = new VisualReferenceCheck[0];

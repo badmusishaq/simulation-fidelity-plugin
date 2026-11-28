@@ -17,7 +17,10 @@ namespace SimulationFidelity
         private string discoveredProcedureScenePath;
         private MovementReplay[] discoveredProcedureInputs;
         private string[] discoveredAimTargets, discoveredAimCameras;
-        private Vector2 discoveryScroll;
+        private (string input, string camera, string attachment, string item, string placement, string removal)[] discoveredCarryProcedures;
+        private Vector2 discoveryScroll, procedureValidationScroll;
+        private ReportObservation[] procedureConfiguration;
+        private string procedureConfigurationSnapshot;
         [SerializeField] private System.Collections.Generic.List<ProjectTimingProbe.ProcedureStep> procedureSteps = new();
         [SerializeField] private int referenceQualityChoice;
 
@@ -101,13 +104,18 @@ namespace SimulationFidelity
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll);
             try
             {
-                DrawGameplayProcedureCapture();
+                var gameplay = ReadGameplayProcedureCapture();
+                DrawGameplayProcedureCapture(gameplay);
                 DrawLightingInventory(projectProfile.discoveredLighting, true);
                 DrawGeometryBenchmark();
                 DrawRenderScaleRecommendation();
                 DrawDeviceReport();
                 if (run == null)
                     return;
+                if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
+                    run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
+                    gameplay.procedureDefinition == JsonUtility.ToJson(CurrentOutcomeConfiguration()))
+                    run.result.procedural = gameplay.procedural;
                 DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
                 {
                     if (dimension == 0)
@@ -141,6 +149,7 @@ namespace SimulationFidelity
             showProcedureReplay = EditorGUILayout.Foldout(showProcedureReplay, "Gameplay sequence replay", true);
             if (!showProcedureReplay)
                 return;
+            DrawProcedureProfileActions();
             DrawDiscoveredProcedureSteps();
             EditorGUILayout.LabelField("Add steps in execution order. Use a discovered event name to verify a checkpoint.", EditorStyles.wordWrappedMiniLabel);
             if (GUILayout.Button("Load replay sequence…"))
@@ -183,7 +192,13 @@ namespace SimulationFidelity
                             step.invertAimX = EditorGUILayout.Toggle("Invert horizontal aim", step.invertAimX);
                             step.invertAimY = EditorGUILayout.Toggle("Invert vertical aim", step.invertAimY);
                             if (step.action == ProjectTimingProbe.ProcedureAction.Interact)
+                            {
                                 step.input = EditorGUILayout.TextField("Interaction key", step.input);
+                                step.observedObjectPath = EditorGUILayout.TextField("Watched object (optional)", step.observedObjectPath);
+                                step.attachmentPath = EditorGUILayout.TextField("Attachment path (optional)", step.attachmentPath);
+                                if (!string.IsNullOrWhiteSpace(step.attachmentPath))
+                                    step.expectDetached = EditorGUILayout.Toggle("Expect detachment", step.expectDetached);
+                            }
                             break;
                         case ProjectTimingProbe.ProcedureAction.Navigate:
                             step.actorPath = EditorGUILayout.TextField("Actor scene path", step.actorPath);
@@ -237,6 +252,82 @@ namespace SimulationFidelity
                     StartGameplayProcedureCapture(target, procedureSteps.ToArray());
         }
 
+        private GameplayOutcomeConfiguration CurrentOutcomeConfiguration() =>
+            new GameplayOutcomeConfiguration { checks = gameplayOutcomes.ToArray() };
+
+        private void DrawProcedureProfileActions()
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Save to profile"))
+                    WithErrorHandling(() =>
+                    {
+                        Undo.RecordObject(projectProfile, "Save gameplay procedure");
+                        var copy = JsonUtility.FromJson<ProcedureReplayConfiguration>(JsonUtility.ToJson(new ProcedureReplayConfiguration
+                        {
+                            steps = procedureSteps.ToArray(),
+                            checks = gameplayOutcomes.ToArray()
+                        }));
+                        projectProfile.gameplayProcedureOutcomes = copy.checks;
+                        projectProfile.gameplayProcedureReplay = copy.steps;
+                        EditorUtility.SetDirty(projectProfile);
+                        AssetDatabase.SaveAssetIfDirty(projectProfile);
+                        message = "Saved gameplay procedure to the selected profile.";
+                    });
+                using (new EditorGUI.DisabledScope(projectProfile.gameplayProcedureOutcomes == null && projectProfile.gameplayProcedureReplay == null))
+                    if (GUILayout.Button("Load from profile"))
+                    {
+                        var copy = JsonUtility.FromJson<ProcedureReplayConfiguration>(JsonUtility.ToJson(new ProcedureReplayConfiguration
+                        {
+                            steps = projectProfile.gameplayProcedureReplay,
+                            checks = projectProfile.gameplayProcedureOutcomes
+                        }));
+                        gameplayOutcomes.Clear();
+                        gameplayOutcomes.AddRange(copy.checks ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>());
+                        procedureSteps.Clear();
+                        procedureSteps.AddRange(copy.steps ?? Array.Empty<ProjectTimingProbe.ProcedureStep>());
+                        message = "Loaded gameplay procedure from the selected profile.";
+                    }
+            }
+
+            string path = AssetDatabase.GetAssetPath(projectProfile.scene);
+            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(path) || gameplayOutcomes.Count == 0))
+                if (GUILayout.Button("Validate outcome configuration"))
+                    WithErrorHandling(() =>
+                    {
+                        procedureConfiguration = null;
+                        var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
+                        bool preview = !scene.IsValid() || !scene.isLoaded;
+                        if (preview)
+                            scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
+                        try
+                        {
+                            var definitions = gameplayOutcomes.ToArray();
+                            procedureConfiguration = GameplayProcedureTrace.ValidateConfiguration(scene, definitions)
+                                .Concat(GameplayProcedureTrace.ValidatePrerequisites(definitions)).ToArray();
+                        }
+                        finally
+                        {
+                            if (preview)
+                                UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                        }
+                        procedureConfigurationSnapshot = path + JsonUtility.ToJson(CurrentOutcomeConfiguration());
+                    });
+
+            if (procedureConfiguration == null ||
+                procedureConfigurationSnapshot != path + JsonUtility.ToJson(CurrentOutcomeConfiguration()))
+                return;
+            int passes = procedureConfiguration.Count(item => item.status == "pass");
+            EditorGUILayout.LabelField($"Configuration and prerequisites · {passes}/{procedureConfiguration.Length} checks valid", EditorStyles.boldLabel);
+            procedureValidationScroll = EditorGUILayout.BeginScrollView(procedureValidationScroll, GUILayout.MaxHeight(105));
+            try
+            {
+                foreach (var observation in procedureConfiguration)
+                    DrawObservation(observation);
+            }
+            finally { EditorGUILayout.EndScrollView(); }
+        }
+
         private void DrawDiscoveredProcedureSteps()
         {
             string path = AssetDatabase.GetAssetPath(projectProfile.scene);
@@ -268,6 +359,7 @@ namespace SimulationFidelity
                             .Select(collider => AnimationUtility.CalculateTransformPath(collider.transform, null))
                             .Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
                         var scanner = new InteractionDiscovery(roots);
+                        discoveredCarryProcedures = scanner.DiscoverCarryProcedures().Distinct().ToArray();
                         discoveredProcedureInputs = scanner.InputDeliveryChecks()
                             .Concat(roots.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
                                 .Where(InteractionDiscovery.IsMover)
@@ -287,10 +379,26 @@ namespace SimulationFidelity
 
             if (discoveredProcedureSteps == null)
                 return;
-            EditorGUILayout.LabelField($"{discoveredProcedureSteps.Length} event connections. Discovery supplies checkpoint names and receivers. Replay also needs an input route and execution order.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField($"{discoveredProcedureSteps.Length} event connections and {discoveredCarryProcedures?.Length ?? 0} carry candidates. Replay also needs an input route and execution order.", EditorStyles.wordWrappedMiniLabel);
             discoveryScroll = EditorGUILayout.BeginScrollView(discoveryScroll, GUILayout.MaxHeight(160));
             try
             {
+                if (discoveredCarryProcedures?.Length > 0)
+                {
+                    EditorGUILayout.LabelField("Discovered carry transitions", EditorStyles.boldLabel);
+                    foreach (var candidate in discoveredCarryProcedures)
+                    {
+                        EditorGUILayout.LabelField($"{candidate.input} · {candidate.item} → {candidate.attachment}", EditorStyles.wordWrappedMiniLabel);
+                        EditorGUILayout.LabelField($"{candidate.placement}\n{candidate.removal}", EditorStyles.wordWrappedMiniLabel);
+                        if (GUILayout.Button("Add pickup check"))
+                            procedureSteps.Add(new ProjectTimingProbe.ProcedureStep
+                            {
+                                action = ProjectTimingProbe.ProcedureAction.Interact,
+                                input = candidate.input, cameraPath = candidate.camera, destinationPath = candidate.item,
+                                observedObjectPath = candidate.item, attachmentPath = candidate.attachment, seconds = 6
+                            });
+                    }
+                }
                 if (discoveredProcedureInputs?.Length > 0)
                 {
                     EditorGUILayout.LabelField("Discovered replay inputs", EditorStyles.boldLabel);
@@ -367,6 +475,8 @@ namespace SimulationFidelity
                     var check = gameplayOutcomes[i];
                     using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                     {
+                        check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
+                        check.prerequisites = EditorGUILayout.TextField("Prerequisite IDs (comma separated)", check.prerequisites);
                         check.trigger = EditorGUILayout.TextField("Trigger event", check.trigger);
                         check.targetPath = EditorGUILayout.TextField("Target scene path", check.targetPath);
                         check.animatorParameter = EditorGUILayout.Popup("State source", check.animatorParameter ? 1 : 0,
@@ -419,7 +529,9 @@ namespace SimulationFidelity
                 var run = new ProjectTimingProbe.ProjectRun
                 {
                     captureGameplayProcedure = true, profileId = ProcedureProfileId,
-                    gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = steps
+                    gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = steps,
+                    editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
+                    procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration())
                 };
                 SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
                 {
@@ -433,20 +545,29 @@ namespace SimulationFidelity
             });
         }
 
-        private void DrawGameplayProcedureCapture()
+        private GameplayProcedureTrace.Capture ReadGameplayProcedureCapture()
         {
             string data = SessionState.GetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, "");
             if (string.IsNullOrEmpty(data))
-                return;
+                return null;
             var capture = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(data);
-            if (capture.scene != AssetDatabase.GetAssetPath(projectProfile.scene))
+            return capture?.scene == AssetDatabase.GetAssetPath(projectProfile.scene) ? capture : null;
+        }
+
+        private void DrawGameplayProcedureCapture(GameplayProcedureTrace.Capture capture)
+        {
+            if (capture == null)
                 return;
             showGameplayProcedure = EditorGUILayout.Foldout(showGameplayProcedure, "Gameplay procedure trace", true);
             if (!showGameplayProcedure)
                 return;
 
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Count} event observations", false);
-            DrawObservation("Observed events and configured outcomes. This trace carries no XFAM weight.", false);
+            if (capture.procedural != null)
+            {
+                string score = capture.procedural.HasScore ? $"{capture.procedural.score * 100:F2}/100" : "Pending";
+                DrawObservation($"Procedural Fidelity · {score} · {capture.procedural.observed}", IsFailure(capture.procedural.status));
+            }
             if (!string.IsNullOrEmpty(capture.replayDetail))
                 DrawObservation($"Replay · {capture.replayDetail}", capture.replayStatus == "fail");
             if (capture.outcomes != null && capture.outcomes.Count > 0)
@@ -609,6 +730,8 @@ namespace SimulationFidelity
             var run = new ProjectTimingProbe.ProjectRun
             {
                 scene = p.scene.name,
+                scenePath = AssetDatabase.GetAssetPath(p.scene),
+                editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
                 profileId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(p)),
                 generateBaseline = generateBaseline,
                 requestedReferenceQuality = generateBaseline && referenceQualityChoice > 0 &&
@@ -637,7 +760,7 @@ namespace SimulationFidelity
                     graphics = SystemInfo.graphicsDeviceType.ToString(), capturedUtc = DateTime.UtcNow.ToString("O"),
                     visual = new ScoredCheck("Configured Canvas graphics intersect the viewport and reference ranges pass."),
                     interaction = new ScoredCheck("Configured inputs produce the required movement within their response limits."),
-                    procedural = new ScoredCheck("Configured scene objects become active in order."),
+                    procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce verified outcomes."),
                     performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% of intervals exceed the target period plus pacing tolerance.")
                 }
             };

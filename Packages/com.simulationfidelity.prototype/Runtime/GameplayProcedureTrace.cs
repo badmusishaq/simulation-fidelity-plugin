@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.SceneManagement;
@@ -26,7 +27,9 @@ namespace SimulationFidelity
         public sealed class Capture
         {
             public string scene, capturedUtc;
-            public string replayStatus, replayDetail;
+            public string replayStatus, replayDetail, editorTarget, procedureDefinition;
+            public ScoredCheck procedural;
+            public int orderViolations, timeouts, runtimeErrors;
             public List<Connection> connections = new List<Connection>();
             public List<Occurrence> events = new List<Occurrence>();
             public int omitted;
@@ -52,6 +55,7 @@ namespace SimulationFidelity
         public sealed class OutcomeCheck
         {
             public string trigger, targetPath, component, member;
+            public string stepId, prerequisites;
             public bool animatorParameter, expected, holdForWindow;
             public float seconds = 2;
             public string approachActorPath, approachTriggerPath, resetEvent;
@@ -134,6 +138,127 @@ namespace SimulationFidelity
                 }
         }
 
+        public static ReportObservation[] ValidateConfiguration(Scene scene, OutcomeCheck[] checks)
+        {
+            using var trace = new GameplayProcedureTrace(scene, null, observe: false);
+            return trace.CheckConfiguration(checks);
+        }
+
+        private ReportObservation[] CheckConfiguration(OutcomeCheck[] definitions)
+        {
+            var results = new List<ReportObservation>();
+            foreach (var check in definitions ?? Array.Empty<OutcomeCheck>())
+            {
+                var issues = new List<string>();
+                if (check == null)
+                {
+                    results.Add(new ReportObservation("Missing outcome definition.", "fail"));
+                    continue;
+                }
+
+                if (!report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe))
+                    issues.Add("Trigger is missing or unsupported");
+                if (ResolveReader(check, configurationOnly: true) == null)
+                    issues.Add("Outcome target or boolean member could not be resolved");
+                if (!string.IsNullOrWhiteSpace(check.approachTriggerPath) && ResolveApproach(check) == null)
+                    issues.Add("Approach requires a unique actor with a collider and a unique area with a trigger collider");
+                if (!string.IsNullOrWhiteSpace(check.resetEvent) &&
+                    !report.connections.Exists(connection => connection.source == check.resetEvent && connection.observedByProbe))
+                    issues.Add("Reset event is missing or unsupported");
+                if (!(check.seconds >= 0 && check.seconds <= 120) ||
+                    (!string.IsNullOrWhiteSpace(check.approachTriggerPath) &&
+                        !(check.approachTimeoutSeconds >= 1 && check.approachTimeoutSeconds <= 120)))
+                    issues.Add("Timeout is outside the supported range");
+
+                bool valid = issues.Count == 0;
+                results.Add(new ReportObservation($"{Describe(check)} · {(valid ? "Configuration valid." : string.Join(". ", issues) + ".")}",
+                    valid ? "pass" : "fail"));
+            }
+            return results.ToArray();
+        }
+
+        private static string[] Prerequisites(OutcomeCheck step) =>
+            (step?.prerequisites ?? "").Split(',').Select(id => id.Trim()).Where(id => id.Length > 0).Distinct().ToArray();
+
+        public static ReportObservation[] ValidatePrerequisites(OutcomeCheck[] steps)
+        {
+            if (steps == null)
+                return Array.Empty<ReportObservation>();
+            var ids = steps.Where(step => !string.IsNullOrWhiteSpace(step?.stepId))
+                .GroupBy(step => step.stepId.Trim(), StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            var results = new ReportObservation[steps.Length];
+            for (int i = 0; i < steps.Length; i++)
+            {
+                var step = steps[i];
+                string problem = step == null ? "Step definition is missing." :
+                    ValidateChain(step, ids, new HashSet<OutcomeCheck>(), new HashSet<OutcomeCheck>());
+                results[i] = new ReportObservation($"Step {i + 1} · {problem ?? "Prerequisites valid."}",
+                    problem == null ? "pass" : "fail");
+            }
+            return results;
+        }
+
+        private static string ValidateChain(OutcomeCheck step, Dictionary<string, OutcomeCheck[]> ids,
+            HashSet<OutcomeCheck> path, HashSet<OutcomeCheck> verified)
+        {
+            if (verified.Contains(step))
+                return null;
+            if (!string.IsNullOrWhiteSpace(step.stepId) && ids[step.stepId.Trim()].Length != 1)
+                return $"Duplicate step ID {step.stepId}.";
+            if (!path.Add(step))
+                return "Prerequisites contain a cycle.";
+            foreach (string id in Prerequisites(step))
+            {
+                if (!ids.TryGetValue(id, out var matches) || matches.Length != 1)
+                    return $"Prerequisite {id} is missing or ambiguous.";
+                string problem = ValidateChain(matches[0], ids, path, verified);
+                if (problem != null)
+                    return problem;
+            }
+            path.Remove(step);
+            verified.Add(step);
+            return null;
+        }
+
+        private ReportObservation[] configuration, graph;
+
+        internal void StartEvaluation(string editorTarget)
+        {
+            report.editorTarget = editorTarget;
+            configuration = CheckConfiguration(checks);
+            graph = ValidatePrerequisites(checks);
+            Application.logMessageReceived += ObserveRuntimeError;
+            detach.Add(() => Application.logMessageReceived -= ObserveRuntimeError);
+        }
+
+        private void ObserveRuntimeError(string message, string stack, LogType type)
+        {
+            if (pending.Count > 0 && (type == LogType.Error || type == LogType.Exception || type == LogType.Assert))
+                report.runtimeErrors++;
+        }
+
+        internal void FinishEvaluation()
+        {
+            var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
+            if (checks.Length == 0)
+                return;
+            float config = configuration.Count(check => check.status == "pass") / (float)checks.Length;
+            float connectivity = graph.Count(check => check.status == "pass") / (float)checks.Length;
+            int passed = report.outcomes.Count(outcome => outcome.status == "pass");
+            int measured = report.outcomes.Count(outcome => outcome.status == "pass" || outcome.status == "fail");
+            float execution = Mathf.Max(0, passed / (float)checks.Length -
+                .05f * (report.orderViolations + report.timeouts + report.runtimeErrors));
+            result.observations = configuration.Concat(graph).Concat(report.outcomes.Select(outcome =>
+                new ReportObservation($"{outcome.description} · {outcome.detail}", outcome.status))).ToArray();
+            result.observed = $"Configuration {config:P0} · Connectivity {connectivity:P0} · Execution coverage {measured}/{checks.Length}.";
+            if (measured == 0)
+                return;
+            result.Record(config == 1 && connectivity == 1 && execution == 1,
+                .40f * config + .20f * connectivity + .40f * execution,
+                $"{result.observed} Execution {execution:P0} · Order violations {report.orderViolations} · Timeouts {report.timeouts} · Runtime errors {report.runtimeErrors}.");
+        }
+
         private void Record(int connection)
         {
             string source = report.connections[connection].source;
@@ -174,6 +299,21 @@ namespace SimulationFidelity
                 description = Describe(check), status = "untested", detail = "Outcome window did not finish."
             };
             var result = report.outcomes[index];
+            if (graph != null && (graph[index].status != "pass" || configuration[index].status != "pass"))
+            {
+                result.detail = "Static validation did not pass for this step.";
+                return;
+            }
+            foreach (string required in Prerequisites(check))
+            {
+                int prerequisite = Array.FindIndex(checks, step => step?.stepId?.Trim() == required);
+                if (prerequisite >= 0 && report.outcomes[prerequisite].status == "pass")
+                    continue;
+                result.status = "fail";
+                result.detail = $"Triggered before prerequisite {required} passed.";
+                report.orderViolations++;
+                return;
+            }
             var read = ResolveReader(check);
             if (read == null)
             {
@@ -224,7 +364,7 @@ namespace SimulationFidelity
             };
         }
 
-        private Func<bool> ResolveReader(OutcomeCheck check)
+        private Func<bool> ResolveReader(OutcomeCheck check, bool configurationOnly = false)
         {
             var target = VisualOutputCapture.FindUnique(scene, check.targetPath);
             if (target == null)
@@ -246,7 +386,20 @@ namespace SimulationFidelity
             {
                 if (!(match is Animator animator) || animator.runtimeAnimatorController == null)
                     return null;
-                foreach (var parameter in animator.parameters)
+                AnimatorControllerParameter[] parameters;
+                if (configurationOnly)
+                {
+                    var controller = animator.runtimeAnimatorController;
+                    while (controller is AnimatorOverrideController overrides)
+                        controller = overrides.runtimeAnimatorController;
+                    if (controller is UnityEditor.Animations.AnimatorController asset)
+                        parameters = asset.parameters;
+                    else
+                        return null;
+                }
+                else
+                    parameters = animator.parameters;
+                foreach (var parameter in parameters)
                     if (parameter.name == check.member && parameter.type == AnimatorControllerParameterType.Bool)
                         return () => animator.GetBool(parameter.nameHash);
                 return null;
@@ -275,7 +428,9 @@ namespace SimulationFidelity
                     {
                         if (now >= outcome.deadline)
                         {
+                            outcome.result.status = "fail";
                             outcome.result.detail = "No fresh approach was observed before the deadline.";
+                            report.timeouts++;
                             pending.RemoveAt(i);
                             continue;
                         }
@@ -304,6 +459,8 @@ namespace SimulationFidelity
                 bool expired = now >= outcome.deadline;
                 if (outcome.check.holdForWindow ? matches && !expired : !matches && !expired)
                     continue;
+                if (!matches && expired && !outcome.check.holdForWindow)
+                    report.timeouts++;
                 outcome.result.status = matches ? "pass" : "fail";
                 outcome.result.detail = matches ? (outcome.inApproach == null ? "Expected state verified." : "Expected state verified during the approach.") :
                     outcome.check.holdForWindow ? "Observed a different state during the hold window." :

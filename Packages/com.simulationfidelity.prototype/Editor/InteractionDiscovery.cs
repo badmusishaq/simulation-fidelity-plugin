@@ -93,6 +93,102 @@ namespace SimulationFidelity
             }
         }
 
+        internal IEnumerable<(string input, string camera, string attachment, string item, string placement, string removal)>
+            DiscoverCarryProcedures()
+        {
+            var scripts = scriptsByType.SelectMany(group => group).ToArray();
+            var inputs = InputDeliveryChecks().Where(binding => binding.backend == ReplayBackend.WindowsKeyboard).ToArray();
+            foreach (var interactor in scripts)
+            {
+                string source = MonoScript.FromMonoBehaviour(interactor)?.text;
+                if (string.IsNullOrEmpty(source) || !Regex.IsMatch(source, @"\bPhysics\s*\.\s*Raycast\s*\("))
+                    continue;
+
+                var calls = Regex.Matches(source,
+                    @"\b(?<receiver>\w+)\s*\.\s*(?<method>\w+)\s*\(\s*(?<argument>\w+)\s*\)\s*;");
+                var serialized = new SerializedObject(interactor);
+                for (int i = 0; i < calls.Count; i++)
+                {
+                    var call = calls[i];
+                    string receiver = call.Groups["receiver"].Value;
+                    var declaration = Regex.Match(source, $@"(?m)^\s*(?:(?:private|public|protected|internal)\s+)?(?<type>\w+)\s+{Regex.Escape(receiver)}\s*;");
+                    if (!declaration.Success)
+                        continue;
+                    var field = serialized.FindProperty(call.Groups["argument"].Value);
+                    if (field?.propertyType != SerializedPropertyType.ObjectReference ||
+                        field.objectReferenceValue is not Transform attachment)
+                        continue;
+
+                    var cameras = interactor.GetComponentsInChildren<Camera>(true);
+                    var camera = cameras.Length == 1 ? cameras[0] : null;
+                    var cameraRefs = serialized.GetIterator();
+                    while (cameraRefs.NextVisible(true))
+                        if (cameraRefs.propertyType == SerializedPropertyType.ObjectReference &&
+                            cameraRefs.objectReferenceValue is Camera referencedCamera)
+                            camera = referencedCamera;
+                    if (camera == null)
+                        continue;
+
+                    var conditions = Regex.Matches(source, @"\bif\s*\(\s*\w+\.(?<input>\w+)");
+                    var keys = conditions.Cast<Match>()
+                        .Where(condition => condition.Index < call.Index)
+                        .SelectMany(condition => inputs.Where(binding =>
+                            binding.name == ObjectNames.NicifyVariableName(condition.Groups["input"].Value)))
+                        .Select(binding => binding.input).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    if (keys.Length != 1)
+                        continue;
+
+                    string member = call.Groups["method"].Value;
+                    foreach (var item in scripts)
+                    {
+                        if (!item.TryGetComponent<Rigidbody>(out _) ||
+                            !item.GetType().GetInterfaces().Any(contract => contract.Name == declaration.Groups["type"].Value) ||
+                            !Regex.IsMatch(MonoScript.FromMonoBehaviour(item)?.text ?? "", $@"\b{Regex.Escape(member)}\s*\(\s*Transform\s+(?<carry>\w+)\s*\)\s*\{{[^}}]*\.\s*SetParent\s*\(\s*\k<carry>\s*\)"))
+                            continue;
+                        foreach (var collisionTarget in scripts)
+                        {
+                            string collisionSource = MonoScript.FromMonoBehaviour(collisionTarget)?.text;
+                            if (string.IsNullOrEmpty(collisionSource))
+                                continue;
+
+                            var enter = ReadCollisionEvent(collisionSource, "OnCollisionEnter");
+                            var exit = ReadCollisionEvent(collisionSource, "OnCollisionExit");
+                            if (enter.eventName == null || exit.eventName == null ||
+                                enter.tag != exit.tag || !string.Equals(item.tag, enter.tag, StringComparison.Ordinal))
+                                continue;
+                            string prefix = AnimationUtility.CalculateTransformPath(collisionTarget.transform, null) +
+                                $" · {collisionTarget.GetType().Name}.";
+                            yield return (keys[0], AnimationUtility.CalculateTransformPath(camera.transform, null),
+                                AnimationUtility.CalculateTransformPath(attachment, null),
+                                AnimationUtility.CalculateTransformPath(item.transform, null),
+                                prefix + enter.eventName, prefix + exit.eventName);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static (string eventName, string tag) ReadCollisionEvent(string source, string method)
+        {
+            var match = Regex.Match(source, $@"\b{method}\s*\([^)]*\)\s*\{{");
+            if (!match.Success)
+                return default;
+            int end = match.Index + match.Length;
+            int depth = 1;
+            while (end < source.Length && depth > 0)
+            {
+                if (source[end] == '{') depth++;
+                if (source[end] == '}') depth--;
+                end++;
+            }
+            if (depth != 0)
+                return default;
+            string body = source.Substring(match.Index + match.Length, end - match.Index - match.Length - 1);
+            var events = Regex.Matches(body, @"\b(\w+)\s*\?*\.\s*Invoke\s*\(");
+            var tags = Regex.Matches(body, @"\bCompareTag\s*\(\s*""([^""]+)""");
+            return events.Count == 1 && tags.Count == 1 ? (events[0].Groups[1].Value, tags[0].Groups[1].Value) : default;
+        }
+
         private static string KeyCodeName(string input)
         {
             if (input.StartsWith("Alpha", StringComparison.Ordinal) && input.Length == 6)
