@@ -14,6 +14,7 @@ namespace SimulationFidelity
         private readonly HashSet<(string report, string dimension)> expandedReportDetails =
             new HashSet<(string report, string dimension)>();
         private GUIStyle failedObservationStyle, wrappedHeadingStyle;
+        private float reportTextWidth;
         private GUIStyle failedHeadingStyle, failedFoldoutStyle;
         private bool failureStylesUseDarkSkin;
 
@@ -140,19 +141,16 @@ namespace SimulationFidelity
         {
             if (string.IsNullOrEmpty(text))
                 return;
-            var style = ReportLabelStyle(failed, heading);
+            var style = new GUIStyle(ReportLabelStyle(false, heading)) { wordWrap = true, fixedHeight = 0, richText = false };
+            if (failed) style = CreateFailureStyle(style, EditorGUIUtility.isProSkin);
             var originalContent = GUI.contentColor;
             var originalColor = GUI.color;
             try
             {
                 if (failed)
                     GUI.color = GUI.contentColor = Color.white;
-                if (failed)
-                {
-                    string color = EditorGUIUtility.isProSkin ? "#FF6B6B" : "#AD1414";
-                    text = $"<color={color}>{text.Replace("<", "<\u200B")}</color>";
-                }
-                GUILayout.Label(text, style, GUILayout.ExpandWidth(true), GUILayout.MinWidth(0));
+                GUILayout.Label(text, style, GUILayout.ExpandWidth(true), GUILayout.MinWidth(0),
+                    GUILayout.Width(reportTextWidth > 0 ? reportTextWidth : Mathf.Max(40, position.width - 100)));
             }
             finally
             {
@@ -172,10 +170,10 @@ namespace SimulationFidelity
 
             RefreshFailureStyles();
             if (heading)
-                return failedHeadingStyle ??= new GUIStyle(baseStyle) { richText = true };
+                return CreateFailureStyle(baseStyle, EditorGUIUtility.isProSkin);
             if (failedObservationStyle == null)
             {
-                failedObservationStyle = new GUIStyle(baseStyle) { richText = true };
+                failedObservationStyle = CreateFailureStyle(baseStyle, EditorGUIUtility.isProSkin);
                 failedObservationStyle.wordWrap = true;
                 failedObservationStyle.fixedHeight = 0;
                 failedObservationStyle.clipping = TextClipping.Clip;
@@ -196,7 +194,7 @@ namespace SimulationFidelity
 
         private static GUIStyle CreateFailureStyle(GUIStyle baseStyle, bool darkSkin)
         {
-            var style = new GUIStyle(baseStyle);
+            var style = new GUIStyle(baseStyle) { richText = false, wordWrap = true, fixedHeight = 0, stretchWidth = true, clipping = TextClipping.Clip };
             Color failureColor = darkSkin
                 ? new Color(1f, 0.42f, 0.42f) : new Color(0.68f, 0.08f, 0.08f);
             style.normal.textColor = failureColor;

@@ -9,7 +9,8 @@ namespace SimulationFidelity
     {
         [SerializeField] private ProjectFidelityProfile projectProfile;
         private Vector2 projectScroll, procedureScroll, projectLayoutScroll;
-        [SerializeField] private float outcomePaneHeight = 190, replayPaneHeight = 130, reportPaneHeight = 300;
+        [SerializeField] private float outcomePaneHeight = 190, replayPaneHeight = 130, reportPaneHeight = 300, discoveryPaneHeight = 160;
+        [SerializeField] private bool showConfigurationReport, showConnectivityReport, showOutcomeReport = true, showEventTimeline;
         private bool customProjectFrameRate;
         [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes, showReplayPlan;
         [SerializeField] private System.Collections.Generic.List<GameplayProcedureTrace.OutcomeCheck> gameplayOutcomes = new();
@@ -356,7 +357,7 @@ namespace SimulationFidelity
                 procedureConfigurationSnapshot != path + JsonUtility.ToJson(CurrentOutcomeConfiguration()))
                 return;
             int passes = procedureConfiguration.Count(item => item.status == "pass");
-            EditorGUILayout.LabelField($"Configuration and prerequisites · {passes}/{procedureConfiguration.Length} checks valid", EditorStyles.boldLabel);
+            DrawReportText($"Current configuration and prerequisites · {passes}/{procedureConfiguration.Length} checks valid", passes < procedureConfiguration.Length, heading: true);
             procedureValidationScroll = EditorGUILayout.BeginScrollView(procedureValidationScroll, GUILayout.MaxHeight(105));
             try
             {
@@ -418,7 +419,7 @@ namespace SimulationFidelity
             if (discoveredProcedureSteps == null)
                 return;
             EditorGUILayout.LabelField($"{discoveredProcedureSteps.Length} event connections and {discoveredCarryProcedures?.Length ?? 0} carry candidates. Replay also needs an input route and execution order.", EditorStyles.wordWrappedMiniLabel);
-            discoveryScroll = EditorGUILayout.BeginScrollView(discoveryScroll, GUILayout.MaxHeight(160));
+            discoveryScroll = EditorGUILayout.BeginScrollView(discoveryScroll, GUILayout.Height(PaneHeight(discoveryPaneHeight)));
             try
             {
                 if (discoveredCarryProcedures?.Length > 0)
@@ -484,6 +485,7 @@ namespace SimulationFidelity
                 }
             }
             finally { EditorGUILayout.EndScrollView(); }
+            DrawPaneResize("Discovery", ref discoveryPaneHeight);
         }
 
         private void DrawGameplayOutcomeSettings()
@@ -567,6 +569,16 @@ namespace SimulationFidelity
                 int matched = 0;
                 foreach (var check in gameplayOutcomes)
                 {
+                    int separator = check.trigger?.LastIndexOf(" · ", StringComparison.Ordinal) ?? -1;
+                    if (separator >= 0)
+                    {
+                        string owner = check.trigger.Substring(0, separator);
+                        string member = check.trigger.Substring(separator + 3);
+                        int dot = member.IndexOf('.');
+                        if (dot > 0)
+                            AddProcedureParticipant(check, owner, member.Substring(0, dot));
+                    }
+                    AddProcedureParticipant(check, check.targetPath, check.component);
                     foreach (var group in candidates.Where(candidate => candidate.placement == check.trigger ||
                         candidate.removal == check.trigger).GroupBy(candidate => candidate.placement))
                     {
@@ -588,6 +600,13 @@ namespace SimulationFidelity
         private static void AddProcedureParticipant(GameplayProcedureTrace.OutcomeCheck check, string path, string components)
         {
             var items = check.participants ?? Array.Empty<GameplayProcedureTrace.Participant>();
+            var existing = items.FirstOrDefault(item => item?.path == path);
+            if (existing != null)
+            {
+                existing.requiredComponents = string.Join(", ", (existing.requiredComponents ?? "").Split(',')
+                    .Concat(components.Split(',')).Select(name => name.Trim()).Where(name => name.Length > 0).Distinct());
+                return;
+            }
             if (!items.Any(item => item?.path == path))
                 check.participants = items.Append(new GameplayProcedureTrace.Participant
                     { path = path, requiredComponents = components }).ToArray();
@@ -602,6 +621,8 @@ namespace SimulationFidelity
                 var item = items[i] ?? (items[i] = new GameplayProcedureTrace.Participant());
                 item.path = EditorGUILayout.TextField("Scene path", item.path);
                 item.requiredComponents = EditorGUILayout.TextField("Required components", item.requiredComponents);
+                item.expectedTag = EditorGUILayout.TextField("Expected tag (optional)", item.expectedTag);
+                item.expectedLayer = EditorGUILayout.IntField("Expected layer (-1 ignores)", item.expectedLayer);
                 if (GUILayout.Button("Remove required object"))
                 {
                     check.participants = items.Where((entry, index) => index != i).ToArray();
@@ -689,12 +710,14 @@ namespace SimulationFidelity
             int validConfig = score.observations?.Take(capture.outcomes.Count).Count(check => check.status == "pass") ?? 0;
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.Width(Mathf.Max(80, (position.width - 48) / 2))))
             {
+                reportTextWidth = Mathf.Max(40, (position.width - 72) / 2);
                 DrawReportText(title, false, heading: true);
                 DrawReportText(FormatLocalReportTime(capture.capturedUtc), false);
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
                 DrawReportText($"Configuration {validConfig}/{capture.outcomes.Count}", validConfig < capture.outcomes.Count);
                 DrawReportText($"Procedural {(score.HasScore ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score.status));
                 DrawReportText($"Total XFAM {total}", IsFailure(score.status) && total != "Pending");
+                reportTextWidth = 0;
             }
         }
 
@@ -714,7 +737,22 @@ namespace SimulationFidelity
             }
             if (!string.IsNullOrEmpty(capture.replayDetail))
                 DrawObservation($"Replay · {capture.replayDetail}", capture.replayStatus == "fail");
-            if (capture.outcomes != null && capture.outcomes.Count > 0)
+            showConfigurationReport = EditorGUILayout.Foldout(showConfigurationReport, "Configuration report", true);
+            if (showConfigurationReport)
+            {
+                var objects = capture.objectConfigurationReport ?? Array.Empty<ReportObservation>();
+                DrawObservation($"Required object checks · {objects.Count(item => item.status == "pass")}/{objects.Length} valid", objects.Any(item => IsFailure(item.status)));
+                foreach (var finding in objects)
+                    DrawObservation(finding);
+                foreach (var finding in capture.configurationReport ?? Array.Empty<ReportObservation>())
+                    DrawObservation(finding);
+            }
+            showConnectivityReport = EditorGUILayout.Foldout(showConnectivityReport, "Connectivity report", true);
+            if (showConnectivityReport)
+                foreach (var finding in capture.connectivityReport ?? Array.Empty<ReportObservation>())
+                    DrawObservation(finding);
+            showOutcomeReport = EditorGUILayout.Foldout(showOutcomeReport, "Gameplay outcomes", true);
+            if (showOutcomeReport && capture.outcomes != null && capture.outcomes.Count > 0)
             {
                 EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);
                 foreach (var outcome in capture.outcomes)
@@ -744,7 +782,8 @@ namespace SimulationFidelity
                         DrawObservation($"{i + 1}. {status} · {capture.plannedInteractions[i]}", failed);
                     }
             }
-            EditorGUILayout.LabelField("Event timeline", EditorStyles.boldLabel);
+            showEventTimeline = EditorGUILayout.Foldout(showEventTimeline, "Event timeline", true);
+            if (showEventTimeline)
             for (int i = 0; i < capture.events.Count;)
             {
                 var first = capture.events[i++];

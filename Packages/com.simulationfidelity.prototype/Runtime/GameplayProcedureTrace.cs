@@ -33,6 +33,7 @@ namespace SimulationFidelity
             public int orderViolations, timeouts, runtimeErrors;
             public string[] plannedInteractions;
             public int completedReplaySteps;
+            public ReportObservation[] configurationReport, connectivityReport, objectConfigurationReport;
             public List<Connection> connections = new List<Connection>();
             public List<Occurrence> events = new List<Occurrence>();
             public int omitted;
@@ -69,7 +70,8 @@ namespace SimulationFidelity
         [Serializable]
         public sealed class Participant
         {
-            public string path, requiredComponents;
+            public string path, requiredComponents, expectedTag;
+            public int expectedLayer = -1;
         }
 
         [Serializable]
@@ -196,9 +198,13 @@ namespace SimulationFidelity
                         continue;
                     }
 
+                    if (!string.IsNullOrWhiteSpace(participant.expectedTag) && item.tag != participant.expectedTag)
+                        issues.Add($"{participant.path} has tag {item.tag}; expected {participant.expectedTag}");
+                    if (participant.expectedLayer >= 0 && item.layer != participant.expectedLayer)
+                        issues.Add($"{participant.path} has layer {item.layer}; expected {participant.expectedLayer}");
                     foreach (string required in (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0))
-                        if (!item.GetComponents<Component>().Any(component => MatchesComponent(component, required)))
-                            issues.Add($"{participant.path} is missing {required}");
+                        if (!item.GetComponents<Component>().Any(component => MatchesComponent(component, required) && ComponentEnabled(component)))
+                            issues.Add($"{participant.path} requires an enabled {required} (missing or disabled)");
                 }
 
                 bool valid = issues.Count == 0;
@@ -207,6 +213,15 @@ namespace SimulationFidelity
             }
             return results.ToArray();
         }
+
+        private static bool ComponentEnabled(Component component) => component switch
+        {
+            Collider collider => collider.enabled,
+            Collider2D collider => collider.enabled,
+            Renderer renderer => renderer.enabled,
+            Behaviour behaviour => behaviour.enabled,
+            _ => component != null
+        };
 
         private static bool MatchesComponent(Component component, string name)
         {
@@ -267,6 +282,21 @@ namespace SimulationFidelity
             report.editorTarget = editorTarget;
             configuration = CheckConfiguration(checks);
             graph = ValidatePrerequisites(checks);
+            report.configurationReport = configuration;
+            var objectFindings = new List<ReportObservation>();
+            foreach (var check in checks)
+                foreach (var participant in check.participants ?? Array.Empty<Participant>())
+                {
+                    var item = participant == null ? null : VisualOutputCapture.FindUnique(scene, participant.path);
+                    bool valid = item != null &&
+                        (string.IsNullOrWhiteSpace(participant.expectedTag) || item.tag == participant.expectedTag) &&
+                        (participant.expectedLayer < 0 || item.layer == participant.expectedLayer) &&
+                        (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0)
+                            .All(name => item.GetComponents<Component>().Any(component => MatchesComponent(component, name) && ComponentEnabled(component)));
+                    objectFindings.Add(new ReportObservation($"{participant?.path ?? "Missing participant"} · required {participant?.requiredComponents} · tag {participant?.expectedTag} · layer {participant?.expectedLayer} · {(valid ? "Valid" : "Configuration failed")}", valid ? "pass" : "fail"));
+                }
+            report.objectConfigurationReport = objectFindings.ToArray();
+            report.connectivityReport = graph;
             Application.logMessageReceived += ObserveRuntimeError;
             detach.Add(() => Application.logMessageReceived -= ObserveRuntimeError);
         }
