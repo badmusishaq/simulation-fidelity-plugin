@@ -585,7 +585,29 @@ namespace SimulationFidelity
                         matched++;
                         AddProcedureParticipant(check, group.Key.Substring(0, group.Key.LastIndexOf(" · ", StringComparison.Ordinal)), "Collider");
                         foreach (var candidate in group)
+                        {
                             AddProcedureParticipant(check, candidate.item, "Collider, Rigidbody");
+                            var participant = check.participants.First(item => item.path == candidate.item);
+                            string ownerPath = group.Key.Substring(0, group.Key.LastIndexOf(" · ", StringComparison.Ordinal));
+                            var owner = VisualOutputCapture.FindUnique(scene, ownerPath);
+                            foreach (var script in owner.GetComponents<MonoBehaviour>().Where(script => script != null))
+                            {
+                                string source = MonoScript.FromMonoBehaviour(script)?.text ?? "";
+                                var tags = System.Text.RegularExpressions.Regex.Matches(source,
+                                    @"\bCompareTag\s*\(\s*""([^""]+)""").Cast<System.Text.RegularExpressions.Match>()
+                                    .Select(match => match.Groups[1].Value).Distinct().ToArray();
+                                if (tags.Length == 1)
+                                    participant.expectedTag = tags[0];
+                                var masks = script.GetType().GetFields(System.Reflection.BindingFlags.Instance |
+                                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                                    .Where(field => field.FieldType == typeof(LayerMask)).ToArray();
+                                if (masks.Length == 1)
+                                    participant.allowedLayers = ((LayerMask)masks[0].GetValue(script)).value;
+                            }
+                            var itemObject = VisualOutputCapture.FindUnique(scene, candidate.item);
+                            foreach (var script in itemObject.GetComponents<MonoBehaviour>().Where(script => script != null))
+                                AddProcedureParticipant(check, candidate.item, script.GetType().FullName);
+                        }
                     }
                 }
                 message = $"Discovered required objects for {matched} outcome checks.";
@@ -623,6 +645,7 @@ namespace SimulationFidelity
                 item.requiredComponents = EditorGUILayout.TextField("Required components", item.requiredComponents);
                 item.expectedTag = EditorGUILayout.TextField("Expected tag (optional)", item.expectedTag);
                 item.expectedLayer = EditorGUILayout.IntField("Expected layer (-1 ignores)", item.expectedLayer);
+                item.allowedLayers = EditorGUILayout.IntField("Required layer mask (0 ignores)", item.allowedLayers);
                 if (GUILayout.Button("Remove required object"))
                 {
                     check.participants = items.Where((entry, index) => index != i).ToArray();

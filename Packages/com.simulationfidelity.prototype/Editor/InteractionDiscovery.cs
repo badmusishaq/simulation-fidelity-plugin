@@ -27,7 +27,7 @@ namespace SimulationFidelity
         internal InteractionDiscovery(GameObject[] roots)
         {
             scriptsByType = roots.SelectMany(root => root.GetComponentsInChildren<MonoBehaviour>(true))
-                .Where(script => script != null && script.enabled).ToLookup(script => script.GetType());
+                .Where(script => script != null).ToLookup(script => script.GetType());
             legacyBindings = ReadLegacyBindings().ToLookup(binding => binding.action,
                 binding => (binding.input, binding.positive), StringComparer.OrdinalIgnoreCase);
         }
@@ -153,7 +153,7 @@ namespace SimulationFidelity
                             var enter = ReadCollisionEvent(collisionSource, "OnCollisionEnter");
                             var exit = ReadCollisionEvent(collisionSource, "OnCollisionExit");
                             if (enter.eventName == null || exit.eventName == null ||
-                                enter.tag != exit.tag || !string.Equals(item.tag, enter.tag, StringComparison.Ordinal))
+                                enter.tag != exit.tag)
                                 continue;
                             string prefix = AnimationUtility.CalculateTransformPath(collisionTarget.transform, null) +
                                 $" · {collisionTarget.GetType().Name}.";

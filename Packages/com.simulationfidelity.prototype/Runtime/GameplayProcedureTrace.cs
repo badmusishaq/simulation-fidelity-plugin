@@ -72,6 +72,7 @@ namespace SimulationFidelity
         {
             public string path, requiredComponents, expectedTag;
             public int expectedLayer = -1;
+            public int allowedLayers;
         }
 
         [Serializable]
@@ -200,6 +201,8 @@ namespace SimulationFidelity
 
                     if (!string.IsNullOrWhiteSpace(participant.expectedTag) && item.tag != participant.expectedTag)
                         issues.Add($"{participant.path} has tag {item.tag}; expected {participant.expectedTag}");
+                    if (participant.allowedLayers != 0 && (participant.allowedLayers & (1 << item.layer)) == 0)
+                        issues.Add($"{participant.path} layer {item.layer} is excluded by required mask {participant.allowedLayers}");
                     if (participant.expectedLayer >= 0 && item.layer != participant.expectedLayer)
                         issues.Add($"{participant.path} has layer {item.layer}; expected {participant.expectedLayer}");
                     foreach (string required in (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0))
@@ -291,6 +294,7 @@ namespace SimulationFidelity
                     bool valid = item != null &&
                         (string.IsNullOrWhiteSpace(participant.expectedTag) || item.tag == participant.expectedTag) &&
                         (participant.expectedLayer < 0 || item.layer == participant.expectedLayer) &&
+                        (participant.allowedLayers == 0 || (participant.allowedLayers & (1 << item.layer)) != 0) &&
                         (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0)
                             .All(name => item.GetComponents<Component>().Any(component => MatchesComponent(component, name) && ComponentEnabled(component)));
                     objectFindings.Add(new ReportObservation($"{participant?.path ?? "Missing participant"} · required {participant?.requiredComponents} · tag {participant?.expectedTag} · layer {participant?.expectedLayer} · {(valid ? "Valid" : "Configuration failed")}", valid ? "pass" : "fail"));
