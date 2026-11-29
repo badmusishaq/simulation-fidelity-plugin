@@ -188,6 +188,46 @@ namespace SimulationFidelity
             return events.Count == 1 && tags.Count == 1 ? (events[0].Groups[1].Value, tags[0].Groups[1].Value) : default;
         }
 
+        internal ReportObservation[] DiscoverDirectProcedureCandidates()
+        {
+            var findings = new List<ReportObservation>();
+            foreach (var owner in scriptsByType.SelectMany(group => group))
+            {
+                var script = MonoScript.FromMonoBehaviour(owner);
+                if (script == null)
+                    continue;
+                string source = script.text;
+                string path = AnimationUtility.CalculateTransformPath(owner.transform, null);
+                var callbacks = Regex.Matches(source,
+                    @"\b(?:void|IEnumerator)\s+(?<method>OnTrigger(?:Enter|Stay|Exit)2D|OnCollision(?:Enter|Stay|Exit)2D)\s*\([^)]*\)\s*\{");
+                foreach (Match callback in callbacks)
+                {
+                    int bodyStart = callback.Index + callback.Length;
+                    int end = bodyStart, depth = 1;
+                    while (end < source.Length && depth > 0)
+                    {
+                        if (source[end] == '{') depth++;
+                        if (source[end] == '}') depth--;
+                        end++;
+                    }
+                    int line = source.Take(callback.Index).Count(character => character == '\n') + 1;
+                    string evidence = $"{path} · {owner.GetType().Name}.{callback.Groups["method"].Value} · {AssetDatabase.GetAssetPath(script)} line {line}";
+                    if (depth != 0)
+                    {
+                        findings.Add(new ReportObservation($"{evidence} · Unsupported source structure.", "untested"));
+                        continue;
+                    }
+                    string body = source.Substring(bodyStart, end - bodyStart - 1);
+                    var changes = Regex.Matches(body,
+                        @"\b\w+(?:\.gameObject)?\.SetActive\s*\(\s*(?:true|false)\s*\)|\b\w+\s*(?:\+\+|--)|\b\w+\s*=\s*(?:true|false)\b|\b\w+\.Play\s*\(\s*""[^""]+""\s*\)");
+                    string summary = changes.Count == 0 ? "No recognized direct outcome expression." :
+                        string.Join(", ", changes.Cast<Match>().Select(match => match.Value));
+                    findings.Add(new ReportObservation($"{evidence} · Candidate · {summary} Runtime verification pending; callback discovery alone does not establish a completed procedure.", "untested"));
+                }
+            }
+            return findings.ToArray();
+        }
+
         private static string KeyCodeName(string input)
         {
             if (input.StartsWith("Alpha", StringComparison.Ordinal) && input.Length == 6)

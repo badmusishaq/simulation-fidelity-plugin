@@ -18,6 +18,7 @@ namespace SimulationFidelity
         private GameplayProcedureTrace.Connection[] discoveredProcedureSteps;
         private string discoveredProcedureScenePath;
         private MovementReplay[] discoveredProcedureInputs;
+        private ReportObservation[] directProcedureCandidates;
         private string[] discoveredAimTargets, discoveredAimCameras;
         private (string input, string camera, string attachment, string item, string placement, string removal)[] discoveredCarryProcedures;
         private Vector2 discoveryScroll, procedureValidationScroll, gameplayOutcomeScroll;
@@ -398,6 +399,7 @@ namespace SimulationFidelity
                             .Select(collider => AnimationUtility.CalculateTransformPath(collider.transform, null))
                             .Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
                         var scanner = new InteractionDiscovery(roots);
+                        directProcedureCandidates = scanner.DiscoverDirectProcedureCandidates();
                         discoveredCarryProcedures = scanner.DiscoverCarryProcedures().Distinct().ToArray();
                         discoveredProcedureInputs = scanner.InputDeliveryChecks()
                             .Concat(roots.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
@@ -422,6 +424,12 @@ namespace SimulationFidelity
             discoveryScroll = EditorGUILayout.BeginScrollView(discoveryScroll, GUILayout.Height(PaneHeight(discoveryPaneHeight)));
             try
             {
+                if (directProcedureCandidates?.Length > 0)
+                {
+                    DrawObservation("Direct 2D procedure candidates · source evidence", false);
+                    foreach (var finding in directProcedureCandidates)
+                        DrawObservation(finding);
+                }
                 if (discoveredCarryProcedures?.Length > 0)
                 {
                     EditorGUILayout.LabelField("Discovered carry transitions", EditorStyles.boldLabel);
