@@ -400,9 +400,9 @@ namespace SimulationFidelity
                             .Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
                         var scanner = new InteractionDiscovery(roots);
                         directProcedureCandidates = scanner.DiscoverDirectProcedureCandidates();
-                        foreach (var definition in scanner.GenerateDirectOutcomeChecks())
-                            if (!gameplayOutcomes.Any(check => check.trigger == definition.trigger))
-                                gameplayOutcomes.Add(definition);
+                        var merged = InteractionDiscovery.MergeOutcomeChecks(gameplayOutcomes, scanner.GenerateDirectOutcomeChecks());
+                        gameplayOutcomes.Clear();
+                        gameplayOutcomes.AddRange(merged);
                         discoveredCarryProcedures = scanner.DiscoverCarryProcedures().Distinct().ToArray();
                         discoveredProcedureInputs = scanner.InputDeliveryChecks()
                             .Concat(roots.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
@@ -412,7 +412,7 @@ namespace SimulationFidelity
                                 (binding.backend == ReplayBackend.WindowsMouse && binding.input != "mouse scroll"))
                             .GroupBy(binding => binding.input, StringComparer.OrdinalIgnoreCase)
                             .Select(group => group.First()).ToArray();
-                        discoveredProcedureSteps = GameplayProcedureTrace.Discover(scene);
+                        discoveredProcedureSteps = GameplayProcedureTrace.Discover(scene, gameplayOutcomes.ToArray());
                     }
                     finally
                     {
@@ -534,6 +534,8 @@ namespace SimulationFidelity
                             if (check.observedDirection != 0)
                             {
                                 DrawObservation(check.sourceEvidence, false);
+                                check.expectationReviewed = EditorGUILayout.Toggle("Expectation reviewed", check.expectationReviewed);
+                                DrawObservation("Execution credit requires a reviewed expectation and an observable trigger event. Field-only observations remain diagnostic.", false);
                                 check.observedDirection = EditorGUILayout.Popup("Expected transition", check.observedDirection > 0 ? 0 : 1, new[] { "Increase", "Decrease" }) == 0 ? 1 : -1;
                             }
                             check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
@@ -845,7 +847,7 @@ namespace SimulationFidelity
                     $"{first.seconds:F2}–{last.seconds:F2} s · frames {first.frame}–{last.frame} · {count} observations";
                 bool hasOutcome = capture.outcomes?.Any(outcome => outcome.trigger == connection.source) == true;
                 string context = hasOutcome ? "Outcome check configured" : "Event observation";
-                DrawObservation($"{span} · {context} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
+                DrawObservation($"{span} · {connection.kind ?? context} · {connection.source} → {string.Join(", ", connection.receivers)} · {first.detail}", false);
             }
             if (capture.omitted > 0)
                 DrawObservation($"{capture.omitted} additional event observations omitted at the capture limit.", false);
@@ -856,7 +858,7 @@ namespace SimulationFidelity
                 for (int i = 0; i < capture.connections.Count; i++)
                 {
                     var connection = capture.connections[i];
-                    string status = observed.Contains(i) ? "Observed" : connection.observedByProbe ? "Not observed" : "Event signature unsupported";
+                    string status = observed.Contains(i) ? "Observed" : connection.observedByProbe ? "Not observed" : "Diagnostic / unsupported for execution";
                     DrawObservation($"{status} · {connection.source} → {string.Join(", ", connection.receivers)}", false);
                     if (connection.observedByProbe && !runningAndroidEmulator && GUILayout.Button("Use event for outcome check", EditorStyles.miniButton))
                     {
@@ -960,6 +962,9 @@ namespace SimulationFidelity
             WithErrorHandling(() =>
             {
                 ProjectProfileDiscovery.Generate(projectProfile);
+                gameplayOutcomes.Clear();
+                gameplayOutcomes.AddRange(projectProfile.gameplayProcedureOutcomes ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>());
+                discoveredProcedureScenePath = null;
                 Selection.activeObject = projectProfile;
                 message = "Discovery saved. Review the generated interaction, graphic, and milestone checks in the Inspector.";
             });

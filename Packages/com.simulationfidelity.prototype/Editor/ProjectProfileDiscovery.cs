@@ -32,6 +32,8 @@ namespace SimulationFidelity
                 var generatedChecks = movers.SelectMany(mover => interactionDiscovery.ForTarget(mover.transform, mover.path))
                     .Concat(interactionDiscovery.InputDeliveryChecks()).ToArray();
                 Undo.RecordObject(profile, "Generate fidelity profile");
+                profile.gameplayProcedureOutcomes = InteractionDiscovery.MergeOutcomeChecks(profile.gameplayProcedureOutcomes,
+                    interactionDiscovery.GenerateDirectOutcomeChecks());
                 profile.discoveredLighting = LightingEvidence.Collect(scene, includeLoadedLighting: false);
                 profile.checklist ??= new ProjectReplayChecklist();
                 profile.checklist.Upgrade();

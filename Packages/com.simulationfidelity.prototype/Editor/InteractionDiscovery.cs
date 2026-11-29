@@ -228,33 +228,105 @@ namespace SimulationFidelity
             return findings.ToArray();
         }
 
+        // Supported adapter: one tag guard around a flat OnTriggerEnter2D body.
+        // More complex branches remain diagnostic rather than receiving inferred credit.
+        private (string tag, string body) SimpleTrigger2D(MonoBehaviour owner, string source)
+        {
+            source = Regex.Replace(source, @"/\*[\s\S]*?\*/|//[^\r\n]*", "");
+            var callback = Regex.Match(source, @"\bvoid\s+OnTriggerEnter2D\s*\(\s*Collider2D\s+(?<other>\w+)\s*\)\s*\{");
+            if (!callback.Success) return default;
+            int start = callback.Index + callback.Length, end = start, depth = 1;
+            while (end < source.Length && depth > 0)
+            {
+                if (source[end] == '{') depth++;
+                if (source[end] == '}') depth--;
+                end++;
+            }
+            if (depth != 0) return default;
+            string other = Regex.Escape(callback.Groups["other"].Value);
+            var guard = Regex.Match(source.Substring(start, end - start - 1),
+                @"^\s*if\s*\(\s*" + other + @"\.tag\s*==\s*(?<tag>""[^""]+""|[\w.]+)\s*\)\s*\{(?<body>[^{}]*)\}\s*$");
+            if (!guard.Success || Regex.IsMatch(guard.Groups["body"].Value, @"\b(if|for|while|switch|return|throw|goto)\b")) return default;
+            string expression = guard.Groups["tag"].Value;
+            string tag = null;
+            if (expression.StartsWith("\"", StringComparison.Ordinal)) tag = expression.Trim('"');
+            else
+            {
+                int dot = expression.LastIndexOf('.');
+                if (dot < 1) return default;
+                string typeName = expression.Substring(0, dot), fieldName = expression.Substring(dot + 1);
+                var types = AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType(typeName, false)).Where(type => type != null).ToArray();
+                if (types.Length != 1) return default;
+                var field = types[0].GetField(fieldName, BindingFlags.Public | BindingFlags.Static);
+                if (field?.FieldType != typeof(string)) return default;
+                if (field.IsLiteral) tag = field.GetRawConstantValue() as string;
+                else
+                {
+                    // Read authored literals, never execute project static initializers in Edit Mode.
+                    var tagScripts = MonoImporter.GetAllRuntimeMonoScripts().Where(candidate => candidate.GetClass() == types[0]).ToArray();
+                    if (tagScripts.Length != 1) return default;
+                    var literal = Regex.Match(tagScripts[0].text, @"\bstatic\s+(?:readonly\s+)?string\s+" + Regex.Escape(fieldName) + @"\s*=\s*""(?<value>[^""\\]+)""\s*;");
+                    if (!literal.Success) return default;
+                    tag = literal.Groups["value"].Value;
+                }
+            }
+            return string.IsNullOrEmpty(tag) ? default : (tag, guard.Groups["body"].Value);
+        }
+
         internal GameplayProcedureTrace.OutcomeCheck[] GenerateDirectOutcomeChecks()
         {
             var checks = new List<GameplayProcedureTrace.OutcomeCheck>();
             foreach (var owner in scriptsByType.SelectMany(group => group))
             {
                 var script = MonoScript.FromMonoBehaviour(owner);
-                if (script == null)
+                if (script == null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal))
                     continue;
-                foreach (Match change in Regex.Matches(script.text, @"(?<![\w.])(?<field>\w+)\s*(?<operation>\+\+|--)"))
+                var contact = SimpleTrigger2D(owner, script.text);
+                string executable = MaskCommentsAndStrings(script.text);
+                foreach (Match change in Regex.Matches(executable, @"(?<![\w.])(?<field>\w+)\s*(?<operation>\+\+|--)\s*;"))
                 {
                     string name = change.Groups["field"].Value;
                     var field = owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                     if (field?.FieldType != typeof(int))
                         continue;
                     string path = AnimationUtility.CalculateTransformPath(owner.transform, null);
+                    bool supportedContact = contact.body != null && Regex.Matches(executable, @"\b" + Regex.Escape(name) + @"\s*(?:\+\+|--)").Count == 1 &&
+                        Regex.IsMatch(MaskCommentsAndStrings(contact.body), @"(?<![\w.])" + Regex.Escape(name) + @"\s*" + Regex.Escape(change.Groups["operation"].Value) + @"\s*;");
                     checks.Add(new GameplayProcedureTrace.OutcomeCheck
                     {
-                        trigger = $"Observed field change · {path} · {name}",
+                        trigger = supportedContact ? $"{path} · {owner.GetType().Name}.OnTriggerEnter2D · tag {contact.tag}" : $"Observed field change · {path} · {name}",
                         targetPath = path, component = owner.GetType().FullName, member = name,
                         observedDirection = change.Groups["operation"].Value == "++" ? 1 : -1,
-                        sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · State observation only",
+                        contactTag = supportedContact ? contact.tag : null,
+                        expectationReviewed = supportedContact,
+                        sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · {(supportedContact ? "Tag-filtered 2D contact and field transition" : "State observation only; unsupported execution pattern")}",
                         participants = new[] { new GameplayProcedureTrace.Participant { path = path,
                             requiredComponents = owner.GetType().FullName } }
                     });
                 }
             }
             return checks.GroupBy(check => check.trigger).Select(group => group.First()).ToArray();
+        }
+
+        private static string MaskCommentsAndStrings(string source) => Regex.Replace(source,
+            @"@""(?:""""|[^""])*""|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|/\*[\s\S]*?\*/|//[^\r\n]*",
+            match => new string(' ', match.Length));
+
+        internal static GameplayProcedureTrace.OutcomeCheck[] MergeOutcomeChecks(
+            IEnumerable<GameplayProcedureTrace.OutcomeCheck> existing, IEnumerable<GameplayProcedureTrace.OutcomeCheck> generated)
+        {
+            var result = (existing ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>()).Where(check => check != null &&
+                !(check.trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
+                  check.sourceEvidence?.StartsWith("Packages/", StringComparison.Ordinal) == true && !check.expectationReviewed)).ToList();
+            foreach (var check in generated)
+            {
+                int index = result.FindIndex(old => old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
+                if (index < 0) result.Add(check);
+                else if (result[index].trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
+                    !result[index].expectationReviewed && !string.IsNullOrEmpty(check.contactTag))
+                    result[index] = check;
+            }
+            return result.ToArray();
         }
 
         private static string KeyCodeName(string input)
