@@ -338,7 +338,7 @@ namespace SimulationFidelity
                         var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
                         bool preview = !scene.IsValid() || !scene.isLoaded;
                         if (preview)
-                            scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
+                            scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Additive);
                         try
                         {
                             var definitions = gameplayOutcomes.ToArray();
@@ -348,7 +348,7 @@ namespace SimulationFidelity
                         finally
                         {
                             if (preview)
-                                UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                                UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene, true);
                         }
                         procedureConfigurationSnapshot = path + JsonUtility.ToJson(CurrentOutcomeConfiguration());
                     });
@@ -385,7 +385,7 @@ namespace SimulationFidelity
                     var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
                     bool openedPreview = !scene.IsValid() || !scene.isLoaded;
                     if (openedPreview)
-                        scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
+                        scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Additive);
                     try
                     {
                         var roots = scene.GetRootGameObjects();
@@ -412,7 +412,7 @@ namespace SimulationFidelity
                     finally
                     {
                         if (openedPreview)
-                            UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                            UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene, true);
                     }
                 });
 
@@ -561,7 +561,7 @@ namespace SimulationFidelity
             var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(path);
             bool preview = !scene.IsValid() || !scene.isLoaded;
             if (preview)
-                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene(path);
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Additive);
             try
             {
                 var scanner = new InteractionDiscovery(scene.GetRootGameObjects());
@@ -616,7 +616,7 @@ namespace SimulationFidelity
             finally
             {
                 if (preview)
-                    UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+                    UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene, true);
             }
         }
 
