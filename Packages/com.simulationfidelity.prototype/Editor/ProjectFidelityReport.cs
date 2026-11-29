@@ -400,6 +400,9 @@ namespace SimulationFidelity
                             .Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
                         var scanner = new InteractionDiscovery(roots);
                         directProcedureCandidates = scanner.DiscoverDirectProcedureCandidates();
+                        foreach (var definition in scanner.GenerateDirectOutcomeChecks())
+                            if (!gameplayOutcomes.Any(check => check.trigger == definition.trigger))
+                                gameplayOutcomes.Add(definition);
                         discoveredCarryProcedures = scanner.DiscoverCarryProcedures().Distinct().ToArray();
                         discoveredProcedureInputs = scanner.InputDeliveryChecks()
                             .Concat(roots.SelectMany(root => root.GetComponentsInChildren<Transform>(true))
@@ -528,6 +531,11 @@ namespace SimulationFidelity
                         var check = gameplayOutcomes[i];
                         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                         {
+                            if (check.observedDirection != 0)
+                            {
+                                DrawObservation(check.sourceEvidence, false);
+                                check.observedDirection = EditorGUILayout.Popup("Expected transition", check.observedDirection > 0 ? 0 : 1, new[] { "Increase", "Decrease" }) == 0 ? 1 : -1;
+                            }
                             check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
                             check.prerequisites = EditorGUILayout.TextField("Prerequisite IDs (comma separated)", check.prerequisites);
                             check.trigger = EditorGUILayout.TextField("Trigger event", check.trigger);

@@ -59,7 +59,8 @@ namespace SimulationFidelity
         public sealed class OutcomeCheck
         {
             public string trigger, targetPath, component, member;
-            public string stepId, prerequisites;
+            public string stepId, prerequisites, sourceEvidence;
+            public int observedDirection;
             public bool animatorParameter, expected, holdForWindow;
             public float seconds = 2;
             public string approachActorPath, approachTriggerPath, resetEvent;
@@ -172,9 +173,9 @@ namespace SimulationFidelity
                     continue;
                 }
 
-                if (!report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe))
+                if (check.observedDirection == 0 && !report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe))
                     issues.Add("Trigger is missing or unsupported");
-                if (ResolveReader(check, configurationOnly: true) == null)
+                if (check.observedDirection == 0 ? ResolveReader(check, configurationOnly: true) == null : DirectField(check).field == null)
                     issues.Add("Outcome target or boolean member could not be resolved");
                 if (!string.IsNullOrWhiteSpace(check.approachTriggerPath) && ResolveApproach(check) == null)
                     issues.Add("Approach requires a unique actor with a collider and a unique area with a trigger collider");
@@ -290,10 +291,31 @@ namespace SimulationFidelity
         }
 
         private ReportObservation[] configuration, graph;
+        private readonly Dictionary<OutcomeCheck, (Component owner, FieldInfo field, double previous)> directStates =
+            new Dictionary<OutcomeCheck, (Component, FieldInfo, double)>();
+
+        private (Component owner, FieldInfo field) DirectField(OutcomeCheck check)
+        {
+            var target = VisualOutputCapture.FindUnique(scene, check.targetPath);
+            if (target == null)
+                return default;
+            var owners = target.GetComponents<MonoBehaviour>().Where(owner => owner != null &&
+                (owner.GetType().Name == check.component || owner.GetType().FullName == check.component)).ToArray();
+            if (owners.Length != 1)
+                return default;
+            var field = owners[0].GetType().GetField(check.member, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            return field?.FieldType == typeof(int) ? (owners[0], field) : default;
+        }
 
         internal void StartEvaluation(string editorTarget)
         {
             report.editorTarget = editorTarget;
+            foreach (var check in checks.Where(check => check.observedDirection != 0))
+            {
+                var state = DirectField(check);
+                if (state.field != null)
+                    directStates[check] = (state.owner, state.field, Convert.ToDouble(state.field.GetValue(state.owner)));
+            }
             configuration = CheckConfiguration(checks);
             graph = ValidatePrerequisites(checks);
             report.configurationReport = configuration;
@@ -505,6 +527,24 @@ namespace SimulationFidelity
 
         internal void SampleOutcomes()
         {
+            foreach (var entry in directStates.ToArray())
+            {
+                var check = entry.Key;
+                var state = entry.Value;
+                if (state.owner == null)
+                    continue;
+                double value = Convert.ToDouble(state.field.GetValue(state.owner));
+                if (value != state.previous && !triggered.Contains(check))
+                {
+                    int index = Array.IndexOf(checks, check);
+                    bool passed = check.observedDirection > 0 ? value > state.previous : value < state.previous;
+                    report.outcomes[index].status = passed ? "pass" : "fail";
+                    report.outcomes[index].observedState = value.ToString();
+                    report.outcomes[index].detail = $"Field transition {state.previous} → {value}. Callback causality is unverified.";
+                    triggered.Add(check);
+                }
+                directStates[check] = (state.owner, state.field, value);
+            }
             double now = Time.realtimeSinceStartupAsDouble;
             for (int i = pending.Count - 1; i >= 0; i--)
             {

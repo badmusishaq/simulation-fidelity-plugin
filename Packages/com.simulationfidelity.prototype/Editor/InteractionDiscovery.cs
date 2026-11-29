@@ -228,6 +228,35 @@ namespace SimulationFidelity
             return findings.ToArray();
         }
 
+        internal GameplayProcedureTrace.OutcomeCheck[] GenerateDirectOutcomeChecks()
+        {
+            var checks = new List<GameplayProcedureTrace.OutcomeCheck>();
+            foreach (var owner in scriptsByType.SelectMany(group => group))
+            {
+                var script = MonoScript.FromMonoBehaviour(owner);
+                if (script == null)
+                    continue;
+                foreach (Match change in Regex.Matches(script.text, @"(?<![\w.])(?<field>\w+)\s*(?<operation>\+\+|--)"))
+                {
+                    string name = change.Groups["field"].Value;
+                    var field = owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    if (field?.FieldType != typeof(int))
+                        continue;
+                    string path = AnimationUtility.CalculateTransformPath(owner.transform, null);
+                    checks.Add(new GameplayProcedureTrace.OutcomeCheck
+                    {
+                        trigger = $"Observed field change · {path} · {name}",
+                        targetPath = path, component = owner.GetType().FullName, member = name,
+                        observedDirection = change.Groups["operation"].Value == "++" ? 1 : -1,
+                        sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · State observation only",
+                        participants = new[] { new GameplayProcedureTrace.Participant { path = path,
+                            requiredComponents = owner.GetType().FullName } }
+                    });
+                }
+            }
+            return checks.GroupBy(check => check.trigger).Select(group => group.First()).ToArray();
+        }
+
         private static string KeyCodeName(string input)
         {
             if (input.StartsWith("Alpha", StringComparison.Ordinal) && input.Length == 6)
