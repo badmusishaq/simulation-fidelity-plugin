@@ -14,6 +14,7 @@ namespace SimulationFidelity.Tests
         public UnityEvent second = new UnityEvent();
         public bool ready;
         public int counter;
+        public void ApplyCounterChange() { if (ready) { counter--; } }
         public void Receive() { }
     }
 
@@ -164,6 +165,35 @@ namespace SimulationFidelity.Tests
             var result = ((string tag, string body))type.GetMethod("SimpleTrigger2D", BindingFlags.Instance | BindingFlags.NonPublic)
                 .Invoke(scanner, new object[] { signals, source });
             Assert.That(result.tag, Is.EqualTo(expectedTag));
+        }
+
+        [TestCase("void ApplyCounterChange() { if (ready) { counter--; } }", "ready", true)]
+        [TestCase("void ApplyCounterChange() { counter--; }", null, true)]
+        [TestCase("void ApplyCounterChange() { if (counter > 0) { counter--; } }", null, false)]
+        [TestCase("void ApplyCounterChange() { Receive(); counter--; }", null, false)]
+        public void MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(string source, string guard, bool supported)
+        {
+            var type = Type.GetType("SimulationFidelity.InteractionDiscovery, SimulationFidelity.Editor", true);
+            var result = ((string name, string guard, bool negated))type.GetMethod("DirectMutationMethod", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { typeof(ProcedureTestSignals), source, source.IndexOf("counter--", StringComparison.Ordinal) });
+            Assert.That(result.name != null, Is.EqualTo(supported));
+            Assert.That(result.guard, Is.EqualTo(guard));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText(bool darkSkin)
+        {
+            var type = Type.GetType("SimulationFidelity.FidelityWindow, SimulationFidelity.Editor", true);
+            var style = (GUIStyle)type.GetMethod("CreateFailureStyle", BindingFlags.Static | BindingFlags.NonPublic)
+                .Invoke(null, new object[] { UnityEditor.EditorGUIUtility.GetBuiltinSkin(UnityEditor.EditorSkin.Inspector).label, darkSkin });
+            foreach (var state in new[] { style.normal, style.hover, style.active, style.focused,
+                style.onNormal, style.onHover, style.onActive, style.onFocused })
+                Assert.That(state.textColor.r, Is.GreaterThan(state.textColor.g));
+            Assert.That(style.richText, Is.False);
+            Assert.That(style.fixedHeight, Is.Zero);
+            var title = new GUIContent("Render scale recommendation report");
+            Assert.That(style.CalcHeight(title, 100), Is.GreaterThan(style.CalcHeight(title, 450)));
         }
 
         [Test]

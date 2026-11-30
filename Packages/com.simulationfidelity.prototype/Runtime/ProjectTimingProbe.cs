@@ -85,6 +85,8 @@ namespace SimulationFidelity
         private string progress;
         private int? restoreQuality;
         private GUIStyle progressStyle;
+        private GameplayProcedureTrace activeGameplayTrace;
+        private ProjectRun activeGameplayRun;
         private readonly ProjectReplayKeyboard keyboard = new ProjectReplayKeyboard();
         private readonly ProjectReplayMouse mouse = new ProjectReplayMouse();
         private readonly ProjectReplayDevice device = new ProjectReplayDevice();
@@ -157,6 +159,8 @@ namespace SimulationFidelity
         {
             using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), run.gameplayOutcomes))
             {
+                activeGameplayTrace = trace;
+                activeGameplayRun = run;
                 trace.StartEvaluation(run.editorTarget);
                 trace.report.procedureDefinition = run.procedureDefinition;
                 SetProgress($"Gameplay procedure capture · play the scenario, then finish in the XFAM window ({trace.report.connections.Count} connections discovered)");
@@ -167,6 +171,21 @@ namespace SimulationFidelity
                     trace.SampleOutcomes();
                     yield return null;
                 }
+                FinishGameplayCapture(null);
+            }
+            UnityEditor.EditorApplication.ExitPlaymode();
+        }
+
+        private void FinishGameplayCapture(string interruption)
+        {
+            var trace = activeGameplayTrace;
+            var run = activeGameplayRun;
+            if (trace == null || run == null) return;
+            activeGameplayTrace = null;
+            activeGameplayRun = null;
+            try
+            {
+                trace.report.interruption = interruption;
                 trace.FinishEvaluation();
                 string key = GameplayProcedureTrace.ReportKey + run.profileId;
                 string previous = UnityEditor.SessionState.GetString(key, "");
@@ -174,7 +193,12 @@ namespace SimulationFidelity
                     UnityEditor.SessionState.SetString(GameplayProcedureTrace.PreviousReportKey + run.profileId, previous);
                 UnityEditor.SessionState.SetString(key, JsonUtility.ToJson(trace.report));
             }
-            UnityEditor.EditorApplication.ExitPlaymode();
+            finally
+            {
+                trace.Dispose();
+                UnityEditor.SessionState.SetBool(GameplayProcedureTrace.ActiveKey, false);
+                UnityEditor.SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
+            }
         }
 
         private static bool FinishRequested =>
@@ -814,7 +838,14 @@ namespace SimulationFidelity
             return true;
         }
 
-        private void OnDisable() => ReleaseControls();
+        private void OnDisable()
+        {
+            ReleaseControls();
+            if (activeGameplayTrace == null) return;
+            FinishGameplayCapture("Capture ended when its observer was disabled or its scene unloaded. Evidence collected before interruption is retained; unobserved outcomes remain untested.");
+            if (Application.isPlaying)
+                UnityEditor.EditorApplication.delayCall += () => { if (UnityEditor.EditorApplication.isPlaying) UnityEditor.EditorApplication.ExitPlaymode(); };
+        }
 
         private void ReleaseControls()
         {

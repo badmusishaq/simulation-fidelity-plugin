@@ -1,6 +1,6 @@
 # Shared procedural evaluator regression tests
 
-Verified on 29 November 2026 in Unity 2022.3.6f1, using the Unity EditMode Test Runner and the local XFAM package in an isolated project. All 21 package test cases passed (11 procedural evaluator/discovery cases and 10 existing visual scoring cases).
+Latest verification: 30 November 2026 in Unity 2022.3.6f1. All 31 cases passed (27 package cases and 4 compiled-method integration fixture cases). See method-observation-verification.md for scope, fixture setup and the latest live result. The 29 November 2D capture below is retained as historical evidence.
 
 The procedural tests invoke the same evaluator and UnityEvent subscriptions used by capture, in temporary preview scenes. No gameplay scene, profile or project asset is modified.
 

@@ -1,0 +1,1 @@
+{"name":"XFAM.Instrumentation.Tests","references":["SimulationFidelity.Runtime"],"includePlatforms":["Editor"],"optionalUnityReferences":["TestAssemblies"]}

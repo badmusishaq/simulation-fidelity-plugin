@@ -15,7 +15,6 @@ namespace SimulationFidelity
             new HashSet<(string report, string dimension)>();
         private GUIStyle failedObservationStyle, wrappedHeadingStyle;
         private float reportTextWidth;
-        private GUIStyle failedHeadingStyle, failedFoldoutStyle;
         private bool failureStylesUseDarkSkin;
 
         private static bool IsFailure(string status) =>
@@ -128,11 +127,25 @@ namespace SimulationFidelity
 
         private bool DrawReportFoldout(bool expanded, string title, bool failed = false)
         {
-            if (!failed)
-                return EditorGUILayout.Foldout(expanded, title, true);
-            RefreshFailureStyles();
-            return EditorGUILayout.Foldout(expanded, title, true,
-                failedFoldoutStyle ??= CreateFailureStyle(EditorStyles.foldout, failureStylesUseDarkSkin));
+            var style = new GUIStyle(EditorStyles.foldout)
+                { wordWrap = true, fixedHeight = 0, richText = false, stretchWidth = true };
+            if (failed) style = CreateFailureStyle(style, EditorGUIUtility.isProSkin);
+            var content = new GUIContent(title);
+            float width = reportTextWidth > 0 ? reportTextWidth : Mathf.Max(40, position.width - 100);
+            float height = Mathf.Max(EditorGUIUtility.singleLineHeight, style.CalcHeight(content, width));
+            var rect = GUILayoutUtility.GetRect(content, style, GUILayout.MinWidth(0),
+                GUILayout.ExpandWidth(true), GUILayout.Height(height));
+            var color = GUI.color;
+            var contentColor = GUI.contentColor;
+            float labelWidth = EditorGUIUtility.labelWidth;
+            try
+            {
+                GUI.color = GUI.contentColor = Color.white;
+                // EditorGUI otherwise draws foldout text only within the global Inspector label width.
+                EditorGUIUtility.labelWidth = rect.width;
+                return EditorGUI.Foldout(rect, expanded, content, true, style);
+            }
+            finally { GUI.color = color; GUI.contentColor = contentColor; EditorGUIUtility.labelWidth = labelWidth; }
         }
 
         private void DrawObservation(string text, bool failed) => DrawReportText(text, failed);
@@ -142,13 +155,13 @@ namespace SimulationFidelity
             if (string.IsNullOrEmpty(text))
                 return;
             var style = new GUIStyle(ReportLabelStyle(false, heading)) { wordWrap = true, fixedHeight = 0, richText = false };
+            SetTextColor(style, EditorGUIUtility.isProSkin ? new Color(.82f, .82f, .82f) : new Color(.15f, .15f, .15f));
             if (failed) style = CreateFailureStyle(style, EditorGUIUtility.isProSkin);
             var originalContent = GUI.contentColor;
             var originalColor = GUI.color;
             try
             {
-                if (failed)
-                    GUI.color = GUI.contentColor = Color.white;
+                GUI.color = GUI.contentColor = Color.white;
                 GUILayout.Label(text, style, GUILayout.ExpandWidth(true), GUILayout.MinWidth(0),
                     GUILayout.Width(reportTextWidth > 0 ? reportTextWidth : Mathf.Max(40, position.width - 100)));
             }
@@ -186,9 +199,7 @@ namespace SimulationFidelity
             bool darkSkin = EditorGUIUtility.isProSkin;
             if (failureStylesUseDarkSkin == darkSkin)
                 return;
-            failedHeadingStyle = null;
             failedObservationStyle = null;
-            failedFoldoutStyle = null;
             failureStylesUseDarkSkin = darkSkin;
         }
 
@@ -197,15 +208,14 @@ namespace SimulationFidelity
             var style = new GUIStyle(baseStyle) { richText = false, wordWrap = true, fixedHeight = 0, stretchWidth = true, clipping = TextClipping.Clip };
             Color failureColor = darkSkin
                 ? new Color(1f, 0.42f, 0.42f) : new Color(0.68f, 0.08f, 0.08f);
-            style.normal.textColor = failureColor;
-            style.hover.textColor = failureColor;
-            style.active.textColor = failureColor;
-            style.focused.textColor = failureColor;
-            style.onNormal.textColor = failureColor;
-            style.onHover.textColor = failureColor;
-            style.onActive.textColor = failureColor;
-            style.onFocused.textColor = failureColor;
+            SetTextColor(style, failureColor);
             return style;
+        }
+
+        private static void SetTextColor(GUIStyle style, Color color)
+        {
+            style.normal.textColor = style.hover.textColor = style.active.textColor = style.focused.textColor = color;
+            style.onNormal.textColor = style.onHover.textColor = style.onActive.textColor = style.onFocused.textColor = color;
         }
 
     }

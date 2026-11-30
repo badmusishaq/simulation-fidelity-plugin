@@ -537,6 +537,12 @@ namespace SimulationFidelity
                                 check.expectationReviewed = EditorGUILayout.Toggle("Expectation reviewed", check.expectationReviewed);
                                 DrawObservation("Execution credit requires a reviewed expectation and an observable trigger event. Field-only observations remain diagnostic.", false);
                                 check.observedDirection = EditorGUILayout.Popup("Expected transition", check.observedDirection > 0 ? 0 : 1, new[] { "Increase", "Decrease" }) == 0 ? 1 : -1;
+                                if (!string.IsNullOrEmpty(check.methodTrigger))
+                                {
+                                    check.methodTrigger = EditorGUILayout.TextField("Observed method", check.methodTrigger);
+                                    check.methodGuard = EditorGUILayout.TextField("Precondition field", check.methodGuard);
+                                    check.methodGuardExpected = EditorGUILayout.Toggle("Precondition expected", check.methodGuardExpected);
+                                }
                             }
                             check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
                             check.prerequisites = EditorGUILayout.TextField("Prerequisite IDs (comma separated)", check.prerequisites);
@@ -774,7 +780,9 @@ namespace SimulationFidelity
             if (!showGameplayProcedure)
                 return;
 
-            DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Count} event observations", false);
+            DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Sum(entry => Math.Max(1, entry.count))} event observations", false);
+            if (!string.IsNullOrEmpty(capture.interruption))
+                EditorGUILayout.HelpBox(capture.interruption, MessageType.Warning);
             if (capture.procedural != null)
             {
                 string score = capture.procedural.HasScore ? $"{capture.procedural.score * 100:F2}/100" : "Pending";
@@ -833,18 +841,19 @@ namespace SimulationFidelity
             {
                 var first = capture.events[i++];
                 var last = first;
-                int count = 1;
+                int count = Math.Max(1, first.count);
                 while (i < capture.events.Count && capture.events[i].connection == first.connection &&
+                    capture.events[i].detail == first.detail &&
                     capture.events[i].frame - last.frame <= 1 &&
                     capture.events[i].seconds - last.seconds <= 0.25)
                 {
                     last = capture.events[i++];
-                    count++;
+                    count += Math.Max(1, last.count);
                 }
 
                 var connection = capture.connections[first.connection];
                 string span = count == 1 ? $"{first.seconds:F2} s · frame {first.frame}" :
-                    $"{first.seconds:F2}–{last.seconds:F2} s · frames {first.frame}–{last.frame} · {count} observations";
+                    $"{first.seconds:F2}–{Math.Max(last.seconds, last.lastSeconds):F2} s · frames {first.frame}–{Math.Max(last.frame, last.lastFrame)} · {count} observations";
                 bool hasOutcome = capture.outcomes?.Any(outcome => outcome.trigger == connection.source) == true;
                 string context = hasOutcome ? "Outcome check configured" : "Event observation";
                 DrawObservation($"{span} · {connection.kind ?? context} · {connection.source} → {string.Join(", ", connection.receivers)} · {first.detail}", false);

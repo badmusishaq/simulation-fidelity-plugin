@@ -292,20 +292,54 @@ namespace SimulationFidelity
                     string path = AnimationUtility.CalculateTransformPath(owner.transform, null);
                     bool supportedContact = contact.body != null && Regex.Matches(executable, @"\b" + Regex.Escape(name) + @"\s*(?:\+\+|--)").Count == 1 &&
                         Regex.IsMatch(MaskCommentsAndStrings(contact.body), @"(?<![\w.])" + Regex.Escape(name) + @"\s*" + Regex.Escape(change.Groups["operation"].Value) + @"\s*;");
+                    var method = DirectMutationMethod(owner.GetType(), executable, change.Index);
+                    bool supportedMethod = method.name != null;
                     checks.Add(new GameplayProcedureTrace.OutcomeCheck
                     {
-                        trigger = supportedContact ? $"{path} · {owner.GetType().Name}.OnTriggerEnter2D · tag {contact.tag}" : $"Observed field change · {path} · {name}",
+                        trigger = supportedContact ? $"{path} · {owner.GetType().Name}.OnTriggerEnter2D · tag {contact.tag}" :
+                            supportedMethod ? $"{path} · {owner.GetType().Name}.{method.name}()" : $"Observed field change · {path} · {name}",
                         targetPath = path, component = owner.GetType().FullName, member = name,
                         observedDirection = change.Groups["operation"].Value == "++" ? 1 : -1,
                         contactTag = supportedContact ? contact.tag : null,
-                        expectationReviewed = supportedContact,
-                        sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · {(supportedContact ? "Tag-filtered 2D contact and field transition" : "State observation only; unsupported execution pattern")}",
+                        methodTrigger = supportedMethod ? owner.GetType().FullName + "::" + method.name : null,
+                        methodGuard = method.guard, methodGuardExpected = !method.negated,
+                        expectationReviewed = supportedContact || supportedMethod,
+                        sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · {(supportedContact ? "Tag-filtered 2D contact and field transition" : supportedMethod ? "Observed method entry/exit and field transition. " + DirectCallSites(owner.GetType(), method.name) : "State observation only; unsupported execution pattern")}",
                         participants = new[] { new GameplayProcedureTrace.Participant { path = path,
                             requiredComponents = owner.GetType().FullName } }
                     });
                 }
             }
             return checks.GroupBy(check => check.trigger).Select(group => group.First()).ToArray();
+        }
+
+        private static (string name, string guard, bool negated) DirectMutationMethod(Type type, string source, int changeIndex)
+        {
+            foreach (Match declaration in Regex.Matches(source, @"\bvoid\s+(?<method>\w+)\s*\(\s*\)\s*\{"))
+            {
+                int start = declaration.Index + declaration.Length, end = start, depth = 1;
+                while (end < source.Length && depth > 0) { if (source[end] == '{') depth++; if (source[end] == '}') depth--; end++; }
+                if (depth != 0 || changeIndex < start || changeIndex >= end) continue;
+                var method = type.GetMethod(declaration.Groups["method"].Value, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                    null, Type.EmptyTypes, null);
+                if (method == null || method.ReturnType != typeof(void) || method.IsGenericMethod) return default;
+                var prefix = Regex.Match(source.Substring(start, changeIndex - start), @"^\s*(?:if\s*\(\s*(?<negated>!)?\s*(?<guard>\w+)\s*\)\s*\{\s*)?$");
+                if (!prefix.Success) return default;
+                string guard = prefix.Groups["guard"].Success ? prefix.Groups["guard"].Value : null;
+                if (guard != null && type.GetField(guard, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.FieldType != typeof(bool)) return default;
+                return (method.Name, guard, prefix.Groups["negated"].Success);
+            }
+            return default;
+        }
+
+        private static string DirectCallSites(Type receiver, string method)
+        {
+            var pattern = @"\bGetComponent\s*<\s*(?:" + Regex.Escape(receiver.Name) + "|" + Regex.Escape(receiver.FullName) +
+                @")\s*>\s*\(\s*\)\s*\.\s*" + Regex.Escape(method) + @"\s*\(\s*\)";
+            var sites = MonoImporter.GetAllRuntimeMonoScripts().Where(script => AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal) &&
+                Regex.IsMatch(MaskCommentsAndStrings(script.text), pattern)).Select(AssetDatabase.GetAssetPath).Distinct().ToArray();
+            return sites.Length == 0 ? "No statically resolved GetComponent call site; method execution must be observed." :
+                "Source call-site candidates (not runtime proof): " + string.Join(", ", sites);
         }
 
         private static string MaskCommentsAndStrings(string source) => Regex.Replace(source,
@@ -323,7 +357,7 @@ namespace SimulationFidelity
                 int index = result.FindIndex(old => old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
                 if (index < 0) result.Add(check);
                 else if (result[index].trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
-                    !result[index].expectationReviewed && !string.IsNullOrEmpty(check.contactTag))
+                    !result[index].expectationReviewed && (!string.IsNullOrEmpty(check.contactTag) || !string.IsNullOrEmpty(check.methodTrigger)))
                     result[index] = check;
             }
             return result.ToArray();

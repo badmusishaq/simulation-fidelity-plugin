@@ -21,6 +21,8 @@ namespace SimulationFidelity
         private readonly List<PendingOutcome> pending = new List<PendingOutcome>();
         private readonly OutcomeCheck[] checks;
         private readonly HashSet<OutcomeCheck> triggered = new HashSet<OutcomeCheck>();
+        private readonly Dictionary<OutcomeCheck, int> methodConnections = new Dictionary<OutcomeCheck, int>();
+        private readonly Dictionary<OutcomeCheck, Stack<(bool eligible, double before)>> methodEntries = new Dictionary<OutcomeCheck, Stack<(bool, double)>>();
         private readonly Scene scene;
         internal readonly Capture report = new Capture();
 
@@ -28,6 +30,7 @@ namespace SimulationFidelity
         public sealed class Capture
         {
             public string scene, capturedUtc;
+            public string interruption;
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;
             public ScoredCheck procedural;
             public int orderViolations, timeouts, runtimeErrors;
@@ -55,6 +58,8 @@ namespace SimulationFidelity
             public string detail;
             public int connection, frame;
             public double seconds;
+            public int lastFrame, count;
+            public double lastSeconds;
         }
 
         [Serializable]
@@ -65,6 +70,8 @@ namespace SimulationFidelity
             public int observedDirection;
             public bool expectationReviewed;
             public string contactTag;
+            public string methodTrigger, methodGuard;
+            public bool methodGuardExpected = true;
             public bool animatorParameter, expected, holdForWindow;
             public float seconds = 2;
             public string approachActorPath, approachTriggerPath, resetEvent;
@@ -177,6 +184,60 @@ namespace SimulationFidelity
                 };
                 detach.Add(() => { if (probe != null) { probe.entered = null; UnityEngine.Object.DestroyImmediate(probe); } });
             }
+            foreach (var check in this.checks.Where(check => !string.IsNullOrEmpty(check.methodTrigger)))
+            {
+                var target = DirectField(check);
+                if (target.owner == null) continue;
+                methodConnections[check] = report.connections.Count;
+                report.connections.Add(new Connection { source = check.trigger, kind = "Direct method call",
+                    receivers = new[] { ExpectedState(check) }, observedByProbe = ProcedureMethodEvents.IsInstrumented(target.owner.GetType()) });
+            }
+            if (observe && methodConnections.Count > 0)
+            {
+                ProcedureMethodEvents.Observed += ObserveMethod;
+                detach.Add(() => ProcedureMethodEvents.Observed -= ObserveMethod);
+            }
+        }
+
+        private bool? ReadMethodGuard(OutcomeCheck check, Component owner)
+        {
+            if (string.IsNullOrEmpty(check.methodGuard)) return true;
+            var field = owner.GetType().GetField(check.methodGuard, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            return field?.FieldType == typeof(bool) ? (bool)field.GetValue(owner) == check.methodGuardExpected : (bool?)null;
+        }
+
+        private void ObserveMethod(object receiver, string method, bool entering)
+        {
+            if (!scene.IsValid() || !scene.isLoaded) return;
+            foreach (var pair in methodConnections)
+            {
+                var check = pair.Key;
+                if (check.methodTrigger != method) continue;
+                var target = DirectField(check);
+                if (!ReferenceEquals(receiver, target.owner)) continue;
+                if (!entering)
+                {
+                    if (!methodEntries.TryGetValue(check, out var entries) || entries.Count == 0) continue;
+                    var entry = entries.Pop();
+                    if (!entry.eligible) continue;
+                    SampleOutcomes();
+                    Record(pair.Value, false, $"Method returned normally · {check.member}: {entry.before} → {target.field.GetValue(target.owner)}; expected outcome checked independently.");
+                    continue;
+                }
+                bool? eligible = ReadMethodGuard(check, target.owner);
+                if (!methodEntries.TryGetValue(check, out var stack)) methodEntries[check] = stack = new Stack<(bool, double)>();
+                stack.Push((eligible == true, Convert.ToDouble(target.field.GetValue(target.owner))));
+                if (eligible != true || !triggered.Contains(check))
+                    Record(pair.Value, false, eligible == true ? "Method entered; precondition satisfied." :
+                    eligible == false ? "Method entered; precondition blocked the outcome (not applicable)." : "Method entered; precondition could not be read.");
+                if (eligible == true && !triggered.Contains(check))
+                {
+                    directStates[check] = (target.owner, target.field, Convert.ToDouble(target.field.GetValue(target.owner)));
+                    BeginOutcome(check);
+                }
+                else if (!triggered.Contains(check))
+                    report.outcomes[Array.IndexOf(checks, check)].detail = "Method observed, but its precondition was not satisfied; outcome remains untested.";
+            }
         }
 
         public static ReportObservation[] ValidateConfiguration(Scene scene, OutcomeCheck[] checks)
@@ -201,6 +262,8 @@ namespace SimulationFidelity
                     issues.Add("Trigger is missing or unsupported");
                 if (check.observedDirection == 0 ? ResolveReader(check, configurationOnly: true) == null : DirectField(check).field == null)
                     issues.Add("Outcome target or boolean member could not be resolved");
+                if (!string.IsNullOrEmpty(check.methodTrigger) && DirectField(check).owner is Component methodOwner && ReadMethodGuard(check, methodOwner) == null)
+                    issues.Add("Method precondition field is missing or unsupported");
                 if (!string.IsNullOrWhiteSpace(check.approachTriggerPath) && ResolveApproach(check) == null)
                     issues.Add("Approach requires a unique actor with a collider and a unique area with a trigger collider");
                 if (!string.IsNullOrWhiteSpace(check.resetEvent) &&
@@ -389,7 +452,7 @@ namespace SimulationFidelity
                 $"{result.observed} Execution {execution:P0} · Order violations {report.orderViolations} · Timeouts {report.timeouts} · Runtime errors {report.runtimeErrors}.");
         }
 
-        private void Record(int connection)
+        private void Record(int connection, bool evaluateOutcomes = true, string detail = null)
         {
             string source = report.connections[connection].source;
             for (int i = pending.Count - 1; i >= 0; i--)
@@ -401,7 +464,7 @@ namespace SimulationFidelity
                 triggered.Remove(outcome.check);
                 pending.RemoveAt(i);
             }
-            foreach (var check in checks)
+            foreach (var check in checks.Where(check => evaluateOutcomes))
                 if (check.observedDirection != 0 && !check.expectationReviewed)
                     continue;
                 else if (string.Equals(check.trigger, source, StringComparison.Ordinal))
@@ -411,10 +474,18 @@ namespace SimulationFidelity
                 report.omitted++;
                 return;
             }
+            double now = Time.realtimeSinceStartupAsDouble - started;
+            var last = report.events.LastOrDefault();
+            if (last != null && last.connection == connection && last.detail == detail &&
+                Time.frameCount - last.lastFrame <= 1 && now - last.lastSeconds <= .25)
+            {
+                last.lastFrame = Time.frameCount; last.lastSeconds = now; last.count++;
+                return;
+            }
             report.events.Add(new Occurrence
             {
                 connection = connection, frame = Time.frameCount,
-                seconds = Time.realtimeSinceStartupAsDouble - started
+                seconds = now, detail = detail, lastFrame = Time.frameCount, lastSeconds = now, count = 1
             });
         }
 
@@ -463,6 +534,7 @@ namespace SimulationFidelity
                     read = () =>
                     {
                         double after = Convert.ToDouble(field.field.GetValue(field.owner));
+                        result.observedState = $"{before} → {after}";
                         return check.observedDirection > 0 ? after > before : after < before;
                     };
                 }
@@ -631,7 +703,8 @@ namespace SimulationFidelity
                 try
                 {
                     bool state = outcome.read();
-                    outcome.result.observedState = state.ToString();
+                    if (outcome.check.observedDirection == 0)
+                        outcome.result.observedState = state.ToString();
                     matches = state == (outcome.check.observedDirection != 0 || outcome.check.expected);
                 }
                 catch (Exception)
