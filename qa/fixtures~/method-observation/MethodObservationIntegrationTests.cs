@@ -87,7 +87,9 @@ public sealed class MethodObservationIntegrationTests
             var saved = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(UnityEditor.SessionState.GetString(GameplayProcedureTrace.ReportKey + profileId, ""));
             Assert.That(saved.interruption, Is.Not.Empty);
             Assert.That(saved.outcomes[0].status, Is.EqualTo("pass"));
-            int count = saved.events.Count;
+            var original = (GameplayProcedureTrace.Capture)typeof(GameplayProcedureTrace).GetField("report", flags).GetValue(trace);
+            int count = original.events.Count;
+            Assert.That(saved.events[0].count, Is.EqualTo(2), "Entry and return are consolidated without losing the observation count.");
             victim.ApplyChange();
             var current = (GameplayProcedureTrace.Capture)typeof(GameplayProcedureTrace).GetField("report", flags).GetValue(trace);
             Assert.That(current.events.Count, Is.EqualTo(count));

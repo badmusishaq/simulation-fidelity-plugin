@@ -100,6 +100,9 @@ namespace SimulationFidelity
             {
                 if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false) && GUILayout.Button("Finish gameplay capture"))
                     SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
+                if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false) && GUILayout.Button(new GUIContent("Mark new procedure attempt",
+                    "Scene reload respawns are automatic. Use this for an in-place respawn or test restart without a scene reload; it resets prerequisites and outcome windows, not gameplay.")))
+                    SessionState.SetBool(GameplayProcedureTrace.NewAttemptKey, true);
                 string progress = SessionState.GetString(ProjectTimingProbe.ProgressKey, "");
                 if (!string.IsNullOrEmpty(progress))
                     EditorGUILayout.HelpBox(progress, MessageType.Info);
@@ -705,7 +708,7 @@ namespace SimulationFidelity
                     throw new InvalidOperationException("Complete each gameplay outcome check before capturing.");
                 var run = new ProjectTimingProbe.ProjectRun
                 {
-                    captureGameplayProcedure = true, profileId = ProcedureProfileId,
+                    captureGameplayProcedure = true, profileId = ProcedureProfileId, scenePath = AssetDatabase.GetAssetPath(projectProfile.scene),
                     gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = steps,
                     editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
                     procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration())
@@ -714,6 +717,7 @@ namespace SimulationFidelity
                 {
                     SessionState.SetString(ProjectTimingProbe.ProjectRunKey, JsonUtility.ToJson(run));
                     SessionState.SetBool(GameplayProcedureTrace.FinishKey, false);
+                    SessionState.SetBool(GameplayProcedureTrace.NewAttemptKey, false);
                     SessionState.SetBool(GameplayProcedureTrace.ActiveKey, true);
                     SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing gameplay capture");
                 });
@@ -788,6 +792,20 @@ namespace SimulationFidelity
                 string score = capture.procedural.HasScore ? $"{capture.procedural.score * 100:F2}/100" : "Pending";
                 DrawObservation($"Procedural Fidelity · {score} · {capture.procedural.observed}", IsFailure(capture.procedural.status));
             }
+            foreach (var attempt in capture.attempts ?? new System.Collections.Generic.List<GameplayProcedureTrace.AttemptRecord>())
+            {
+                var evidence = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(attempt.evidenceJson);
+                var key = (capture.capturedUtc, $"Attempt {attempt.number}");
+                int verified = evidence.outcomes.Count(outcome => outcome.status == "pass" || outcome.status == "fail");
+                string score = evidence.procedural?.HasScore == true ? $"{evidence.procedural.score * 100:F2}/100" : "Untested";
+                bool expanded = expandedReportDetails.Contains(key);
+                bool next = DrawReportFoldout(expanded, $"Attempt {attempt.number} · {attempt.startSeconds:F2}–{attempt.endSeconds:F2}s · {verified}/{evidence.outcomes.Count} verified · {score} · {attempt.reason}", IsFailure(evidence.procedural?.status));
+                if (next) expandedReportDetails.Add(key); else expandedReportDetails.Remove(key);
+                if (!next) continue;
+                DrawObservation(evidence.procedural?.observed, IsFailure(evidence.procedural?.status));
+                foreach (var outcome in evidence.outcomes)
+                    DrawObservation($"{outcome.status} · {outcome.description} · {outcome.observedState} · {outcome.detail}", IsFailure(outcome.status));
+            }
             if (!string.IsNullOrEmpty(capture.replayDetail))
                 DrawObservation($"Replay · {capture.replayDetail}", capture.replayStatus == "fail");
             showConfigurationReport = EditorGUILayout.Foldout(showConfigurationReport, "Configuration report", true);
@@ -835,7 +853,7 @@ namespace SimulationFidelity
                         DrawObservation($"{i + 1}. {status} · {capture.plannedInteractions[i]}", failed);
                     }
             }
-            showEventTimeline = EditorGUILayout.Foldout(showEventTimeline, "Event timeline", true);
+            showEventTimeline = DrawReportFoldout(showEventTimeline, capture.attempts?.Count > 0 ? "Combined event timeline · labelled by attempt" : "Event timeline");
             if (showEventTimeline)
             for (int i = 0; i < capture.events.Count;)
             {
@@ -843,6 +861,7 @@ namespace SimulationFidelity
                 var last = first;
                 int count = Math.Max(1, first.count);
                 while (i < capture.events.Count && capture.events[i].connection == first.connection &&
+                    capture.events[i].attempt == first.attempt &&
                     capture.events[i].detail == first.detail &&
                     capture.events[i].frame - last.frame <= 1 &&
                     capture.events[i].seconds - last.seconds <= 0.25)
@@ -856,7 +875,7 @@ namespace SimulationFidelity
                     $"{first.seconds:F2}–{Math.Max(last.seconds, last.lastSeconds):F2} s · frames {first.frame}–{Math.Max(last.frame, last.lastFrame)} · {count} observations";
                 bool hasOutcome = capture.outcomes?.Any(outcome => outcome.trigger == connection.source) == true;
                 string context = hasOutcome ? "Outcome check configured" : "Event observation";
-                DrawObservation($"{span} · {connection.kind ?? context} · {connection.source} → {string.Join(", ", connection.receivers)} · {first.detail}", false);
+                DrawObservation($"{(first.attempt > 0 ? "Attempt " + first.attempt + " · " : "")}{span} · {connection.kind ?? context} · {connection.source} → {string.Join(", ", connection.receivers)} · {first.detail}", false);
             }
             if (capture.omitted > 0)
                 DrawObservation($"{capture.omitted} additional event observations omitted at the capture limit.", false);

@@ -1,6 +1,6 @@
 # Shared procedural evaluator regression tests
 
-Latest verification: 30 November 2026 in Unity 2022.3.6f1. All 31 cases passed (27 package cases and 4 compiled-method integration fixture cases). See method-observation-verification.md for scope, fixture setup and the latest live result. The 29 November 2D capture below is retained as historical evidence.
+Latest verification: 2 December 2026 in Unity 2022.3.6f1. All 36 cases passed (31 package cases and 5 integration fixture cases). See respawn-continuity-verification.md for the latest live result, attempt isolation and timeline consolidation; method-observation-verification.md describes method fixture setup. The 29 November 2D capture below is retained as historical evidence.
 
 The procedural tests invoke the same evaluator and UnityEvent subscriptions used by capture, in temporary preview scenes. No gameplay scene, profile or project asset is modified.
 

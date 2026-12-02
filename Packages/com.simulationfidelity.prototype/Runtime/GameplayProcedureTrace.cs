@@ -13,6 +13,7 @@ namespace SimulationFidelity
     {
         public const string ActiveKey = "SimulationFidelity.GameplayProcedure.Active";
         public const string FinishKey = "SimulationFidelity.GameplayProcedure.Finish";
+        public const string NewAttemptKey = "SimulationFidelity.GameplayProcedure.NewAttempt";
         public const string ReportKey = "SimulationFidelity.GameplayProcedure.Report/";
         public const string PreviousReportKey = "SimulationFidelity.GameplayProcedure.PreviousReport/";
         private const int MaximumEvents = 500;
@@ -41,6 +42,15 @@ namespace SimulationFidelity
             public List<Occurrence> events = new List<Occurrence>();
             public int omitted;
             public List<OutcomeResult> outcomes = new List<OutcomeResult>();
+            public List<AttemptRecord> attempts = new List<AttemptRecord>();
+        }
+
+        [Serializable]
+        public sealed class AttemptRecord
+        {
+            public int number;
+            public string reason, evidenceJson;
+            public double startSeconds, endSeconds;
         }
 
         [Serializable]
@@ -57,6 +67,7 @@ namespace SimulationFidelity
         {
             public string detail;
             public int connection, frame;
+            public int attempt;
             public double seconds;
             public int lastFrame, count;
             public double lastSeconds;
@@ -430,21 +441,24 @@ namespace SimulationFidelity
                 report.runtimeErrors++;
         }
 
-        internal void FinishEvaluation()
+        internal void FinishEvaluation() => Score(report, checks.Length);
+
+        internal static void Score(Capture report, int count)
         {
             var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
-            if (checks.Length == 0)
+            if (count == 0)
                 return;
-            var configFindings = configuration.Concat(report.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
-            float config = configFindings.Count(check => check.status == "pass") / (float)configFindings.Length;
-            float connectivity = graph.Count(check => check.status == "pass") / (float)checks.Length;
+            var graph = report.connectivityReport ?? Array.Empty<ReportObservation>();
+            var configFindings = (report.configurationReport ?? Array.Empty<ReportObservation>()).Concat(report.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
+            float config = configFindings.Length == 0 ? 0 : configFindings.Count(check => check.status == "pass") / (float)configFindings.Length;
+            float connectivity = graph.Count(check => check.status == "pass") / (float)count;
             int passed = report.outcomes.Count(outcome => outcome.status == "pass");
             int measured = report.outcomes.Count(outcome => outcome.status == "pass" || outcome.status == "fail");
-            float execution = Mathf.Max(0, passed / (float)checks.Length -
+            float execution = Mathf.Max(0, passed / (float)count -
                 .05f * (report.orderViolations + report.timeouts + report.runtimeErrors));
             result.observations = configFindings.Concat(graph).Concat(report.outcomes.Select(outcome =>
                 new ReportObservation($"{outcome.description} · {outcome.detail}", outcome.status))).ToArray();
-            result.observed = $"Configuration {config:P0} ({configFindings.Count(check => check.status == "pass")}/{configFindings.Length} checks) · Connectivity {connectivity:P0} · Execution coverage {measured}/{checks.Length}.";
+            result.observed = $"Configuration {config:P0} ({configFindings.Count(check => check.status == "pass")}/{configFindings.Length} checks) · Connectivity {connectivity:P0} · Execution coverage {measured}/{count}.";
             if (measured == 0)
                 return;
             result.Record(config == 1 && connectivity == 1 && execution == 1,

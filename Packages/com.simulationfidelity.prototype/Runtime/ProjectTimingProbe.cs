@@ -155,47 +155,109 @@ namespace SimulationFidelity
             Complete(run);
         }
 
+        private readonly List<GameplayProcedureTrace.AttemptRecord> gameplayAttempts = new List<GameplayProcedureTrace.AttemptRecord>();
+        private double gameplaySessionStarted, gameplayAttemptStarted;
+        private UnityEngine.SceneManagement.Scene gameplayAttemptScene;
+        private int resumeGameplayAfterFrame;
+        private bool gameplayReportSaved;
+
         private IEnumerator CaptureGameplayProcedure(ProjectRun run)
         {
-            using (var trace = new GameplayProcedureTrace(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), run.gameplayOutcomes))
-            {
-                activeGameplayTrace = trace;
-                activeGameplayRun = run;
-                trace.StartEvaluation(run.editorTarget);
-                trace.report.procedureDefinition = run.procedureDefinition;
-                SetProgress($"Gameplay procedure capture · play the scenario, then finish in the XFAM window ({trace.report.connections.Count} connections discovered)");
-                if (run.procedureSteps?.Length > 0)
-                    yield return ReplayProcedure(trace, run.procedureSteps);
-                while ((run.procedureSteps?.Length ?? 0) == 0 && !FinishRequested)
+            activeGameplayRun = run;
+            gameplayAttempts.Clear(); gameplayReportSaved = false;
+            gameplaySessionStarted = Time.realtimeSinceStartupAsDouble;
+            if (string.IsNullOrEmpty(run.scenePath)) run.scenePath = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+            bool testerLed = (run.procedureSteps?.Length ?? 0) == 0;
+            if (testerLed) DontDestroyOnLoad(gameObject);
+            UnityEngine.SceneManagement.SceneManager.sceneUnloaded += GameplaySceneUnloaded;
+            BeginGameplayAttempt(UnityEngine.SceneManagement.SceneManager.GetSceneByPath(run.scenePath));
+            if (!testerLed)
+                yield return ReplayProcedure(activeGameplayTrace, run.procedureSteps);
+            else
+                while (!FinishRequested)
                 {
-                    trace.SampleOutcomes();
+                    if (UnityEditor.SessionState.GetBool(GameplayProcedureTrace.NewAttemptKey, false))
+                    {
+                        UnityEditor.SessionState.SetBool(GameplayProcedureTrace.NewAttemptKey, false);
+                        EndGameplayAttempt("Tester marked a new attempt / in-place respawn");
+                        SaveGameplayReport(null);
+                    }
+                    if (activeGameplayTrace == null && Time.frameCount > resumeGameplayAfterFrame)
+                    {
+                        var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(run.scenePath);
+                        if (scene.IsValid() && scene.isLoaded) BeginGameplayAttempt(scene);
+                    }
+                    activeGameplayTrace?.SampleOutcomes();
                     yield return null;
                 }
-                FinishGameplayCapture(null);
-            }
+            FinishGameplayCapture(null);
             UnityEditor.EditorApplication.ExitPlaymode();
+        }
+
+        private void BeginGameplayAttempt(UnityEngine.SceneManagement.Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded) return;
+            gameplayAttemptScene = scene;
+            gameplayAttemptStarted = Time.realtimeSinceStartupAsDouble - gameplaySessionStarted;
+            activeGameplayTrace = new GameplayProcedureTrace(scene, activeGameplayRun.gameplayOutcomes);
+            activeGameplayTrace.StartEvaluation(activeGameplayRun.editorTarget);
+            activeGameplayTrace.report.procedureDefinition = activeGameplayRun.procedureDefinition;
+            SetProgress($"Tester-led capture · attempt {gameplayAttempts.Count + 1} · {activeGameplayTrace.report.connections.Count} connections. Respawns continue capture; finish in XFAM.");
+        }
+
+        private void GameplaySceneUnloaded(UnityEngine.SceneManagement.Scene scene)
+        {
+            if (activeGameplayRun == null || activeGameplayTrace == null || scene.handle != gameplayAttemptScene.handle) return;
+            EndGameplayAttempt("Scene unloaded / respawn boundary");
+            resumeGameplayAfterFrame = Time.frameCount + 1;
+            SaveGameplayReport(null);
+            SetProgress($"Tester-led capture · {gameplayAttempts.Count} attempts retained · waiting for {activeGameplayRun.scenePath}. Finish in XFAM at any time.");
+        }
+
+        private void EndGameplayAttempt(string reason)
+        {
+            var trace = activeGameplayTrace;
+            if (trace == null) return;
+            activeGameplayTrace = null;
+            try
+            {
+                trace.FinishEvaluation();
+                gameplayAttempts.Add(new GameplayProcedureTrace.AttemptRecord { number = gameplayAttempts.Count + 1,
+                    reason = reason, startSeconds = gameplayAttemptStarted,
+                    endSeconds = Time.realtimeSinceStartupAsDouble - gameplaySessionStarted,
+                    evidenceJson = JsonUtility.ToJson(trace.report) });
+            }
+            finally { trace.Dispose(); }
+        }
+
+        private void SaveGameplayReport(string interruption)
+        {
+            if (gameplayAttempts.Count == 0) return;
+            var report = GameplayCaptureHistory.Combine(gameplayAttempts);
+            report.interruption = interruption;
+            string key = GameplayProcedureTrace.ReportKey + activeGameplayRun.profileId;
+            if (!gameplayReportSaved)
+            {
+                string previous = UnityEditor.SessionState.GetString(key, "");
+                if (!string.IsNullOrEmpty(previous))
+                    UnityEditor.SessionState.SetString(GameplayProcedureTrace.PreviousReportKey + activeGameplayRun.profileId, previous);
+                gameplayReportSaved = true;
+            }
+            UnityEditor.SessionState.SetString(key, JsonUtility.ToJson(report));
         }
 
         private void FinishGameplayCapture(string interruption)
         {
-            var trace = activeGameplayTrace;
-            var run = activeGameplayRun;
-            if (trace == null || run == null) return;
-            activeGameplayTrace = null;
-            activeGameplayRun = null;
+            if (activeGameplayRun == null) return;
+            UnityEngine.SceneManagement.SceneManager.sceneUnloaded -= GameplaySceneUnloaded;
             try
             {
-                trace.report.interruption = interruption;
-                trace.FinishEvaluation();
-                string key = GameplayProcedureTrace.ReportKey + run.profileId;
-                string previous = UnityEditor.SessionState.GetString(key, "");
-                if (!string.IsNullOrEmpty(previous))
-                    UnityEditor.SessionState.SetString(GameplayProcedureTrace.PreviousReportKey + run.profileId, previous);
-                UnityEditor.SessionState.SetString(key, JsonUtility.ToJson(trace.report));
+                EndGameplayAttempt(interruption ?? "Tester finished capture");
+                SaveGameplayReport(interruption);
             }
             finally
             {
-                trace.Dispose();
+                activeGameplayRun = null;
                 UnityEditor.SessionState.SetBool(GameplayProcedureTrace.ActiveKey, false);
                 UnityEditor.SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
             }
@@ -841,8 +903,8 @@ namespace SimulationFidelity
         private void OnDisable()
         {
             ReleaseControls();
-            if (activeGameplayTrace == null) return;
-            FinishGameplayCapture("Capture ended when its observer was disabled or its scene unloaded. Evidence collected before interruption is retained; unobserved outcomes remain untested.");
+            if (activeGameplayRun == null) return;
+            FinishGameplayCapture("Capture ended when its persistent observer was disabled or Play Mode stopped. Completed attempts and partial evidence are retained; unobserved outcomes remain untested.");
             if (Application.isPlaying)
                 UnityEditor.EditorApplication.delayCall += () => { if (UnityEditor.EditorApplication.isPlaying) UnityEditor.EditorApplication.ExitPlaymode(); };
         }

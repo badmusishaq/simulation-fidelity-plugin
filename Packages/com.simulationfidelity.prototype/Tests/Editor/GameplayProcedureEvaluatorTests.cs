@@ -70,6 +70,67 @@ namespace SimulationFidelity.Tests
                 .GetField("report", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(trace);
         }
 
+        private static GameplayProcedureTrace.AttemptRecord Attempt(GameplayProcedureTrace.Capture report, int number) =>
+            new GameplayProcedureTrace.AttemptRecord { number = number, reason = "Test respawn", startSeconds = (number - 1) * 10,
+                endSeconds = number * 10, evidenceJson = JsonUtility.ToJson(report) };
+
+        [Test]
+        public void IndependentCoverageAccumulatesAcrossSeparateAttempts()
+        {
+            Start(Check("first"), Check("second")); signals.ready = true; signals.first.Invoke();
+            var first = Finish(); trace.Dispose();
+            Start(Check("first"), Check("second")); signals.second.Invoke(); var second = Finish();
+            var session = GameplayCaptureHistory.Combine(new[] { Attempt(first, 1), Attempt(second, 2) });
+            Assert.That(first.outcomes[1].status, Is.EqualTo("untested"));
+            Assert.That(second.outcomes[0].status, Is.EqualTo("untested"));
+            Assert.That(session.outcomes.TrueForAll(outcome => outcome.status == "pass"), Is.True);
+            Assert.That(session.procedural.score, Is.EqualTo(1f));
+            Assert.That(session.attempts.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void PrerequisitesCannotBeBorrowedFromAnEarlierAttempt()
+        {
+            Start(Check("first", "first"), Check("second", "second", "first"));
+            signals.ready = true; signals.first.Invoke(); var first = Finish(); trace.Dispose();
+            Start(Check("first", "first"), Check("second", "second", "first"));
+            signals.second.Invoke(); var second = Finish();
+            var session = GameplayCaptureHistory.Combine(new[] { Attempt(first, 1), Attempt(second, 2) });
+            Assert.That(second.outcomes[1].status, Is.EqualTo("fail"));
+            Assert.That(session.outcomes[1].status, Is.EqualTo("fail"));
+            Assert.That(session.orderViolations, Is.EqualTo(1));
+            Assert.That(session.procedural.score, Is.LessThan(1f));
+        }
+
+        [Test]
+        public void LaterPassDoesNotHideAnEarlierFailedAttempt()
+        {
+            Start(Check("first")); signals.first.Invoke(); var first = Finish(); trace.Dispose();
+            Start(Check("first")); signals.ready = true; signals.first.Invoke(); var second = Finish();
+            var session = GameplayCaptureHistory.Combine(new[] { Attempt(first, 1), Attempt(second, 2) });
+            Assert.That(session.outcomes[0].status, Is.EqualTo("fail"));
+            Assert.That(session.outcomes[0].detail, Does.Contain("Attempt 2: pass"));
+            Assert.That(session.timeouts, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TimelineCombinesMethodPairsButPreservesStateChangesAndAttemptBoundaries()
+        {
+            var rows = GameplayCaptureHistory.ConsolidateTimeline(new[] {
+                new GameplayProcedureTrace.Occurrence { attempt = 1, connection = 0, frame = 10, seconds = 1, detail = "Method entered; precondition satisfied." },
+                new GameplayProcedureTrace.Occurrence { attempt = 1, connection = 0, frame = 10, seconds = 1.01, detail = "Method returned normally · 3 → 2" },
+                new GameplayProcedureTrace.Occurrence { attempt = 1, connection = 0, frame = 11, seconds = 1.02, detail = "blocked" },
+                new GameplayProcedureTrace.Occurrence { attempt = 1, connection = 0, frame = 12, seconds = 1.03, detail = "blocked" },
+                new GameplayProcedureTrace.Occurrence { attempt = 2, connection = 0, frame = 13, seconds = 1.04, detail = "blocked" },
+                new GameplayProcedureTrace.Occurrence { attempt = 2, connection = 0, frame = 14, seconds = 1.05, detail = "Method returned normally · 2 → 1" }
+            });
+            Assert.That(rows.Count, Is.EqualTo(4));
+            Assert.That(rows[0].count, Is.EqualTo(2));
+            Assert.That(rows[1].count, Is.EqualTo(2));
+            Assert.That(rows[2].attempt, Is.EqualTo(2));
+            Assert.That(rows[3].detail, Does.Contain("2 → 1"));
+        }
+
         [Test]
         public void OrderedTriggersReceiveFullExecutionCredit()
         {
