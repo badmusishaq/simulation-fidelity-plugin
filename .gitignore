@@ -1,5 +1,6 @@
 .DS_Store
 Thumbs.db
 /.tmp/
+/qa/UnityEvaluatorTemp/
 /XFAM-SCORING.md
 /Context-Research-Docs

@@ -82,6 +82,10 @@ namespace SimulationFidelity
             public bool expectationReviewed;
             public string contactTag;
             public string methodTrigger, methodGuard;
+            public string animationStates, completionMethod, completionAnimationStates;
+            public bool terminalHandoff;
+            public int terminalValue;
+            public string terminalAnimation, terminalDisabledComponent;
             public bool methodGuardExpected = true;
             public bool animatorParameter, expected, holdForWindow;
             public float seconds = 2;
@@ -175,7 +179,7 @@ namespace SimulationFidelity
                             detach.Add(() => plain.RemoveListener(callback));
                         }
                 }
-            foreach (var group in this.checks.Where(check => !string.IsNullOrEmpty(check.contactTag)).GroupBy(check => check.trigger))
+            foreach (var group in this.checks.Where(check => !string.IsNullOrEmpty(check.contactTag) && string.IsNullOrEmpty(check.methodTrigger)).GroupBy(check => check.trigger))
             {
                 var check = group.First();
                 var state = DirectField(check);
@@ -200,7 +204,7 @@ namespace SimulationFidelity
                 var target = DirectField(check);
                 if (target.owner == null) continue;
                 methodConnections[check] = report.connections.Count;
-                report.connections.Add(new Connection { source = check.trigger, kind = "Direct method call",
+                report.connections.Add(new Connection { source = check.trigger, kind = !string.IsNullOrEmpty(check.contactTag) ? "Guarded 2D contact" : check.methodTrigger.EndsWith("#step", StringComparison.Ordinal) ? "Coroutine step / animation hand-off" : "Direct method call",
                     receivers = new[] { ExpectedState(check) }, observedByProbe = ProcedureMethodEvents.IsInstrumented(target.owner.GetType()) });
             }
             if (observe && methodConnections.Count > 0)
@@ -220,12 +224,22 @@ namespace SimulationFidelity
         private void ObserveMethod(object receiver, string method, bool entering)
         {
             if (!scene.IsValid() || !scene.isLoaded) return;
+            foreach (var check in checks.Where(check => !string.IsNullOrEmpty(check.completionMethod)))
+            {
+                if (method != check.completionMethod || !ReferenceEquals(receiver, DirectField(check).owner) || !entering) continue;
+                if (triggered.Contains(check) && animationObserved.Contains(check))
+                {
+                    completionObserved.Add(check);
+                    Record(methodConnections[check], false, "Animation completion callback observed after the expected animation started.");
+                }
+            }
             foreach (var pair in methodConnections)
             {
                 var check = pair.Key;
                 if (check.methodTrigger != method) continue;
                 var target = DirectField(check);
                 if (!ReferenceEquals(receiver, target.owner)) continue;
+                if (!string.IsNullOrEmpty(check.contactTag) && (!(ProcedureMethodEvents.Argument is Collider2D other) || other.tag != check.contactTag)) continue;
                 if (!entering)
                 {
                     if (!methodEntries.TryGetValue(check, out var entries) || entries.Count == 0) continue;
@@ -275,6 +289,14 @@ namespace SimulationFidelity
                     issues.Add("Outcome target or boolean member could not be resolved");
                 if (!string.IsNullOrEmpty(check.methodTrigger) && DirectField(check).owner is Component methodOwner && ReadMethodGuard(check, methodOwner) == null)
                     issues.Add("Method precondition field is missing or unsupported");
+                if ((!string.IsNullOrEmpty(check.animationStates) || check.terminalHandoff) && DirectField(check).owner is Component animatedOwner)
+                {
+                    var animator = animatedOwner.GetComponent<Animator>();
+                    if (animator == null || !animator.isActiveAndEnabled || animator.runtimeAnimatorController == null)
+                        issues.Add("Animation hand-off requires an enabled Animator with a controller");
+                    if (check.terminalHandoff && !animatedOwner.GetComponents<Behaviour>().Any(item => item.GetType().FullName == check.terminalDisabledComponent))
+                        issues.Add("Terminal hand-off receiver is missing");
+                }
                 if (!string.IsNullOrWhiteSpace(check.approachTriggerPath) && ResolveApproach(check) == null)
                     issues.Add("Approach requires a unique actor with a collider and a unique area with a trigger collider");
                 if (!string.IsNullOrWhiteSpace(check.resetEvent) &&
@@ -391,6 +413,14 @@ namespace SimulationFidelity
         private ReportObservation[] configuration, graph;
         private readonly Dictionary<OutcomeCheck, (Component owner, FieldInfo field, double previous)> directStates =
             new Dictionary<OutcomeCheck, (Component, FieldInfo, double)>();
+        private readonly HashSet<OutcomeCheck> animationObserved = new HashSet<OutcomeCheck>();
+        private readonly HashSet<OutcomeCheck> completionObserved = new HashSet<OutcomeCheck>();
+        private static bool AnimationMatches(Component owner, string states)
+        {
+            var animator = owner.GetComponent<Animator>();
+            return animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null &&
+                states.Split('|').Any(state => animator.GetCurrentAnimatorStateInfo(0).IsName(state));
+        }
 
         private (Component owner, FieldInfo field) DirectField(OutcomeCheck check)
         {
@@ -504,7 +534,9 @@ namespace SimulationFidelity
         }
 
         private static string ExpectedState(OutcomeCheck check) =>
-            check.observedDirection != 0 ? $"{check.targetPath} · {check.component}.{check.member} must {(check.observedDirection > 0 ? "increase" : "decrease")} after its trigger" :
+            check.observedDirection != 0 ? $"{check.targetPath} · {check.component}.{check.member} must {(check.observedDirection > 0 ? "increase" : "decrease")} after its trigger" +
+                (string.IsNullOrEmpty(check.animationStates) ? "" : $"; animation {check.animationStates} → {check.completionMethod} → {check.completionAnimationStates}") +
+                (!check.terminalHandoff ? "" : $"; at {check.terminalValue}, animation {check.terminalAnimation} and disabled {check.terminalDisabledComponent}") :
             $"{check.targetPath} · {check.component}.{check.member} = {check.expected}";
 
         private static string Describe(OutcomeCheck check) =>
@@ -545,11 +577,22 @@ namespace SimulationFidelity
                 else
                 {
                     double before = directStates.TryGetValue(check, out var observed) ? observed.previous : Convert.ToDouble(field.field.GetValue(field.owner));
+                    bool transitioned = false;
                     read = () =>
                     {
                         double after = Convert.ToDouble(field.field.GetValue(field.owner));
-                        result.observedState = $"{before} → {after}";
-                        return check.observedDirection > 0 ? after > before : after < before;
+                        transitioned |= check.observedDirection > 0 ? after > before : after < before;
+                        bool animation = string.IsNullOrEmpty(check.animationStates) || AnimationMatches(field.owner, check.animationStates);
+                        if (animation && !string.IsNullOrEmpty(check.animationStates)) animationObserved.Add(check);
+                        bool completed = string.IsNullOrEmpty(check.completionMethod) || completionObserved.Contains(check);
+                        bool finalAnimation = string.IsNullOrEmpty(check.completionAnimationStates) || AnimationMatches(field.owner, check.completionAnimationStates);
+                        bool terminal = !check.terminalHandoff || after != check.terminalValue ||
+                            (AnimationMatches(field.owner, check.terminalAnimation) && field.owner.GetComponents<Behaviour>().Any(item =>
+                                item.GetType().FullName == check.terminalDisabledComponent && !item.enabled));
+                        result.observedState = $"{before} → {after}" +
+                            (string.IsNullOrEmpty(check.animationStates) ? "" : $" · animation started: {animationObserved.Contains(check)} · completion callback: {completed} · completion animation: {finalAnimation}") +
+                            (!check.terminalHandoff ? "" : $" · terminal hand-off required: {after == check.terminalValue} · verified: {terminal}");
+                        return transitioned && (string.IsNullOrEmpty(check.animationStates) || animationObserved.Contains(check)) && completed && finalAnimation && terminal;
                     };
                 }
             }

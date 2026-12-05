@@ -32,9 +32,13 @@ namespace SimulationFidelity.CodeGen
                 var module = assembly.MainModule;
                 var methods = module.Types.SelectMany(AllTypes).SelectMany(type => type.Methods).Where(method =>
                     method.HasBody && !method.DeclaringType.IsValueType && !method.IsStatic && !method.IsConstructor && !method.HasGenericParameters &&
-                    !method.DeclaringType.HasGenericParameters && method.Parameters.Count == 0 && method.ReturnType.FullName == "System.Void" &&
-                    method.Body.Instructions.Any(instruction => instruction.OpCode == OpCodes.Stfld &&
-                        instruction.Operand is FieldReference field && field.FieldType.MetadataType == MetadataType.Int32) &&
+                    !method.DeclaringType.HasGenericParameters &&
+                    ((method.ReturnType.FullName == "System.Void" && (method.Parameters.Count == 0 ||
+                        (method.Name == "OnTriggerEnter2D" && method.Parameters.Count == 1 && method.Parameters[0].ParameterType.FullName == "UnityEngine.Collider2D"))) ||
+                     (method.Name == "MoveNext" && method.ReturnType.MetadataType == MetadataType.Boolean && method.DeclaringType.Name.Contains("<"))) &&
+                    method.Body.Instructions.Any(instruction => (instruction.OpCode == OpCodes.Stfld &&
+                        instruction.Operand is FieldReference field && field.FieldType.MetadataType == MetadataType.Int32) ||
+                        (instruction.Operand is MethodReference call && call.DeclaringType.FullName == "UnityEngine.Animator" && call.Name == "Play")) &&
                     method.DebugInformation.SequencePoints.Any(point => point.Document.Url.Replace('\\','/').Contains("/Assets/"))).ToArray();
                 if (methods.Length == 0) return null;
                 if (assembly.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
@@ -46,6 +50,9 @@ namespace SimulationFidelity.CodeGen
                 hook.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
                 hook.Parameters.Add(new ParameterDefinition(module.TypeSystem.String));
                 hook.Parameters.Add(new ParameterDefinition(module.TypeSystem.Boolean));
+                var contactHook = new MethodReference("NotifyContact", module.TypeSystem.Void, hookType) { HasThis = false };
+                foreach (var parameter in hook.Parameters) contactHook.Parameters.Add(new ParameterDefinition(parameter.ParameterType));
+                contactHook.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
                 foreach (var method in methods)
                 {
                     var il = method.Body.GetILProcessor();
@@ -58,7 +65,36 @@ namespace SimulationFidelity.CodeGen
                                 field.FieldType == typeof(OpCode) && ((OpCode)field.GetValue(null)).Name == name).GetValue(null);
                         }
                     var first = method.Body.Instructions[0];
-                    Emit(il, first, hook, method.DeclaringType.FullName.Replace('/', '+') + "::" + method.Name, true);
+                    if (method.Name == "MoveNext")
+                    {
+                        // Observe the resumed step at the actual integer write, not when the iterator is created or yields.
+                        var outer = method.DeclaringType.Fields.FirstOrDefault(field => field.Name == "<>4__this");
+                        if (outer == null) continue;
+                        string coroutine = method.DeclaringType.Name.Split('>')[0].TrimStart('<');
+                        string logical = outer.FieldType.FullName.Replace('/', '+') + "::" + coroutine + "#step";
+                        foreach (var store in method.Body.Instructions.Where(instruction => instruction.OpCode == OpCodes.Stfld &&
+                            instruction.Operand is FieldReference field && field.FieldType.MetadataType == MetadataType.Int32 &&
+                            field.DeclaringType.FullName == outer.FieldType.FullName).ToArray())
+                        {
+                            var field = (FieldReference)store.Operand;
+                            var value = new VariableDefinition(module.TypeSystem.Int32);
+                            var owner = new VariableDefinition(field.DeclaringType);
+                            method.Body.Variables.Add(value); method.Body.Variables.Add(owner); method.Body.InitLocals = true;
+                            // Keep the original branch target: the replacement instruction starts the hook sequence.
+                            store.OpCode = OpCodes.Stloc; store.Operand = value;
+                            var tail = store;
+                            Action<Instruction> add = instruction => { il.InsertAfter(tail, instruction); tail = instruction; };
+                            add(il.Create(OpCodes.Stloc, owner));
+                            add(il.Create(OpCodes.Ldloc, owner)); add(il.Create(OpCodes.Ldstr, logical)); add(il.Create(OpCodes.Ldc_I4_1)); add(il.Create(OpCodes.Call, hook));
+                            add(il.Create(OpCodes.Ldloc, owner)); add(il.Create(OpCodes.Ldloc, value)); add(il.Create(OpCodes.Stfld, field));
+                            add(il.Create(OpCodes.Ldloc, owner)); add(il.Create(OpCodes.Ldstr, logical)); add(il.Create(OpCodes.Ldc_I4_0)); add(il.Create(OpCodes.Call, hook));
+                        }
+                        method.Body.MaxStackSize = Math.Max(method.Body.MaxStackSize, 4);
+                        continue;
+                    }
+                    bool contact = method.Parameters.Count == 1;
+                    string logicalName = method.DeclaringType.FullName.Replace('/', '+') + "::" + method.Name;
+                    Emit(il, first, contact ? contactHook : hook, logicalName, true, contact);
                     // Preserve branch targets to return instructions by replacing the ret itself.
                     foreach (var ret in method.Body.Instructions.Where(instruction => instruction.OpCode == OpCodes.Ret).ToArray())
                     {
@@ -67,10 +103,12 @@ namespace SimulationFidelity.CodeGen
                         var name = il.Create(OpCodes.Ldstr, method.DeclaringType.FullName.Replace('/', '+') + "::" + method.Name);
                         il.InsertAfter(ret, name);
                         var exit = il.Create(OpCodes.Ldc_I4_0); il.InsertAfter(name, exit);
-                        var call = il.Create(OpCodes.Call, hook); il.InsertAfter(exit, call);
+                        var previous = exit;
+                        if (contact) { previous = il.Create(OpCodes.Ldarg_1); il.InsertAfter(exit, previous); }
+                        var call = il.Create(OpCodes.Call, contact ? contactHook : hook); il.InsertAfter(previous, call);
                         il.InsertAfter(call, il.Create(OpCodes.Ret));
                     }
-                    method.Body.MaxStackSize = Math.Max(method.Body.MaxStackSize, 3);
+                    method.Body.MaxStackSize = Math.Max(method.Body.MaxStackSize, 4);
                 }
                 var metadataType = new TypeReference("System.Reflection", "AssemblyMetadataAttribute", module, module.TypeSystem.Object.Scope);
                 var metadataCtor = new MethodReference(".ctor", module.TypeSystem.Void, metadataType) { HasThis = true };
@@ -92,11 +130,12 @@ namespace SimulationFidelity.CodeGen
             }
         }
         private static IEnumerable<TypeDefinition> AllTypes(TypeDefinition type) => new[]{type}.Concat(type.NestedTypes.SelectMany(AllTypes));
-        private static void Emit(ILProcessor il, Instruction before, MethodReference hook, string name, bool entering)
+        private static void Emit(ILProcessor il, Instruction before, MethodReference hook, string name, bool entering, bool contact = false)
         {
             il.InsertBefore(before, il.Create(OpCodes.Ldarg_0));
             il.InsertBefore(before, il.Create(OpCodes.Ldstr, name));
             il.InsertBefore(before, il.Create(entering ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0));
+            if (contact) il.InsertBefore(before, il.Create(OpCodes.Ldarg_1));
             il.InsertBefore(before, il.Create(OpCodes.Call, hook));
         }
     }

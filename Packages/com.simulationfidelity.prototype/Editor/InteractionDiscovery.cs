@@ -9,7 +9,7 @@ using UnityEngine.InputSystem;
 
 namespace SimulationFidelity
 {
-    internal sealed class InteractionDiscovery
+    internal sealed partial class InteractionDiscovery
     {
         private static readonly Regex LegacyRead = new Regex(
             @"\bInput\s*\.\s*Get(?:Axis(?:Raw)?|Button(?:Down|Up)?)\s*\(\s*""([^""]+)""",
@@ -294,7 +294,7 @@ namespace SimulationFidelity
                         Regex.IsMatch(MaskCommentsAndStrings(contact.body), @"(?<![\w.])" + Regex.Escape(name) + @"\s*" + Regex.Escape(change.Groups["operation"].Value) + @"\s*;");
                     var method = DirectMutationMethod(owner.GetType(), executable, change.Index);
                     bool supportedMethod = method.name != null;
-                    checks.Add(new GameplayProcedureTrace.OutcomeCheck
+                    var generated = new GameplayProcedureTrace.OutcomeCheck
                     {
                         trigger = supportedContact ? $"{path} · {owner.GetType().Name}.OnTriggerEnter2D · tag {contact.tag}" :
                             supportedMethod ? $"{path} · {owner.GetType().Name}.{method.name}()" : $"Observed field change · {path} · {name}",
@@ -307,7 +307,10 @@ namespace SimulationFidelity
                         sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · {(supportedContact ? "Tag-filtered 2D contact and field transition" : supportedMethod ? "Observed method entry/exit and field transition. " + DirectCallSites(owner.GetType(), method.name) : "State observation only; unsupported execution pattern")}",
                         participants = new[] { new GameplayProcedureTrace.Participant { path = path,
                             requiredComponents = owner.GetType().FullName } }
-                    });
+                    };
+                    ExtendProcedure(owner, script.text, change.Index, generated);
+                    checks.Add(generated);
+
                 }
             }
             return checks.GroupBy(check => check.trigger).Select(group => group.First()).ToArray();
