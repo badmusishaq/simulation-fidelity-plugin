@@ -62,4 +62,4 @@ The other fidelity scores reuse the same-day project-profile measurements (Visua
 
 The lower configuration fraction reflects six unconfigured candidates with untested configuration, not six proven broken objects. The expanded 12-definition report is not directly comparable to the earlier four-definition 100% report; the UI now warns when compared definitions differ. Discovery increases visibility and the denominator rather than silently preserving complete-coverage claims.
 
-Current capture/assessment evidence uses XFAM's existing Editor SessionState report storage; saved tracking definitions persist in the profile. Long-term report archiving/export is separate from this prototype's session report workflow.
+At this initial verification, reports used Editor SessionState. This limitation is now superseded by automatic project-local persistence; see report-persistence-verification.md for the completed restart verification and storage location.

@@ -236,6 +236,7 @@ namespace SimulationFidelity
             var report = GameplayCaptureHistory.Combine(gameplayAttempts);
             report.interruption = interruption;
             string key = GameplayProcedureTrace.ReportKey + activeGameplayRun.profileId;
+            FidelityReportPersistence.EnsureLoaded(activeGameplayRun.profileId);
             if (!gameplayReportSaved)
             {
                 string previous = UnityEditor.SessionState.GetString(key, "");
@@ -244,6 +245,7 @@ namespace SimulationFidelity
                 gameplayReportSaved = true;
             }
             UnityEditor.SessionState.SetString(key, JsonUtility.ToJson(report));
+            FidelityReportPersistence.SaveSession(activeGameplayRun.profileId);
         }
 
         private void FinishGameplayCapture(string interruption)
@@ -642,6 +644,7 @@ namespace SimulationFidelity
             RestoreQuality();
             SetProgress("Complete · opening the XFAM report");
             UnityEditor.SessionState.SetString(ProjectResultKey, JsonUtility.ToJson(run));
+            FidelityReportPersistence.SaveSession(run.profileId);
             UnityEditor.EditorApplication.ExitPlaymode();
         }
 

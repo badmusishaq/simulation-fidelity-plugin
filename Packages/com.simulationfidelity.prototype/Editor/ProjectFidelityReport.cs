@@ -110,13 +110,16 @@ namespace SimulationFidelity
             if (projectProfile == null || EditorApplication.isPlayingOrWillChangePlaymode)
                 return;
 
-            string data = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
+            string data = FidelityReportPersistence.ProjectResult(ProcedureProfileId);
             var run = string.IsNullOrEmpty(data) ? null : JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (run != null && run.profileId != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile)))
                 run = null;
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll, GUILayout.Height(PaneHeight(reportPaneHeight)));
             try
             {
+                FidelityReportPersistence.SaveSession(ProcedureProfileId);
+                string storage = FidelityReportPersistence.Status(ProcedureProfileId);
+                DrawReportText(storage, storage.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || storage.Contains("could not be read"));
                 var gameplay = ReadGameplayProcedureCapture();
                 DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
                 DrawGameplayProcedureCapture(gameplay);
@@ -738,6 +741,7 @@ namespace SimulationFidelity
 
         private GameplayProcedureTrace.Capture ReadGameplayProcedureCapture(bool previous = false)
         {
+            FidelityReportPersistence.EnsureLoaded(ProcedureProfileId);
             string data = SessionState.GetString((previous ? GameplayProcedureTrace.PreviousReportKey : GameplayProcedureTrace.ReportKey) + ProcedureProfileId, "");
             if (string.IsNullOrEmpty(data))
                 return null;
@@ -805,6 +809,7 @@ namespace SimulationFidelity
                     ProcedureAssessmentWindow.Open(capture, updated =>
                     {
                         SessionState.SetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, JsonUtility.ToJson(updated));
+                        FidelityReportPersistence.SaveSession(ProcedureProfileId);
                         message = "Recorded tester assessment. Automated verdicts are unchanged; coverage and score disclose manual evidence.";
                         Repaint();
                     });
