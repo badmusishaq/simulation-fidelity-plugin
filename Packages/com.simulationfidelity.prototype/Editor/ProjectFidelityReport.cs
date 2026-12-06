@@ -553,6 +553,14 @@ namespace SimulationFidelity
                             if (check.observedDirection != 0)
                             {
                                 DrawObservation(check.sourceEvidence, false);
+                                if (check.repetition?.enabled == true)
+                                {
+                                    DrawObservation(check.repetition.Expectation(check.member), false);
+                                    check.repetition.minimumCycles = EditorGUILayout.IntSlider("Complete cycles required", check.repetition.minimumCycles, 1, 100);
+                                    DrawProcedureParticipants(check);
+                                    if (GUILayout.Button("Remove outcome check")) { gameplayOutcomes.RemoveAt(i); break; }
+                                    continue;
+                                }
                                 check.expectationReviewed = EditorGUILayout.Toggle("Expectation reviewed", check.expectationReviewed);
                                 DrawObservation("Execution credit requires a reviewed expectation and an observable trigger event. Field-only observations remain diagnostic.", false);
                                 check.observedDirection = EditorGUILayout.Popup("Expected transition", check.observedDirection > 0 ? 0 : 1, new[] { "Increase", "Decrease" }) == 0 ? 1 : -1;

@@ -73,6 +73,7 @@ namespace SimulationFidelity
                 check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
                 check.expectationReviewed = EditorGUILayout.Toggle("I reviewed this expectation", check.expectationReviewed);
                 check.observedDirection = 0;
+                check.repetition = null;
                 check.contactTag = null; check.methodTrigger = null; check.methodGuard = null;
                 check.animationStates = null; check.completionMethod = null; check.completionAnimationStates = null; check.terminalHandoff = false;
                 check.participants = new[]{new GameplayProcedureTrace.Participant { path = check.targetPath,

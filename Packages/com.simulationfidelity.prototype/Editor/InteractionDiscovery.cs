@@ -310,6 +310,8 @@ namespace SimulationFidelity
                     };
                     ExtendProcedure(owner, script.text, change.Index, generated);
                     checks.Add(generated);
+                    var repetition = DiscoverRepetition(owner, script.text, generated);
+                    if (repetition != null) checks.Add(repetition);
 
                 }
             }
@@ -356,11 +358,22 @@ namespace SimulationFidelity
             var result = (existing ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>()).Where(check => check != null &&
                 !(check.trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
                   check.sourceEvidence?.StartsWith("Packages/", StringComparison.Ordinal) == true && !check.expectationReviewed)).ToList();
-            foreach (var check in generated)
+            var discovered = generated.ToArray();
+            foreach (var old in result.Where(candidate => candidate.repetition?.enabled == true && !discovered.Any(item => item.discoveryId == candidate.discoveryId)))
+            {
+                old.tracking = TrackingMode.NeedsReview; old.expectationReviewed = false;
+                old.sourceEvidence += " Latest discovery could not support this repetition rule; review required. No automatic execution claim.";
+            }
+            foreach (var check in discovered)
             {
                 int index = result.FindIndex(old => !string.IsNullOrEmpty(check.discoveryId) ? old.discoveryId == check.discoveryId :
                     old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
                 if (index < 0) result.Add(check);
+                else if (check.repetition?.enabled == true && result[index].repetition?.enabled == true)
+                {
+                    check.repetition.minimumCycles = result[index].repetition.minimumCycles;
+                    result[index] = check;
+                }
                 else if (result[index].trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
                     !result[index].expectationReviewed && (!string.IsNullOrEmpty(check.contactTag) || !string.IsNullOrEmpty(check.methodTrigger)))
                     result[index] = check;

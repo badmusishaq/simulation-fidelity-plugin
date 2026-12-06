@@ -97,6 +97,7 @@ namespace SimulationFidelity
             public NoCodeState noCodeState;
             public int expectedNumber;
             public bool observeAtCaptureStart = true;
+            public RepetitionRule repetition;
         }
 
         [Serializable]
@@ -213,7 +214,7 @@ namespace SimulationFidelity
                 var target = DirectField(check);
                 if (target.owner == null) continue;
                 methodConnections[check] = report.connections.Count;
-                report.connections.Add(new Connection { source = check.trigger, kind = !string.IsNullOrEmpty(check.contactTag) ? "Guarded 2D contact" : check.methodTrigger.EndsWith("#step", StringComparison.Ordinal) ? "Coroutine step / animation hand-off" : "Direct method call",
+                report.connections.Add(new Connection { source = check.trigger, kind = check.repetition?.enabled == true ? "Repetition / threshold / state transition" : !string.IsNullOrEmpty(check.contactTag) ? "Guarded 2D contact" : check.methodTrigger.EndsWith("#step", StringComparison.Ordinal) ? "Coroutine step / animation hand-off" : "Direct method call",
                     receivers = new[] { ExpectedState(check) }, observedByProbe = ProcedureMethodEvents.IsInstrumented(target.owner.GetType()) });
             }
             if (observe && methodConnections.Count > 0)
@@ -236,6 +237,7 @@ namespace SimulationFidelity
         private void ObserveMethod(object receiver, string method, bool entering)
         {
             if (!scene.IsValid() || !scene.isLoaded) return;
+            ObserveRepetition(receiver, method, entering);
             foreach (var check in checks.Where(check => !string.IsNullOrEmpty(check.completionMethod)))
             {
                 if (method != check.completionMethod || !ReferenceEquals(receiver, DirectField(check).owner) || !entering) continue;
@@ -248,6 +250,7 @@ namespace SimulationFidelity
             foreach (var pair in methodConnections)
             {
                 var check = pair.Key;
+                if (check.repetition?.enabled == true) continue;
                 if (check.methodTrigger != method) continue;
                 var target = DirectField(check);
                 if (!ReferenceEquals(receiver, target.owner)) continue;
@@ -305,6 +308,12 @@ namespace SimulationFidelity
                     continue;
                 }
 
+                if (check.repetition?.enabled == true)
+                {
+                    issues.AddRange(RepetitionIssues(check));
+                    results.Add(new ReportObservation($"{Describe(check)} · {(issues.Count == 0 ? "Configuration valid." : string.Join(". ", issues))}", issues.Count == 0 ? "pass" : "fail"));
+                    continue;
+                }
                 if ((check.observedDirection == 0 || check.expectationReviewed) && !report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe))
                     issues.Add("Trigger is missing or unsupported");
                 if (check.tracking == TrackingMode.NoCode ? ResolveNoCodeReader(check, true) == null : check.observedDirection == 0 ? ResolveReader(check, configurationOnly: true) == null : DirectField(check).field == null)
@@ -464,6 +473,7 @@ namespace SimulationFidelity
             report.editorTarget = editorTarget;
             foreach (var check in checks.Where(check => check.tracking == TrackingMode.Automatic && check.observedDirection != 0))
             {
+                if (check.repetition?.enabled == true) continue;
                 var state = DirectField(check);
                 if (state.field != null)
                     directStates[check] = (state.owner, state.field, Convert.ToDouble(state.field.GetValue(state.owner)));
@@ -485,6 +495,7 @@ namespace SimulationFidelity
             }
             report.objectConfigurationReport = objectFindings.ToArray();
             report.connectivityReport = graph;
+            StartRepetitions();
             Application.logMessageReceived += ObserveRuntimeError;
             detach.Add(() => Application.logMessageReceived -= ObserveRuntimeError);
             foreach (var check in checks.Where(check => check.tracking == TrackingMode.NoCode && check.observeAtCaptureStart && check.expectationReviewed))
@@ -493,7 +504,7 @@ namespace SimulationFidelity
 
         private void ObserveRuntimeError(string message, string stack, LogType type)
         {
-            if (pending.Count > 0 && (type == LogType.Error || type == LogType.Exception || type == LogType.Assert))
+            if ((pending.Count > 0 || repetitions.Count > 0) && (type == LogType.Error || type == LogType.Exception || type == LogType.Assert))
                 report.runtimeErrors++;
         }
 
@@ -537,7 +548,7 @@ namespace SimulationFidelity
                 pending.RemoveAt(i);
             }
             foreach (var check in checks.Where(check => evaluateOutcomes))
-                if (check.tracking == TrackingMode.NeedsReview || check.tracking == TrackingMode.Tester ||
+                if (check.repetition?.enabled == true || check.tracking == TrackingMode.NeedsReview || check.tracking == TrackingMode.Tester ||
                     (check.tracking == TrackingMode.NoCode && !check.expectationReviewed) || check.observedDirection != 0 && !check.expectationReviewed)
                     continue;
                 else if (string.Equals(check.trigger, source, StringComparison.Ordinal))
@@ -563,6 +574,7 @@ namespace SimulationFidelity
         }
 
         private static string ExpectedState(OutcomeCheck check) =>
+            check.repetition?.enabled == true ? $"{check.targetPath} · {check.repetition.Expectation(check.member)}" :
             check.tracking != TrackingMode.Automatic ? $"{check.targetPath} · {check.acceptanceCriteria ?? "Discovered candidate; define acceptance criteria"}" :
             check.observedDirection != 0 ? $"{check.targetPath} · {check.component}.{check.member} must {(check.observedDirection > 0 ? "increase" : "decrease")} after its trigger" +
                 (string.IsNullOrEmpty(check.animationStates) ? "" : $"; animation {check.animationStates} → {check.completionMethod} → {check.completionAnimationStates}") +
