@@ -9,7 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace SimulationFidelity
 {
-    public sealed class GameplayProcedureTrace : IDisposable
+    public sealed partial class GameplayProcedureTrace : IDisposable
     {
         public const string ActiveKey = "SimulationFidelity.GameplayProcedure.Active";
         public const string FinishKey = "SimulationFidelity.GameplayProcedure.Finish";
@@ -92,6 +92,11 @@ namespace SimulationFidelity
             public string approachActorPath, approachTriggerPath, resetEvent;
             public float approachTimeoutSeconds = 60;
             public Participant[] participants;
+            public TrackingMode tracking;
+            public string discoveryId, acceptanceCriteria;
+            public NoCodeState noCodeState;
+            public int expectedNumber;
+            public bool observeAtCaptureStart = true;
         }
 
         [Serializable]
@@ -108,6 +113,9 @@ namespace SimulationFidelity
         {
             public string description, status, detail;
             public string trigger, expectedState, observedState, prerequisiteIds;
+            public TrackingMode tracking;
+            public string acceptanceCriteria;
+            public List<TesterAssessment> assessments = new List<TesterAssessment>();
         }
 
         private sealed class PendingOutcome
@@ -134,6 +142,7 @@ namespace SimulationFidelity
                 report.outcomes.Add(new OutcomeResult
                 {
                     description = Describe(check), trigger = check.trigger, expectedState = ExpectedState(check),
+                    tracking = check.tracking, acceptanceCriteria = check.acceptanceCriteria,
                     prerequisiteIds = check.prerequisites, status = "untested", detail = "Trigger was not observed."
                 });
             report.scene = scene.path;
@@ -179,7 +188,7 @@ namespace SimulationFidelity
                             detach.Add(() => plain.RemoveListener(callback));
                         }
                 }
-            foreach (var group in this.checks.Where(check => !string.IsNullOrEmpty(check.contactTag) && string.IsNullOrEmpty(check.methodTrigger)).GroupBy(check => check.trigger))
+            foreach (var group in this.checks.Where(check => check.tracking == TrackingMode.Automatic && !string.IsNullOrEmpty(check.contactTag) && string.IsNullOrEmpty(check.methodTrigger)).GroupBy(check => check.trigger))
             {
                 var check = group.First();
                 var state = DirectField(check);
@@ -199,7 +208,7 @@ namespace SimulationFidelity
                 };
                 detach.Add(() => { if (probe != null) { probe.entered = null; UnityEngine.Object.DestroyImmediate(probe); } });
             }
-            foreach (var check in this.checks.Where(check => !string.IsNullOrEmpty(check.methodTrigger)))
+            foreach (var check in this.checks.Where(check => check.tracking == TrackingMode.Automatic && !string.IsNullOrEmpty(check.methodTrigger)))
             {
                 var target = DirectField(check);
                 if (target.owner == null) continue;
@@ -212,6 +221,9 @@ namespace SimulationFidelity
                 ProcedureMethodEvents.Observed += ObserveMethod;
                 detach.Add(() => ProcedureMethodEvents.Observed -= ObserveMethod);
             }
+            foreach (var check in this.checks.Where(check => check.tracking == TrackingMode.NoCode && check.observeAtCaptureStart))
+                report.connections.Add(new Connection { source = check.trigger, kind = "No-code state window from capture start",
+                    receivers = new[]{ExpectedState(check)}, observedByProbe = true });
         }
 
         private bool? ReadMethodGuard(OutcomeCheck check, Component owner)
@@ -259,6 +271,8 @@ namespace SimulationFidelity
                 {
                     directStates[check] = (target.owner, target.field, Convert.ToDouble(target.field.GetValue(target.owner)));
                     BeginOutcome(check);
+                    foreach (var configured in checks.Where(item => item.tracking == TrackingMode.NoCode && item.expectationReviewed &&
+                        !item.observeAtCaptureStart && item.trigger == check.trigger)) BeginOutcome(configured);
                 }
                 else if (!triggered.Contains(check))
                     report.outcomes[Array.IndexOf(checks, check)].detail = "Method observed, but its precondition was not satisfied; outcome remains untested.";
@@ -282,11 +296,21 @@ namespace SimulationFidelity
                     results.Add(new ReportObservation("Missing outcome definition.", "fail"));
                     continue;
                 }
+                if (check.tracking == TrackingMode.NeedsReview || check.tracking == TrackingMode.Tester)
+                {
+                    var issuesForReview = (check.participants ?? Array.Empty<Participant>()).SelectMany(ParticipantIssues).ToList();
+                    results.Add(new ReportObservation($"{Describe(check)} · " + (issuesForReview.Count > 0 ? string.Join(". ", issuesForReview) :
+                        check.tracking == TrackingMode.Tester && !string.IsNullOrWhiteSpace(check.acceptanceCriteria) ? "Tester assessment configured; no automatic execution claim." : "Tracking not configured; discovered candidate remains untested."),
+                        issuesForReview.Count > 0 ? "fail" : check.tracking == TrackingMode.Tester && !string.IsNullOrWhiteSpace(check.acceptanceCriteria) ? "pass" : "untested"));
+                    continue;
+                }
 
                 if ((check.observedDirection == 0 || check.expectationReviewed) && !report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe))
                     issues.Add("Trigger is missing or unsupported");
-                if (check.observedDirection == 0 ? ResolveReader(check, configurationOnly: true) == null : DirectField(check).field == null)
+                if (check.tracking == TrackingMode.NoCode ? ResolveNoCodeReader(check, true) == null : check.observedDirection == 0 ? ResolveReader(check, configurationOnly: true) == null : DirectField(check).field == null)
                     issues.Add("Outcome target or boolean member could not be resolved");
+                if (check.tracking == TrackingMode.NoCode && (!check.expectationReviewed || string.IsNullOrWhiteSpace(check.acceptanceCriteria)))
+                    issues.Add("Review the no-code acceptance criteria before capture");
                 if (!string.IsNullOrEmpty(check.methodTrigger) && DirectField(check).owner is Component methodOwner && ReadMethodGuard(check, methodOwner) == null)
                     issues.Add("Method precondition field is missing or unsupported");
                 if ((!string.IsNullOrEmpty(check.animationStates) || check.terminalHandoff) && DirectField(check).owner is Component animatedOwner)
@@ -438,7 +462,7 @@ namespace SimulationFidelity
         internal void StartEvaluation(string editorTarget)
         {
             report.editorTarget = editorTarget;
-            foreach (var check in checks.Where(check => check.observedDirection != 0))
+            foreach (var check in checks.Where(check => check.tracking == TrackingMode.Automatic && check.observedDirection != 0))
             {
                 var state = DirectField(check);
                 if (state.field != null)
@@ -463,6 +487,8 @@ namespace SimulationFidelity
             report.connectivityReport = graph;
             Application.logMessageReceived += ObserveRuntimeError;
             detach.Add(() => Application.logMessageReceived -= ObserveRuntimeError);
+            foreach (var check in checks.Where(check => check.tracking == TrackingMode.NoCode && check.observeAtCaptureStart && check.expectationReviewed))
+                Record(report.connections.FindIndex(connection => connection.source == check.trigger && connection.kind == "No-code state window from capture start"));
         }
 
         private void ObserveRuntimeError(string message, string stack, LogType type)
@@ -482,13 +508,15 @@ namespace SimulationFidelity
             var configFindings = (report.configurationReport ?? Array.Empty<ReportObservation>()).Concat(report.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
             float config = configFindings.Length == 0 ? 0 : configFindings.Count(check => check.status == "pass") / (float)configFindings.Length;
             float connectivity = graph.Count(check => check.status == "pass") / (float)count;
-            int passed = report.outcomes.Count(outcome => outcome.status == "pass");
-            int measured = report.outcomes.Count(outcome => outcome.status == "pass" || outcome.status == "fail");
-            float execution = Mathf.Max(0, passed / (float)count -
+            var coverage = Coverage(report);
+            int measured = coverage.automated + coverage.manual;
+            float execution = Mathf.Max(0, report.outcomes.Sum(ExecutionCredit) / count -
                 .05f * (report.orderViolations + report.timeouts + report.runtimeErrors));
             result.observations = configFindings.Concat(graph).Concat(report.outcomes.Select(outcome =>
-                new ReportObservation($"{outcome.description} · {outcome.detail}", outcome.status))).ToArray();
+                new ReportObservation($"{EvidenceLabel(outcome)} · {outcome.description} · {outcome.detail}", Verdict(outcome)))).ToArray();
             result.observed = $"Configuration {config:P0} ({configFindings.Count(check => check.status == "pass")}/{configFindings.Length} checks) · Connectivity {connectivity:P0} · Execution coverage {measured}/{count}.";
+            result.observed += $" Automated {coverage.automated}/{count} · Tester assessed {coverage.manual}/{count} · Untested {coverage.untested}/{count}.";
+            if (coverage.manual > 0) result.observed += " Score includes explicitly labelled tester assessments; manual evidence does not establish automated prerequisite order.";
             if (measured == 0)
                 return;
             result.Record(config == 1 && connectivity == 1 && execution == 1,
@@ -509,7 +537,8 @@ namespace SimulationFidelity
                 pending.RemoveAt(i);
             }
             foreach (var check in checks.Where(check => evaluateOutcomes))
-                if (check.observedDirection != 0 && !check.expectationReviewed)
+                if (check.tracking == TrackingMode.NeedsReview || check.tracking == TrackingMode.Tester ||
+                    (check.tracking == TrackingMode.NoCode && !check.expectationReviewed) || check.observedDirection != 0 && !check.expectationReviewed)
                     continue;
                 else if (string.Equals(check.trigger, source, StringComparison.Ordinal))
                     BeginOutcome(check);
@@ -534,6 +563,7 @@ namespace SimulationFidelity
         }
 
         private static string ExpectedState(OutcomeCheck check) =>
+            check.tracking != TrackingMode.Automatic ? $"{check.targetPath} · {check.acceptanceCriteria ?? "Discovered candidate; define acceptance criteria"}" :
             check.observedDirection != 0 ? $"{check.targetPath} · {check.component}.{check.member} must {(check.observedDirection > 0 ? "increase" : "decrease")} after its trigger" +
                 (string.IsNullOrEmpty(check.animationStates) ? "" : $"; animation {check.animationStates} → {check.completionMethod} → {check.completionAnimationStates}") +
                 (!check.terminalHandoff ? "" : $"; at {check.terminalValue}, animation {check.terminalAnimation} and disabled {check.terminalDisabledComponent}") :
@@ -550,6 +580,7 @@ namespace SimulationFidelity
             report.outcomes[index] = new OutcomeResult
             {
                 description = Describe(check), trigger = check.trigger, expectedState = ExpectedState(check),
+                tracking = check.tracking, acceptanceCriteria = check.acceptanceCriteria,
                 prerequisiteIds = check.prerequisites, status = "untested", detail = "Outcome window did not finish."
             };
             var result = report.outcomes[index];
@@ -569,7 +600,9 @@ namespace SimulationFidelity
                 return;
             }
             Func<bool> read;
-            if (check.observedDirection != 0)
+            if (check.tracking == TrackingMode.NoCode)
+                read = ResolveNoCodeReader(check);
+            else if (check.observedDirection != 0)
             {
                 var field = DirectField(check);
                 if (field.owner == null || field.field == null)
@@ -760,9 +793,9 @@ namespace SimulationFidelity
                 try
                 {
                     bool state = outcome.read();
-                    if (outcome.check.observedDirection == 0)
+                    if (outcome.check.observedDirection == 0 && outcome.check.tracking != TrackingMode.NoCode)
                         outcome.result.observedState = state.ToString();
-                    matches = state == (outcome.check.observedDirection != 0 || outcome.check.expected);
+                    matches = outcome.check.tracking == TrackingMode.NoCode ? state : state == (outcome.check.observedDirection != 0 || outcome.check.expected);
                 }
                 catch (Exception)
                 {

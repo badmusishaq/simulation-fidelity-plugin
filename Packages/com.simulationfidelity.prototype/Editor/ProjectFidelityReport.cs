@@ -526,6 +526,7 @@ namespace SimulationFidelity
                     });
                 if (GUILayout.Button("Discover required objects"))
                     WithErrorHandling(DiscoverProcedureParticipants);
+                if (GUILayout.Button("Configure discovered tracking…")) OpenProcedureTracking();
                 using (var scroll = new EditorGUILayout.ScrollViewScope(gameplayOutcomeScroll, GUILayout.Height(PaneHeight(outcomePaneHeight))))
                 {
                     gameplayOutcomeScroll = scroll.scrollPosition;
@@ -534,6 +535,15 @@ namespace SimulationFidelity
                         var check = gameplayOutcomes[i];
                         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                         {
+                            DrawObservation($"Tracking · {check.tracking} · {check.acceptanceCriteria}", false);
+                            if (check.tracking != TrackingMode.Automatic)
+                            {
+                                DrawObservation(check.sourceEvidence, false);
+                                DrawObservation("Use Configure discovered tracking to select a no-code state check or define tester-assessment criteria. Unconfigured candidates stay untested.", false);
+                                if (GUILayout.Button("Configure tracking…")) OpenProcedureTracking();
+                                if (GUILayout.Button("Remove outcome check")) { gameplayOutcomes.RemoveAt(i); break; }
+                                continue;
+                            }
                             if (check.observedDirection != 0)
                             {
                                 DrawObservation(check.sourceEvidence, false);
@@ -693,7 +703,7 @@ namespace SimulationFidelity
 
         private static bool ValidGameplayOutcome(GameplayProcedureTrace.OutcomeCheck check) =>
             check != null && !string.IsNullOrWhiteSpace(check.trigger) && !string.IsNullOrWhiteSpace(check.targetPath) &&
-            !string.IsNullOrWhiteSpace(check.component) && !string.IsNullOrWhiteSpace(check.member) &&
+            !string.IsNullOrWhiteSpace(check.component) && (check.tracking != TrackingMode.Automatic || !string.IsNullOrWhiteSpace(check.member)) &&
             Finite(check.seconds) && check.seconds >= 0 && check.seconds <= 120 &&
             (string.IsNullOrWhiteSpace(check.approachTriggerPath) || (!string.IsNullOrWhiteSpace(check.approachActorPath) &&
                 Finite(check.approachTimeoutSeconds) && check.approachTimeoutSeconds >= 1 && check.approachTimeoutSeconds <= 120));
@@ -748,6 +758,8 @@ namespace SimulationFidelity
                 DrawProcedureComparisonColumn("Previous capture", run, previous);
                 DrawProcedureComparisonColumn("Latest capture", run, current);
             }
+            if (previous.procedureDefinition != current.procedureDefinition)
+                DrawReportText("These captures use different procedure definitions. Their coverage denominators and scores are not directly comparable.", false);
         }
 
         private void DrawProcedureComparisonColumn(string title, ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture)
@@ -755,7 +767,8 @@ namespace SimulationFidelity
             bool compatible = run != null && !run.requiresPlayerCapture && run.editorTarget == capture.editorTarget &&
                 run.scenePath == capture.scene;
             var score = capture.procedural;
-            int verified = capture.outcomes.Count(check => check.status == "pass" || check.status == "fail");
+            var coverage = GameplayProcedureTrace.Coverage(capture);
+            int verified = coverage.automated + coverage.manual;
             string total = "Pending";
             if (compatible && TryWeightedScore(run.result.visual, run.result.interaction, score, run.result.performance,
                 run.weights, out float weighted))
@@ -769,6 +782,7 @@ namespace SimulationFidelity
                 DrawReportText(title, false, heading: true);
                 DrawReportText(FormatLocalReportTime(capture.capturedUtc), false);
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
+                DrawEvidenceCoverage(capture);
                 DrawReportText($"Configuration {validConfig}/{configuration.Length}", validConfig < configuration.Length);
                 DrawReportText($"Procedural {(score.HasScore ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score.status));
                 DrawReportText($"Total XFAM {total}", IsFailure(score.status) && total != "Pending");
@@ -785,6 +799,15 @@ namespace SimulationFidelity
                 return;
 
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Sum(entry => Math.Max(1, entry.count))} event observations", false);
+            DrawEvidenceCoverage(capture);
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlaying))
+                if (GUILayout.Button("Assess unverified behaviours… (manual evidence)"))
+                    ProcedureAssessmentWindow.Open(capture, updated =>
+                    {
+                        SessionState.SetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, JsonUtility.ToJson(updated));
+                        message = "Recorded tester assessment. Automated verdicts are unchanged; coverage and score disclose manual evidence.";
+                        Repaint();
+                    });
             if (!string.IsNullOrEmpty(capture.interruption))
                 EditorGUILayout.HelpBox(capture.interruption, MessageType.Warning);
             if (capture.procedural != null)
@@ -796,15 +819,20 @@ namespace SimulationFidelity
             {
                 var evidence = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(attempt.evidenceJson);
                 var key = (capture.capturedUtc, $"Attempt {attempt.number}");
-                int verified = evidence.outcomes.Count(outcome => outcome.status == "pass" || outcome.status == "fail");
+                var attemptCoverage = GameplayProcedureTrace.Coverage(evidence);
+                int verified = attemptCoverage.automated + attemptCoverage.manual;
                 string score = evidence.procedural?.HasScore == true ? $"{evidence.procedural.score * 100:F2}/100" : "Untested";
                 bool expanded = expandedReportDetails.Contains(key);
                 bool next = DrawReportFoldout(expanded, $"Attempt {attempt.number} · {attempt.startSeconds:F2}–{attempt.endSeconds:F2}s · {verified}/{evidence.outcomes.Count} verified · {score} · {attempt.reason}", IsFailure(evidence.procedural?.status));
                 if (next) expandedReportDetails.Add(key); else expandedReportDetails.Remove(key);
                 if (!next) continue;
                 DrawObservation(evidence.procedural?.observed, IsFailure(evidence.procedural?.status));
+                DrawEvidenceCoverage(evidence);
                 foreach (var outcome in evidence.outcomes)
-                    DrawObservation($"{outcome.status} · {outcome.description} · {outcome.observedState} · {outcome.detail}", IsFailure(outcome.status));
+                {
+                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome)} · {GameplayProcedureTrace.Verdict(outcome)} · {outcome.description} · {ProcedureObservedText(outcome)} · Automatic observation: {outcome.status} · {outcome.detail}", GameplayProcedureTrace.Verdict(outcome) == "fail");
+                    DrawTesterAssessments(outcome);
+                }
             }
             if (!string.IsNullOrEmpty(capture.replayDetail))
                 DrawObservation($"Replay · {capture.replayDetail}", capture.replayStatus == "fail");
@@ -828,18 +856,20 @@ namespace SimulationFidelity
                 EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);
                 foreach (var outcome in capture.outcomes)
                 {
-                    bool failed = IsFailure(outcome.status);
+                    bool failed = GameplayProcedureTrace.Verdict(outcome) == "fail" || GameplayProcedureTrace.Verdict(outcome) == "partial";
+                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome)} · {GameplayProcedureTrace.Verdict(outcome)}", failed);
+                    DrawTesterAssessments(outcome);
                     if (string.IsNullOrEmpty(outcome.expectedState))
                     {
                         DrawObservation($"{ObjectNames.NicifyVariableName(outcome.status)} · {outcome.description} · {outcome.detail}", failed);
                         continue;
                     }
-                    DrawObservation($"{ObjectNames.NicifyVariableName(outcome.status)} · {outcome.detail}", failed);
+                    DrawObservation($"Automatic observation: {ObjectNames.NicifyVariableName(outcome.status)} · {outcome.detail}", IsFailure(outcome.status));
                     DrawObservation($"Trigger · {outcome.trigger}", false);
                     if (!string.IsNullOrWhiteSpace(outcome.prerequisiteIds))
                         DrawObservation($"Prerequisites · {outcome.prerequisiteIds}", false);
                     DrawObservation($"Expected state · {outcome.expectedState}", false);
-                    DrawObservation($"Observed state · {outcome.observedState ?? "No state sample"}", failed);
+                    DrawObservation($"Observed state · {ProcedureObservedText(outcome)}", failed);
                 }
             }
             if (capture.plannedInteractions?.Length > 0)

@@ -267,6 +267,105 @@ namespace SimulationFidelity.Tests
             Assert.That(report.timeouts, Is.EqualTo(1));
         }
 
+        [TestCase(NoCodeState.BooleanField, true)]
+        [TestCase(NoCodeState.IntegerEquals, true)]
+        [TestCase(NoCodeState.IntegerAtLeast, true)]
+        [TestCase(NoCodeState.IntegerAtMost, false)]
+        [TestCase(NoCodeState.ComponentEnabled, true)]
+        [TestCase(NoCodeState.ObjectActive, true)]
+        public void NoCodeReadersProduceAutomatedEvidence(NoCodeState state, bool passes)
+        {
+            signals.ready = true; signals.counter = 3;
+            var check = Check("No-code capture start");
+            check.tracking = TrackingMode.NoCode; check.noCodeState = state;
+            check.acceptanceCriteria = "Selected state satisfies the configured condition"; check.expectationReviewed = true;
+            check.expectedNumber = state == NoCodeState.IntegerAtMost ? 2 : 3;
+            if (state == NoCodeState.IntegerEquals || state == NoCodeState.IntegerAtLeast || state == NoCodeState.IntegerAtMost) check.member = "counter";
+            Start(check); Call("SampleOutcomes"); var result = Finish();
+            Assert.That(result.outcomes[0].status, Is.EqualTo(passes ? "pass" : "fail"));
+            Assert.That(GameplayProcedureTrace.Coverage(result).automated, Is.EqualTo(1));
+            Assert.That(GameplayProcedureTrace.Coverage(result).manual, Is.Zero);
+            if (state == NoCodeState.ComponentEnabled) Assert.That(result.outcomes[0].observedState, Does.Contain(".enabled: True"));
+        }
+
+        private GameplayProcedureTrace.Capture TesterCapture()
+        {
+            var check = Check("Discovered candidate"); check.tracking = TrackingMode.Tester;
+            check.acceptanceCriteria = "The tester observes the specified hand-off";
+            Start(check); var evidence = Finish();
+            return GameplayCaptureHistory.Combine(new[]{new GameplayProcedureTrace.AttemptRecord { number = 1,
+                reason = "Tester finished", evidenceJson = JsonUtility.ToJson(evidence) }});
+        }
+
+        [TestCase("pass", 1f)]
+        [TestCase("partial", .5f)]
+        [TestCase("fail", 0f)]
+        public void TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(string verdict, float credit)
+        {
+            var capture = TesterCapture();
+            var result = GameplayProcedureTrace.Assess(capture, 1, 0, "Regression tester", verdict, credit, "Observed the acceptance criterion", "Test evidence");
+            Assert.That(result.outcomes[0].status, Is.EqualTo("untested"), "Automatic data must remain unchanged");
+            Assert.That(GameplayProcedureTrace.Verdict(result.outcomes[0]), Is.EqualTo(verdict));
+            Assert.That(GameplayProcedureTrace.Coverage(result), Is.EqualTo((0, 1, 0)));
+            Assert.That(result.procedural.score, Is.EqualTo(.6f + .4f * credit).Within(.0001f));
+            Assert.That(result.outcomes[0].assessments[0].attempt, Is.EqualTo(1));
+            Assert.That(capture.outcomes[0].assessments, Is.Empty, "Original evidence is immutable");
+            Assert.That(result.procedural.observed, Does.Contain("includes explicitly labelled tester"));
+        }
+
+        [Test] public void MissingNotesCannotCreateManualCoverage()
+        {
+            var capture = TesterCapture();
+            Assert.Throws<ArgumentException>(() => GameplayProcedureTrace.Assess(capture, 1, 0, "Tester", "pass", 1, "", null));
+            Assert.That(GameplayProcedureTrace.Coverage(capture), Is.EqualTo((0, 0, 1)));
+        }
+
+        [Test] public void ManualAssessmentCannotOverwriteAnAutomatedFailure()
+        {
+            var capture = TesterCapture();
+            var evidence = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(capture.attempts[0].evidenceJson);
+            evidence.outcomes[0].status = "fail";
+            capture.attempts[0].evidenceJson = JsonUtility.ToJson(evidence);
+            Assert.Throws<ArgumentException>(() => GameplayProcedureTrace.Assess(capture, 1, 0, "Tester", "pass", 1, "Looks fine", null));
+        }
+
+        [Test] public void UnsupportedCandidateRemainsVisibleAndUntested()
+        {
+            var check = Check("Unsupported callback"); check.tracking = TrackingMode.NeedsReview;
+            Start(check); signals.first.Invoke(); var capture = Finish();
+            Assert.That(GameplayProcedureTrace.Coverage(capture), Is.EqualTo((0, 0, 1)));
+            Assert.That(capture.procedural.HasScore, Is.False);
+        }
+
+        [Test] public void MixedCoverageIsExclusiveAndSurvivesReportSerialization()
+        {
+            var automatic = Check("No-code"); automatic.tracking = TrackingMode.NoCode;
+            automatic.noCodeState = NoCodeState.ObjectActive; automatic.expectationReviewed = true; automatic.acceptanceCriteria = "Object active";
+            var manual = Check("Tester"); manual.tracking = TrackingMode.Tester; manual.acceptanceCriteria = "Observe the hand-off";
+            var unknown = Check("Unknown"); unknown.tracking = TrackingMode.NeedsReview;
+            Start(automatic, manual, unknown); Call("SampleOutcomes"); var evidence = Finish();
+            var capture = GameplayCaptureHistory.Combine(new[]{new GameplayProcedureTrace.AttemptRecord { number = 1, evidenceJson = JsonUtility.ToJson(evidence) }});
+            Assert.That(GameplayProcedureTrace.Coverage(capture), Is.EqualTo((1, 0, 2)));
+            var assessed = GameplayProcedureTrace.Assess(capture, 1, 1, "Tester", "partial", .5f, "Only part of the hand-off completed", "Session observation");
+            var restored = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(JsonUtility.ToJson(assessed));
+            Assert.That(GameplayProcedureTrace.Coverage(restored), Is.EqualTo((1, 1, 1)));
+            Assert.That(restored.outcomes[0].status, Is.EqualTo("pass"));
+            Assert.That(restored.procedural.score, Is.GreaterThan(capture.procedural.score));
+            Assert.That(restored.procedural.score, Is.LessThan(1));
+        }
+
+        [Test] public void TesterPassDoesNotSatisfyAnAutomatedPrerequisite()
+        {
+            var manual = Check("Manual", "manual"); manual.tracking = TrackingMode.Tester; manual.acceptanceCriteria = "Tester observed";
+            Start(manual, Check("second", "dependent", "manual"));
+            var current = Finish();
+            current.outcomes[0].assessments.Add(new TesterAssessment { id = "test", tester = "Tester", notes = "Observed", verdict = "pass", credit = 1,
+                attempt = 1, recordedUtc = DateTime.UtcNow.ToString("O"), captureSession = current.capturedUtc });
+            signals.ready = true; signals.second.Invoke();
+            Assert.That(Finish().outcomes[1].status, Is.EqualTo("fail"));
+            Assert.That(Finish().orderViolations, Is.EqualTo(1));
+        }
+
         [Test]
         public void UnexercisedBranchRetainsUntestedStatusAndReducesExecutionCoverage()
         {

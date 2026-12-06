@@ -313,6 +313,7 @@ namespace SimulationFidelity
 
                 }
             }
+            checks.AddRange(GenerateReviewCandidates(checks));
             return checks.GroupBy(check => check.trigger).Select(group => group.First()).ToArray();
         }
 
@@ -357,7 +358,8 @@ namespace SimulationFidelity
                   check.sourceEvidence?.StartsWith("Packages/", StringComparison.Ordinal) == true && !check.expectationReviewed)).ToList();
             foreach (var check in generated)
             {
-                int index = result.FindIndex(old => old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
+                int index = result.FindIndex(old => !string.IsNullOrEmpty(check.discoveryId) ? old.discoveryId == check.discoveryId :
+                    old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
                 if (index < 0) result.Add(check);
                 else if (result[index].trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
                     !result[index].expectationReviewed && (!string.IsNullOrEmpty(check.contactTag) || !string.IsNullOrEmpty(check.methodTrigger)))

@@ -1,0 +1,108 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+
+namespace SimulationFidelity
+{
+    public enum TrackingMode { Automatic, NoCode, Tester, NeedsReview }
+    public enum NoCodeState { BooleanField, IntegerEquals, IntegerAtLeast, IntegerAtMost, ObjectActive, ComponentEnabled, AnimatorState }
+
+    [Serializable]
+    public sealed class TesterAssessment
+    {
+        public string id, tester, notes, evidence, recordedUtc, verdict, captureSession;
+        public int attempt;
+        public float credit;
+    }
+
+    public sealed partial class GameplayProcedureTrace
+    {
+        public static bool IsAutomated(OutcomeResult outcome) => outcome.status == "pass" || outcome.status == "fail";
+        public static bool ValidAssessment(TesterAssessment item) => item != null && !string.IsNullOrWhiteSpace(item.tester) &&
+            !string.IsNullOrWhiteSpace(item.notes) && !string.IsNullOrWhiteSpace(item.id) && !string.IsNullOrWhiteSpace(item.captureSession) &&
+            item.attempt > 0 && DateTime.TryParse(item.recordedUtc, out _) &&
+            ((item.verdict == "pass" && item.credit == 1) || (item.verdict == "fail" && item.credit == 0) ||
+             (item.verdict == "partial" && item.credit > 0 && item.credit < 1));
+        private static TesterAssessment EffectiveAssessment(OutcomeResult outcome) => outcome.tracking != TrackingMode.Tester ||
+            string.IsNullOrWhiteSpace(outcome.acceptanceCriteria) ? null : (outcome.assessments ?? new List<TesterAssessment>())
+            .Where(ValidAssessment).OrderBy(item => item.credit).FirstOrDefault();
+        public static string Verdict(OutcomeResult outcome) => IsAutomated(outcome) ? outcome.status : EffectiveAssessment(outcome)?.verdict ?? "untested";
+        public static float ExecutionCredit(OutcomeResult outcome) => IsAutomated(outcome) ? (outcome.status == "pass" ? 1 : 0) : EffectiveAssessment(outcome)?.credit ?? 0;
+        public static string EvidenceLabel(OutcomeResult outcome) => IsAutomated(outcome) ?
+            outcome.tracking == TrackingMode.NoCode ? "Automated · user-configured no-code check" : "Automated · discovered adapter" :
+            EffectiveAssessment(outcome) != null ? "Tester assessed · manual evidence" : "Untested · no verified evidence";
+        public static (int automated, int manual, int untested) Coverage(Capture report)
+        {
+            int automated = report.outcomes.Count(IsAutomated);
+            int manual = report.outcomes.Count(item => !IsAutomated(item) && EffectiveAssessment(item) != null);
+            return (automated, manual, report.outcomes.Count - automated - manual);
+        }
+
+        // Returns a new session; never modifies automatic verdicts, original attempt snapshots or project assets.
+        public static Capture Assess(Capture capture, int attemptNumber, int outcomeIndex, string tester,
+            string verdict, float partialCredit, string notes, string evidence)
+        {
+            if (capture == null || capture.attempts == null || capture.attempts.Count == 0)
+                throw new ArgumentException("Choose an outcome from a completed capture attempt.");
+            var copy = JsonUtility.FromJson<Capture>(JsonUtility.ToJson(capture));
+            var attempt = copy.attempts.Single(item => item.number == attemptNumber);
+            var attemptReport = JsonUtility.FromJson<Capture>(attempt.evidenceJson);
+            if (outcomeIndex < 0 || outcomeIndex >= attemptReport.outcomes.Count) throw new ArgumentOutOfRangeException(nameof(outcomeIndex));
+            var outcome = attemptReport.outcomes[outcomeIndex];
+            if (IsAutomated(outcome) || outcome.tracking != TrackingMode.Tester || string.IsNullOrWhiteSpace(outcome.acceptanceCriteria))
+                throw new ArgumentException("Only a tester-assessment definition with acceptance criteria and no automatic verdict can be assessed.");
+            var assessment = new TesterAssessment { id = Guid.NewGuid().ToString("N"), tester = tester?.Trim(), notes = notes?.Trim(),
+                verdict = verdict, credit = verdict == "pass" ? 1 : verdict == "fail" ? 0 : partialCredit, evidence = evidence?.Trim(),
+                recordedUtc = DateTime.UtcNow.ToString("O"), captureSession = capture.capturedUtc, attempt = attemptNumber };
+            if (!ValidAssessment(assessment)) throw new ArgumentException("Enter tester name and observation notes; Partial credit must be above 0 and below 100%.");
+            outcome.assessments ??= new List<TesterAssessment>();
+            outcome.assessments.Add(assessment);
+            Score(attemptReport, attemptReport.outcomes.Count);
+            attempt.evidenceJson = JsonUtility.ToJson(attemptReport);
+            var result = GameplayCaptureHistory.Combine(copy.attempts);
+            result.interruption = capture.interruption;
+            return result;
+        }
+
+        private Func<bool> ResolveNoCodeReader(OutcomeCheck check, bool configurationOnly = false)
+        {
+            Func<bool> Compare(Func<object> actual, Func<object, bool> matches) => () =>
+            {
+                object value = actual();
+                string binding = check.noCodeState == NoCodeState.ComponentEnabled ? check.component + ".enabled" :
+                    check.noCodeState == NoCodeState.ObjectActive ? check.targetPath + ".activeInHierarchy" : check.member;
+                if (!configurationOnly) report.outcomes[Array.IndexOf(checks, check)].observedState = $"{check.noCodeState} · {binding}: {value}";
+                return matches(value);
+            };
+            var target = VisualOutputCapture.FindUnique(scene, check.targetPath);
+            if (target == null) return null;
+            if (check.noCodeState == NoCodeState.ObjectActive) return Compare(() => target.activeInHierarchy, value => (bool)value == check.expected);
+            var owners = target.GetComponents<Component>().Where(item => item != null &&
+                (item.GetType().Name == check.component || item.GetType().FullName == check.component)).ToArray();
+            if (owners.Length != 1) return null;
+            var owner = owners[0];
+            if (check.noCodeState == NoCodeState.ComponentEnabled)
+            {
+                if (owner is Behaviour behaviour) return Compare(() => behaviour.enabled, value => (bool)value == check.expected);
+                if (owner is Collider collider) return Compare(() => collider.enabled, value => (bool)value == check.expected);
+                if (owner is Renderer renderer) return Compare(() => renderer.enabled, value => (bool)value == check.expected);
+                return null;
+            }
+            if (check.noCodeState == NoCodeState.AnimatorState)
+            {
+                if (!(owner is Animator animator) || animator.runtimeAnimatorController == null || string.IsNullOrWhiteSpace(check.member)) return null;
+                return Compare(() => animator.isActiveAndEnabled && animator.GetCurrentAnimatorStateInfo(0).IsName(check.member), value => (bool)value);
+            }
+            var field = owner.GetType().GetField(check.member ?? "", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (check.noCodeState == NoCodeState.BooleanField)
+                return field?.FieldType == typeof(bool) ? Compare(() => field.GetValue(owner), value => (bool)value == check.expected) : (Func<bool>)null;
+            if (field?.FieldType != typeof(int)) return null;
+            return Compare(() => field.GetValue(owner), value => check.noCodeState == NoCodeState.IntegerEquals ? (int)value == check.expectedNumber :
+                check.noCodeState == NoCodeState.IntegerAtLeast ? (int)value >= check.expectedNumber : (int)value <= check.expectedNumber);
+        }
+    }
+}
+#endif

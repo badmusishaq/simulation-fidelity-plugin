@@ -33,6 +33,7 @@ namespace SimulationFidelity
                     candidates.Any(item => item.value.status == "pass") ? "pass" : "untested";
                 var chosen = candidates.LastOrDefault(item => item.value.status == status).value ?? candidates[0].value;
                 var outcome = JsonUtility.FromJson<GameplayProcedureTrace.OutcomeResult>(JsonUtility.ToJson(chosen));
+                outcome.assessments = candidates.SelectMany(item => item.value.assessments ?? new List<TesterAssessment>()).ToList();
                 outcome.detail = string.Join("; ", candidates.Select(item => $"Attempt {item.number}: {item.value.status}")) +
                     ". Outcomes and prerequisites were evaluated separately in each attempt.";
                 result.outcomes.Add(outcome);
