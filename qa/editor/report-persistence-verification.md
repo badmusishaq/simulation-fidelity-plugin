@@ -6,7 +6,7 @@ Each profile has an isolated directory identified by a SHA-256 of its profile ID
 
 Existing session-only reports migrate when XFAM opens them. Completed captures, checkpoints and tester-assessment changes save automatically. Loading does not rerun gameplay, apply profile settings or modify a scene. Stored observations, scores, weights, target, scene and procedure definitions are restored together. A capture from another scene/target is not silently used as compatible evidence for the displayed project result.
 
-The report window displays whether history was saved or restored. Storage failures are visible in red. Back up UserSettings/XFAM/Reports to retain evidence when moving the project; deleting this folder intentionally removes that local report history. Immutable history files are retained on disk; this update restores the latest/previous comparison, not a full history browser.
+The report window displays whether history was saved or restored. Storage failures are visible in red. Back up UserSettings/XFAM/Reports to retain evidence when moving the project; deleting this folder intentionally removes that local report history. Immutable history files are retained on disk. The subsequent [report history browser](report-history-verification.md) exposes those saved versions and comparisons directly in XFAM.
 
 ## Automated verification
 

@@ -90,5 +90,56 @@ namespace SimulationFidelity.Tests
             Assert.That(path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal), Is.True);
             Assert.That(Path.GetFileName(path).Length, Is.EqualTo(64));
         }
+        [Test] public void HistoryDeduplicatesCopiesButRetainsAssessmentRevisions()
+        {
+            var first = Snapshot(); store.Save(first);
+            Assert.That(store.ListHistory(first.profileId, out _).Length, Is.EqualTo(1));
+            var changed = Snapshot(); changed.previousCaptureJson = first.currentCaptureJson;
+            var capture = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(first.currentCaptureJson);
+            capture.outcomes[1].assessments[0].notes = "Revised observation";
+            changed.currentCaptureJson = JsonUtility.ToJson(capture); changed.projectResultJson = first.projectResultJson;
+            store.Save(changed);
+            var entries = store.ListHistory(first.profileId, out string warning);
+            Assert.That(warning, Is.Null);
+            Assert.That(entries.Length, Is.EqualTo(2));
+            Assert.That(entries.Select(entry => entry.capturedUtc).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(entries.All(entry => entry.automated == 1 && entry.manual == 1 && entry.untested == 1), Is.True);
+        }
+        [Test] public void LoadingOlderHistoryKeepsItsOwnWeightsAndDoesNotReplaceLatest()
+        {
+            var first = Snapshot(); store.Save(first);
+            var entry = store.ListHistory(first.profileId, out _).Single();
+            var next = Snapshot(); var run = JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(next.projectResultJson);
+            run.weights = new[]{.25f,.25f,.25f,.25f}; next.projectResultJson = JsonUtility.ToJson(run); store.Save(next);
+            string path = Path.Combine(store.ProfileDirectory(first.profileId), "latest.json");
+            string before = File.ReadAllText(path); var modified = File.GetLastWriteTimeUtc(path);
+            var selected = store.LoadHistory(first.profileId, entry);
+            Assert.That(selected.currentCaptureJson, Is.EqualTo(first.currentCaptureJson));
+            Assert.That(selected.projectResultJson, Is.EqualTo(first.projectResultJson));
+            Assert.That(File.ReadAllText(path), Is.EqualTo(before));
+            Assert.That(File.GetLastWriteTimeUtc(path), Is.EqualTo(modified));
+        }
+        [Test] public void HistoryRejectsUnsafePathsAndStaleLatestSelections()
+        {
+            var first = Snapshot(); store.Save(first);
+            var entry = store.ListHistory(first.profileId, out _).Single();
+            entry.source = "../latest.json";
+            Assert.Throws<ArgumentException>(() => store.LoadHistory(first.profileId, entry));
+            entry.source = "latest.json";
+            store.Save(Snapshot());
+            Assert.Throws<InvalidDataException>(() => store.LoadHistory(first.profileId, entry));
+        }
+        [Test] public void HistorySkipsCorruptDocumentsAndHandlesEmptyAndProjectOnlyReports()
+        {
+            Assert.That(store.ListHistory("empty", out _), Is.Empty);
+            var saved = Snapshot(); saved.currentCaptureJson = saved.previousCaptureJson = null; store.Save(saved);
+            string folder = Path.Combine(store.ProfileDirectory(saved.profileId), "history");
+            File.WriteAllText(Path.Combine(folder, new string('a',64) + ".json"), "broken");
+            var entries = store.ListHistory(saved.profileId, out string warning);
+            Assert.That(warning, Does.Contain("1 invalid"));
+            Assert.That(entries.Length, Is.EqualTo(1));
+            Assert.That(entries[0].slot, Is.EqualTo(2));
+            Assert.That(store.LoadHistory(saved.profileId, entries[0]).projectResultJson, Is.EqualTo(saved.projectResultJson));
+        }
     }
 }

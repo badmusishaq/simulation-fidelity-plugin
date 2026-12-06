@@ -14,7 +14,7 @@ namespace SimulationFidelity
     }
 
     // Files contain observations only. Loading never invokes project code or applies scene/profile settings.
-    public sealed class FidelityReportStore
+    public sealed partial class FidelityReportStore
     {
         [Serializable] private sealed class Document
         {

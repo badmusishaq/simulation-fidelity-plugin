@@ -41,6 +41,7 @@ namespace SimulationFidelity
             catch (Exception exception) { loaded[profileId] = new StoredFidelityReports { profileId = profileId }; statuses[profileId] = "XFAM report storage error: " + exception.Message; }
         }
         public static string Status(string profileId) { EnsureLoaded(profileId); return statuses.TryGetValue(profileId, out var status) ? status : ""; }
+        public static string Revision(string profileId) { EnsureLoaded(profileId); return loaded.TryGetValue(profileId, out var report) ? report.savedUtc : ""; }
         private static string Contents(StoredFidelityReports stored) => (stored.currentCaptureJson ?? "") + "\n" + (stored.previousCaptureJson ?? "") + "\n" + (stored.projectResultJson ?? "");
         public static string ProjectResult(string profileId)
         {

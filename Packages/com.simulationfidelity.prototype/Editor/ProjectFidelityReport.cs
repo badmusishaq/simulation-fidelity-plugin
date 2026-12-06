@@ -114,6 +114,8 @@ namespace SimulationFidelity
             var run = string.IsNullOrEmpty(data) ? null : JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (run != null && run.profileId != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile)))
                 run = null;
+            FidelityReportPersistence.SaveSession(ProcedureProfileId);
+            DrawReportHistoryControls();
             projectScroll = EditorGUILayout.BeginScrollView(projectScroll, GUILayout.Height(PaneHeight(reportPaneHeight)));
             try
             {
@@ -121,7 +123,8 @@ namespace SimulationFidelity
                 string storage = FidelityReportPersistence.Status(ProcedureProfileId);
                 DrawReportText(storage, storage.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || storage.Contains("could not be read"));
                 var gameplay = ReadGameplayProcedureCapture();
-                DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
+                if (DrawSelectedReportHistory(run, gameplay)) return;
+                if (!compareReportHistory) DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
                 DrawGameplayProcedureCapture(gameplay);
                 DrawLightingInventory(projectProfile.discoveredLighting, true);
                 DrawGeometryBenchmark();
@@ -735,6 +738,7 @@ namespace SimulationFidelity
                     SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing gameplay capture");
                 });
                 showGameplayProcedure = true;
+                selectedReportHistoryId = "";
                 projectScroll = Vector2.zero;
             });
         }
@@ -766,9 +770,9 @@ namespace SimulationFidelity
                 DrawReportText("These captures use different procedure definitions. Their coverage denominators and scores are not directly comparable.", false);
         }
 
-        private void DrawProcedureComparisonColumn(string title, ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture)
+        private void DrawProcedureComparisonColumn(string title, ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture, bool includeMeasurements = false)
         {
-            bool compatible = run != null && !run.requiresPlayerCapture && run.editorTarget == capture.editorTarget &&
+            bool compatible = run?.result != null && !run.requiresPlayerCapture && run.editorTarget == capture.editorTarget &&
                 run.scenePath == capture.scene;
             var score = capture.procedural;
             var coverage = GameplayProcedureTrace.Coverage(capture);
@@ -788,13 +792,24 @@ namespace SimulationFidelity
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
                 DrawEvidenceCoverage(capture);
                 DrawReportText($"Configuration {validConfig}/{configuration.Length}", validConfig < configuration.Length);
-                DrawReportText($"Procedural {(score.HasScore ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score.status));
-                DrawReportText($"Total XFAM {total}", IsFailure(score.status) && total != "Pending");
+                if (!includeMeasurements)
+                    DrawReportText($"Procedural {(score?.HasScore == true ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score?.status));
+                if (includeMeasurements)
+                {
+                    var measurements = new[]{run?.result?.visual, run?.result?.interaction, score, run?.result?.performance};
+                    for (int i = 0; i < measurements.Length; i++)
+                    {
+                        var check = measurements[i];
+                        string weight = run?.weights?.Length == 4 ? $" ({run.weights[i] * 100:F0}% weight)" : "";
+                        DrawReportText($"{Dimensions[i]}{weight} · {(check?.HasScore == true ? $"{check.score * 100:F2}/100" : "Pending")}", IsFailure(check?.status));
+                    }
+                }
+                DrawReportText($"Total XFAM {total}", IsFailure(score?.status) && total != "Pending");
                 reportTextWidth = 0;
             }
         }
 
-        private void DrawGameplayProcedureCapture(GameplayProcedureTrace.Capture capture)
+        private void DrawGameplayProcedureCapture(GameplayProcedureTrace.Capture capture, bool readOnly = false)
         {
             if (capture == null)
                 return;
@@ -804,7 +819,7 @@ namespace SimulationFidelity
 
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Sum(entry => Math.Max(1, entry.count))} event observations", false);
             DrawEvidenceCoverage(capture);
-            using (new EditorGUI.DisabledScope(EditorApplication.isPlaying))
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlaying || readOnly))
                 if (GUILayout.Button("Assess unverified behaviours… (manual evidence)"))
                     ProcedureAssessmentWindow.Open(capture, updated =>
                     {
@@ -1035,6 +1050,7 @@ namespace SimulationFidelity
 
         private void RunProjectProfile(string target, bool generateBaseline = false)
         {
+            selectedReportHistoryId = "";
             var p = projectProfile;
             var references = generateBaseline ? Array.Empty<VisualReferenceCheck>()
                 : p.visualReferences ?? Array.Empty<VisualReferenceCheck>();
