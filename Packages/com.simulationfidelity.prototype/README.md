@@ -82,3 +82,9 @@ In the Fidelity Profile Inspector, **Visual capture delay (s)** adds a fixed rea
 To verify a lighting change, approve a representative visual reference for the target platform, then capture the same viewpoint and projection after the change. XFAM reports matched-frame differences for detected lighting changes. Enable **Require matching visual frame** in the profile to use the existing matched-frame check in the Visual Fidelity score. The comparison measures the whole rendered image.
 
 The device report includes GPU frame-time p95 when Unity provides samples and compares compatible consecutive captures. XFAM enables Frame Timing Stats for automatic Android builds and restores the original setting afterwards. Enable Frame Timing Stats in Player Settings for a manually built development player. For a lighting cost comparison, keep the build, camera, quality, resolution, and workload fixed and vary lighting alone. GPU timing describes the whole frame and carries no additional Performance Fidelity weight.
+
+## Procedure profile synchronization
+
+Selecting a profile now loads its saved outcome checks and optional replay steps automatically. The window shows the loaded counts. Checks are deep-copied so editing the window does not silently change the asset.
+
+Unsaved procedure edits are labelled. Switching profiles, generating a profile, reloading saved checks or starting tester-led capture offers Save / Cancel / Discard. Save writes to the profile being left; Cancel retains the current profile and draft; Discard reloads the saved definition. Closing and reopening the window in the same Editor session retains an unsaved draft. Clean drafts follow Inspector/Undo changes; conflicting saved changes require explicit approval before replacement.

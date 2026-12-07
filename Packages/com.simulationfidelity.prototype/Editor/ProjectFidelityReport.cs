@@ -39,7 +39,14 @@ namespace SimulationFidelity
         {
             using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode || runningAndroidEmulator))
             {
-                projectProfile = (ProjectFidelityProfile)EditorGUILayout.ObjectField("Profile", projectProfile, typeof(ProjectFidelityProfile), false);
+                SynchronizeProcedureProfile();
+                var selectedProfile = (ProjectFidelityProfile)EditorGUILayout.ObjectField("Profile", projectProfile, typeof(ProjectFidelityProfile), false);
+                if (selectedProfile != projectProfile)
+                    WithErrorHandling(() => SelectProcedureProfile(selectedProfile, ResolveProcedureEdits));
+                if (ProcedureEditsPending)
+                    EditorGUILayout.HelpBox("Unsaved procedure edits. Save to profile, or reload its saved checks. Switching profiles and starting capture will ask how to handle these edits.", MessageType.Warning);
+                if (projectProfile != null)
+                    EditorGUILayout.LabelField($"Loaded procedure: {gameplayOutcomes.Count} outcome checks · {procedureSteps.Count} replay steps", EditorStyles.wordWrappedMiniLabel);
                 if (projectProfile != null)
                     DrawProjectTarget();
                 bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
@@ -312,34 +319,14 @@ namespace SimulationFidelity
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Save to profile"))
+                    WithErrorHandling(SaveProcedureProfile);
+                if (GUILayout.Button("Load from profile"))
                     WithErrorHandling(() =>
                     {
-                        Undo.RecordObject(projectProfile, "Save gameplay procedure");
-                        var copy = JsonUtility.FromJson<ProcedureReplayConfiguration>(JsonUtility.ToJson(new ProcedureReplayConfiguration
-                        {
-                            steps = procedureSteps.ToArray(),
-                            checks = gameplayOutcomes.ToArray()
-                        }));
-                        projectProfile.gameplayProcedureOutcomes = copy.checks;
-                        projectProfile.gameplayProcedureReplay = copy.steps;
-                        EditorUtility.SetDirty(projectProfile);
-                        AssetDatabase.SaveAssetIfDirty(projectProfile);
-                        message = "Saved gameplay procedure to the selected profile.";
-                    });
-                using (new EditorGUI.DisabledScope(projectProfile.gameplayProcedureOutcomes == null && projectProfile.gameplayProcedureReplay == null))
-                    if (GUILayout.Button("Load from profile"))
-                    {
-                        var copy = JsonUtility.FromJson<ProcedureReplayConfiguration>(JsonUtility.ToJson(new ProcedureReplayConfiguration
-                        {
-                            steps = projectProfile.gameplayProcedureReplay,
-                            checks = projectProfile.gameplayProcedureOutcomes
-                        }));
-                        gameplayOutcomes.Clear();
-                        gameplayOutcomes.AddRange(copy.checks ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>());
-                        procedureSteps.Clear();
-                        procedureSteps.AddRange(copy.steps ?? Array.Empty<ProjectTimingProbe.ProcedureStep>());
+                        if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
+                        LoadProcedureProfile();
                         message = "Loaded gameplay procedure from the selected profile.";
-                    }
+                    });
             }
 
             string path = AssetDatabase.GetAssetPath(projectProfile.scene);
@@ -737,6 +724,8 @@ namespace SimulationFidelity
         {
             WithErrorHandling(() =>
             {
+                SynchronizeProcedureProfile();
+                if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
                 if (gameplayOutcomes.Any(check => !ValidGameplayOutcome(check)))
                     throw new InvalidOperationException("Complete each gameplay outcome check before capturing.");
                 var run = new ProjectTimingProbe.ProjectRun
@@ -1008,6 +997,8 @@ namespace SimulationFidelity
 
         private void CreateProjectProfile()
         {
+            SynchronizeProcedureProfile();
+            if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
             string path = EditorUtility.SaveFilePanelInProject("Create fidelity profile", "FidelityProfile", "asset",
                 "Choose where to save the profile in this project.");
             if (string.IsNullOrEmpty(path))
@@ -1021,6 +1012,7 @@ namespace SimulationFidelity
             projectProfile.scene = AssetDatabase.LoadAssetAtPath<SceneAsset>(
                 UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
             AssetDatabase.CreateAsset(projectProfile, path);
+            LoadProcedureProfile();
             Selection.activeObject = projectProfile;
         }
 
@@ -1064,9 +1056,10 @@ namespace SimulationFidelity
             }
             WithErrorHandling(() =>
             {
+                SynchronizeProcedureProfile();
+                if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
                 ProjectProfileDiscovery.Generate(projectProfile);
-                gameplayOutcomes.Clear();
-                gameplayOutcomes.AddRange(projectProfile.gameplayProcedureOutcomes ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>());
+                LoadProcedureProfile();
                 discoveredProcedureScenePath = null;
                 Selection.activeObject = projectProfile;
                 message = "Discovery saved. Review the generated interaction, graphic, and milestone checks in the Inspector.";

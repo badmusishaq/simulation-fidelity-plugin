@@ -68,6 +68,7 @@ namespace SimulationFidelity
 
         private void OnDisable()
         {
+            PreserveProcedureDraft();
             if (playerVisualThumbnail != null)
                 DestroyImmediate(playerVisualThumbnail);
             if (preview != null)

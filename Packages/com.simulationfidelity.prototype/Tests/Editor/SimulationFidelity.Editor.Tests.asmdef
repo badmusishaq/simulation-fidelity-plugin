@@ -1,6 +1,6 @@
 {
   "name": "SimulationFidelity.Editor.Tests",
-  "references": ["SimulationFidelity.Runtime"],
+  "references": ["SimulationFidelity.Runtime", "SimulationFidelity.Editor"],
   "includePlatforms": ["Editor"],
   "optionalUnityReferences": ["TestAssemblies"]
 }
