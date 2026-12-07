@@ -8,6 +8,25 @@ namespace SimulationFidelity
 {
     public static class GameplayCaptureHistory
     {
+        // Reuse recorded observations only. Never inspect the current scene or synthesize missing evidence.
+        public static GameplayProcedureTrace.Capture Recalculate(GameplayProcedureTrace.Capture original)
+        {
+            var copy = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(JsonUtility.ToJson(original));
+            if (copy.attempts?.Count > 0)
+            {
+                foreach (var attempt in copy.attempts)
+                {
+                    var evidence = JsonUtility.FromJson<GameplayProcedureTrace.Capture>(attempt.evidenceJson);
+                    foreach (var outcome in evidence.outcomes) GameplayProcedureTrace.RescoreOccurrenceSummary(outcome);
+                    GameplayProcedureTrace.Score(evidence, evidence.outcomes.Count);
+                    attempt.evidenceJson = JsonUtility.ToJson(evidence);
+                }
+                return Combine(copy.attempts);
+            }
+            foreach (var outcome in copy.outcomes) GameplayProcedureTrace.RescoreOccurrenceSummary(outcome);
+            GameplayProcedureTrace.Score(copy, copy.outcomes.Count);
+            return copy;
+        }
         // Outcomes are evaluated within fresh traces. Aggregation never executes prerequisites.
         public static GameplayProcedureTrace.Capture Combine(IEnumerable<GameplayProcedureTrace.AttemptRecord> history)
         {

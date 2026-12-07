@@ -37,6 +37,7 @@ namespace SimulationFidelity
             public string interruption;
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;
             public ScoredCheck procedural;
+            public int proceduralScoringVersion;
             public int orderViolations, timeouts, runtimeErrors;
             public string[] plannedInteractions;
             public int completedReplaySteps;
@@ -125,12 +126,14 @@ namespace SimulationFidelity
             public string acceptanceCriteria;
             public List<TesterAssessment> assessments = new List<TesterAssessment>();
             public OutcomeOccurrence[] occurrences;
+            public bool resetWindow;
         }
 
         [Serializable] public sealed class OutcomeOccurrence
         {
             public int number;
             public string status, detail, observedState;
+            public bool resetWindow;
         }
 
         private sealed class PendingOutcome
@@ -556,25 +559,30 @@ namespace SimulationFidelity
             foreach (var pair in executions)
             {
                 var list = pair.Value;
-                string status = list.Any(item => item.status == "fail") ? "fail" : list.Any(item => item.status != "pass") ? "untested" : "pass";
+                var applicable = list.Where(item => !IsResetWindow(item.status, item.resetWindow, item.detail)).ToArray();
+                string status = applicable.Any(item => item.status == "fail") ? "fail" : applicable.Any(item => item.status != "pass") ? "untested" : applicable.Length > 0 ? "pass" : "untested";
                 var selected = list.Last(item => item.status == status);
                 var summary = new OutcomeResult { description = selected.description, trigger = selected.trigger, expectedState = selected.expectedState,
                     observedState = selected.observedState, prerequisiteIds = selected.prerequisiteIds, tracking = selected.tracking,
                     acceptanceCriteria = selected.acceptanceCriteria, status = status,
                     detail = $"{list.Count} occurrence(s): {list.Count(item => item.status == "pass")} passed, {list.Count(item => item.status == "fail")} failed, {list.Count(item => item.status == "untested")} untested. " + selected.detail,
-                    occurrences = list.Select((item, index) => new OutcomeOccurrence { number = index + 1, status = item.status, detail = item.detail, observedState = item.observedState }).ToArray() };
+                    occurrences = list.Select((item, index) => new OutcomeOccurrence { number = index + 1, status = item.status, detail = item.detail, observedState = item.observedState, resetWindow = item.resetWindow }).ToArray() };
+                RescoreOccurrenceSummary(summary);
                 report.outcomes[Array.IndexOf(checks, pair.Key)] = summary;
             }
         }
 
         internal static void Score(Capture report, int count)
         {
+            report.proceduralScoringVersion = 2;
             var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
             if (count == 0)
                 return;
             var graph = report.connectivityReport ?? Array.Empty<ReportObservation>();
             var configFindings = (report.configurationReport ?? Array.Empty<ReportObservation>()).Concat(report.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
-            float config = configFindings.Length == 0 ? 0 : configFindings.Count(check => check.status == "pass") / (float)configFindings.Length;
+            var evaluatedConfig = configFindings.Where(check => check.status == "pass" || check.status == "fail").ToArray();
+            int pendingConfig = configFindings.Length - evaluatedConfig.Length;
+            float config = evaluatedConfig.Length == 0 ? 0 : evaluatedConfig.Count(check => check.status == "pass") / (float)evaluatedConfig.Length;
             float connectivity = graph.Count(check => check.status == "pass") / (float)count;
             var coverage = Coverage(report);
             int measured = coverage.automated + coverage.manual;
@@ -582,7 +590,7 @@ namespace SimulationFidelity
                 .05f * (report.orderViolations + report.timeouts + report.runtimeErrors));
             result.observations = configFindings.Concat(graph).Concat(report.outcomes.Select(outcome =>
                 new ReportObservation($"{EvidenceLabel(outcome)} · {outcome.description} · {outcome.detail}", Verdict(outcome)))).ToArray();
-            result.observed = $"Configuration {config:P0} ({configFindings.Count(check => check.status == "pass")}/{configFindings.Length} checks) · Connectivity {connectivity:P0} · Execution coverage {measured}/{count}.";
+            result.observed = $"Configuration {config:P0} ({evaluatedConfig.Count(check => check.status == "pass")}/{evaluatedConfig.Length} evaluated checks; {pendingConfig} untested/review findings excluded) · Connectivity {connectivity:P0} · Execution coverage {measured}/{count}.";
             result.observed += $" Automated {coverage.automated}/{count} · Tester assessed {coverage.manual}/{count} · Untested {coverage.untested}/{count}.";
             if (coverage.manual > 0) result.observed += " Score includes explicitly labelled tester assessments; manual evidence does not establish automated prerequisite order.";
             if (measured == 0)
@@ -590,6 +598,24 @@ namespace SimulationFidelity
             result.Record(config == 1 && connectivity == 1 && execution == 1,
                 .40f * config + .20f * connectivity + .40f * execution,
                 $"{result.observed} Execution {execution:P0} · Order violations {report.orderViolations} · Timeouts {report.timeouts} · Runtime errors {report.runtimeErrors}.");
+        }
+
+        private static bool IsResetWindow(string status, bool reset, string detail) => status == "untested" &&
+            (reset || detail == "The reset event occurred before the approach check completed."); // Explicit legacy reset evidence only.
+
+        internal static void RescoreOccurrenceSummary(OutcomeResult result)
+        {
+            var windows = result.occurrences;
+            if (windows == null || windows.Length == 0) return;
+            foreach (var window in windows)
+                window.resetWindow = IsResetWindow(window.status, window.resetWindow, window.detail);
+            var applicable = windows.Where(window => !window.resetWindow).ToArray();
+            string status = applicable.Any(window => window.status == "fail") ? "fail" :
+                applicable.Any(window => window.status != "pass") ? "untested" : applicable.Length > 0 ? "pass" : "untested";
+            var selected = windows.Last(window => window.status == status);
+            result.status = status; result.observedState = selected.observedState;
+            result.detail = $"{windows.Length} occurrence(s): {windows.Count(window => window.status == "pass")} passed, {windows.Count(window => window.status == "fail")} failed, " +
+                $"{windows.Count(window => window.resetWindow)} reset/cancelled, {windows.Count(window => window.status == "untested" && !window.resetWindow)} other untested. " + selected.detail;
         }
 
         private void Record(int connection, bool evaluateOutcomes = true, string detail = null)
@@ -601,6 +627,7 @@ namespace SimulationFidelity
                 if (outcome.inApproach == null || outcome.check.resetEvent != source)
                     continue;
                 outcome.result.detail = "The reset event occurred before the approach check completed.";
+                outcome.result.resetWindow = outcome.result.status == "untested";
                 triggered.Remove(outcome.check);
                 pending.RemoveAt(i);
             }

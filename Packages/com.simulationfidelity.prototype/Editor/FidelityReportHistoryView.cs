@@ -58,6 +58,20 @@ namespace SimulationFidelity
                     catch (Exception exception) { historyError = exception.Message; }
             }
             if (!string.IsNullOrEmpty(historyError)) DrawReportText("Report history: " + historyError, true);
+            if (GUILayout.Button(new GUIContent("Recalculate procedural score from saved evidence",
+                "Apply current scoring to recorded outcomes. Keeps reset windows, untested coverage and real failures. Does not run gameplay.")))
+                WithErrorHandling(() =>
+                {
+                    var original = ReadGameplayProcedureCapture();
+                    if (original == null) throw new InvalidOperationException("No gameplay capture is saved for this profile.");
+                    var updated = GameplayCaptureHistory.Recalculate(original);
+                    SessionState.SetString(GameplayProcedureTrace.PreviousReportKey + ProcedureProfileId, JsonUtility.ToJson(original));
+                    SessionState.SetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, JsonUtility.ToJson(updated));
+                    FidelityReportPersistence.SaveSession(ProcedureProfileId);
+                    selectedReportHistoryId = "";
+                    message = "Procedural score recalculated from saved evidence. No new gameplay observations were made.";
+                    RefreshReportHistory();
+                });
         }
         private HistoryView HistorySelection(string id, ProjectTimingProbe.ProjectRun currentRun, GameplayProcedureTrace.Capture currentCapture)
         {

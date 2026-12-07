@@ -357,7 +357,9 @@ namespace SimulationFidelity
                 procedureConfigurationSnapshot != path + JsonUtility.ToJson(CurrentOutcomeConfiguration()))
                 return;
             int passes = procedureConfiguration.Count(item => item.status == "pass");
-            DrawReportText($"Current configuration and prerequisites · {passes}/{procedureConfiguration.Length} checks valid", passes < procedureConfiguration.Length, heading: true);
+            int failures = procedureConfiguration.Count(item => item.status == "fail");
+            int untested = procedureConfiguration.Length - passes - failures;
+            DrawReportText($"Current configuration and prerequisites · {passes}/{passes + failures} evaluated checks valid · {untested} untested/review findings", failures > 0, heading: true);
             procedureValidationScroll = EditorGUILayout.BeginScrollView(procedureValidationScroll, GUILayout.MaxHeight(105));
             try
             {
@@ -789,6 +791,10 @@ namespace SimulationFidelity
                 total = $"{weighted * 100:F2}/100";
             var configuration = (capture.configurationReport ?? Array.Empty<ReportObservation>())
                 .Concat(capture.objectConfigurationReport ?? Array.Empty<ReportObservation>()).ToArray();
+            // Archived scores keep their original denominator. The format fallback covers the first v2 report revision.
+            bool currentScoring = capture.proceduralScoringVersion >= 2 || capture.procedural?.observed?.Contains("evaluated checks;") == true;
+            int pendingConfiguration = currentScoring ? configuration.Count(check => check.status != "pass" && check.status != "fail") : 0;
+            if (currentScoring) configuration = configuration.Where(check => check.status == "pass" || check.status == "fail").ToArray();
             int validConfig = configuration.Count(check => check.status == "pass");
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.Width(Mathf.Max(80, (position.width - 48) / 2))))
             {
@@ -798,6 +804,8 @@ namespace SimulationFidelity
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
                 DrawEvidenceCoverage(capture);
                 DrawReportText($"Configuration {validConfig}/{configuration.Length}", validConfig < configuration.Length);
+                if (!currentScoring) DrawReportText("Legacy saved scoring · recalculate to apply current rules", false);
+                if (pendingConfiguration > 0) DrawReportText($"{pendingConfiguration} untested/review findings excluded from configuration score", false);
                 if (!includeMeasurements)
                     DrawReportText($"Procedural {(score?.HasScore == true ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score?.status));
                 if (includeMeasurements)
@@ -902,7 +910,7 @@ namespace SimulationFidelity
                         bool expanded = EditorGUILayout.Foldout(expandedProcedureOccurrences.Contains(key), $"Occurrence details ({outcome.occurrences.Length})", true);
                         if (expanded) expandedProcedureOccurrences.Add(key); else expandedProcedureOccurrences.Remove(key);
                         if (expanded) foreach (var occurrence in outcome.occurrences)
-                            DrawObservation($"Occurrence {occurrence.number} · {occurrence.status} · {occurrence.observedState} · {occurrence.detail}", IsFailure(occurrence.status));
+                            DrawObservation($"Occurrence {occurrence.number} · {(occurrence.resetWindow ? "reset/cancelled (not evaluated)" : occurrence.status)} · {occurrence.observedState} · {occurrence.detail}", IsFailure(occurrence.status));
                     }
                 }
             }

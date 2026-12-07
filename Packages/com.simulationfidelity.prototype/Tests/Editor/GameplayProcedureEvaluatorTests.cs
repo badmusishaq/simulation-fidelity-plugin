@@ -52,6 +52,54 @@ namespace SimulationFidelity.Tests
                 seconds = 0, stepId = id, prerequisites = prerequisite
             };
 
+        [Test] public void UnsupportedCandidateIsNotAConfigurationFailureButRemainsUncovered()
+        {
+            var unknown = Check("Unknown"); unknown.tracking = TrackingMode.NeedsReview;
+            Start(Check("first"), unknown); signals.ready = true; signals.first.Invoke();
+            var report = Finish();
+            Assert.That(report.procedural.observed, Does.Contain("Configuration 100"));
+            Assert.That(report.procedural.observed, Does.Contain("1 untested/review findings excluded"));
+            Assert.That(report.outcomes[1].status, Is.EqualTo("untested"));
+            Assert.That(report.procedural.score, Is.EqualTo(.8f).Within(.0001));
+        }
+
+        [TestCase("pass", "pass")]
+        [TestCase("fail", "fail")]
+        [TestCase("untested", "untested")]
+        public void ResetWindowsDoNotOverrideApplicableEvidence(string evidence, string expected)
+        {
+            var outcome = new GameplayProcedureTrace.OutcomeResult { status = "untested", occurrences = new[] {
+                new GameplayProcedureTrace.OutcomeOccurrence { number=1,status="untested",resetWindow=true,detail="cancelled" },
+                new GameplayProcedureTrace.OutcomeOccurrence { number=2,status=evidence,detail="actual evidence" } } };
+            // Recalculate through public persisted-report path.
+            var capture = new GameplayProcedureTrace.Capture(); capture.outcomes.Add(outcome);
+            var rescored = GameplayCaptureHistory.Recalculate(capture);
+            Assert.That(rescored.outcomes[0].status, Is.EqualTo(expected));
+            Assert.That(rescored.outcomes[0].detail, Does.Contain("1 reset/cancelled"));
+            Assert.That(capture.outcomes[0].status, Is.EqualTo("untested"));
+        }
+
+        [Test] public void LegacyResetEvidenceCanBeRescoredWithoutHidingRealFailure()
+        {
+            var capture = new GameplayProcedureTrace.Capture();
+            capture.outcomes.Add(new GameplayProcedureTrace.OutcomeResult { occurrences = new[] {
+                new GameplayProcedureTrace.OutcomeOccurrence { status="untested",detail="The reset event occurred before the approach check completed." },
+                new GameplayProcedureTrace.OutcomeOccurrence { status="pass",detail="Verified 2s" },
+                new GameplayProcedureTrace.OutcomeOccurrence { status="fail",detail="Observed open while locked" } } });
+            var result = GameplayCaptureHistory.Recalculate(capture);
+            Assert.That(result.outcomes[0].status, Is.EqualTo("fail"));
+            Assert.That(result.outcomes[0].occurrences.Length, Is.EqualTo(3));
+        }
+
+        [Test] public void OnlyResetWindowsNeverEstablishCoverage()
+        {
+            var capture = new GameplayProcedureTrace.Capture(); capture.outcomes.Add(new GameplayProcedureTrace.OutcomeResult {
+                occurrences = new[] { new GameplayProcedureTrace.OutcomeOccurrence { status="untested",resetWindow=true } } });
+            var result = GameplayCaptureHistory.Recalculate(capture);
+            Assert.That(result.outcomes[0].status, Is.EqualTo("untested"));
+            Assert.That(result.procedural.status, Is.EqualTo("untested"));
+        }
+
         private object ApproachWindow(bool initiallyInside, out Action<bool> membership)
         {
             signals.gameObject.AddComponent<BoxCollider>();
