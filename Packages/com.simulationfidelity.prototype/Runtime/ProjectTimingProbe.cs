@@ -816,6 +816,27 @@ namespace SimulationFidelity
             Vector3 origin = item.transform.position;
             Quaternion rotation = item.transform.rotation;
             double start = Time.realtimeSinceStartupAsDouble;
+            float baseline = 0;
+            if (replay.expectation != ReplayExpectation.InputDelivery)
+            {
+                int quietAttempts = 0;
+                do
+                {
+                origin = item.transform.position; rotation = item.transform.rotation; start = Time.realtimeSinceStartupAsDouble; baseline = 0;
+                do
+                {
+                    yield return null;
+                    if (item == null || native && !keyboard.IsGameFocused())
+                    { result.observed = "No-input baseline interrupted; response attribution is unverified."; yield break; }
+                    float change = replay.expectation == ReplayExpectation.Rotation ? Quaternion.Angle(rotation, item.transform.rotation) : replay.Displacement(item.transform.position - origin, rotation);
+                    baseline = Mathf.Max(baseline, change);
+                } while (Time.realtimeSinceStartupAsDouble - start < replay.holdSeconds);
+                } while (!InteractionResponseScore.StableBaseline(baseline, replay.minimumDistance) && ++quietAttempts < 3);
+                if (!InteractionResponseScore.StableBaseline(baseline, replay.minimumDistance))
+                { result.observed = $"Target changed without input ({baseline:F3}); replay cannot establish an attributable response."; yield break; }
+                origin = item.transform.position; rotation = item.transform.rotation;
+            }
+            start = Time.realtimeSinceStartupAsDouble;
             if (!Press(replay, out string problem))
             {
                 result.observed = problem;
@@ -852,10 +873,10 @@ namespace SimulationFidelity
                     }
                     float change = replay.expectation == ReplayExpectation.Rotation ? Quaternion.Angle(rotation, item.transform.rotation) :
                         replay.Displacement(item.transform.position - origin, rotation);
-                    distance = Mathf.Max(distance, change);
-                    if (distance >= 0.005f && double.IsPositiveInfinity(latency))
+                    distance = Mathf.Max(distance, Mathf.Max(0, change - baseline));
+                    if (observedKey && distance >= Mathf.Min(.005f, replay.minimumDistance) && double.IsPositiveInfinity(latency))
                         latency = elapsed * 1000;
-                    if (distance >= replay.minimumDistance)
+                    if (observedKey && distance >= replay.minimumDistance)
                         break;
                 } while (Time.realtimeSinceStartupAsDouble - start < replay.holdSeconds);
             }
@@ -869,13 +890,13 @@ namespace SimulationFidelity
                     result.observed = "The active input backend does not expose delivery evidence for this control.";
                 yield break;
             }
-            float distanceScore = Mathf.Clamp01(distance / replay.minimumDistance);
-            float latencyScore = Mathf.Clamp01((float)(replay.maximumResponseMilliseconds / latency));
+            string status = InteractionResponseScore.Evaluate(replay, sampledKey, observedKey, baseline, distance, latency, out float score);
             string response = double.IsPositiveInfinity(latency) ? "no motion response" : $"first motion after {latency:F1} ms";
             string delivery = sampledKey ? (observedKey ? " Unity observed the input." : " Unity did not observe the input.") : "";
             string measurement = replay.expectation == ReplayExpectation.Rotation ? $"{distance:F3}° rotation" : $"{distance:F3} m {replay.measure} displacement";
-            result.Record(distanceScore == 1 && latencyScore == 1, distanceScore * latencyScore,
-                $"Peak {measurement}, {response}.{delivery}");
+            string detail = $"No-input baseline {baseline:F3}. Peak {measurement}, {response}.{delivery}";
+            if (status == "untested") result.observed = "Input delivery could not be verified. " + detail;
+            else result.Record(status == "pass", score, detail);
         }
 
         private bool Press(MovementReplay replay, out string problem)

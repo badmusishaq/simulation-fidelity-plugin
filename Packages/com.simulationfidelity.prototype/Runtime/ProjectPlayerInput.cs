@@ -186,6 +186,10 @@ namespace SimulationFidelity
             Quaternion rotation = item.transform.rotation;
             double start = Time.realtimeSinceStartupAsDouble;
             float baseline = 0;
+            int quietAttempts = 0;
+            do
+            {
+            origin = item.transform.position; rotation = item.transform.rotation; start = Time.realtimeSinceStartupAsDouble; baseline = 0;
             do
             {
                 yield return null;
@@ -197,7 +201,8 @@ namespace SimulationFidelity
                 }
                 baseline = Mathf.Max(baseline, ObserveChange(item.transform, replay, origin, rotation));
             } while (Time.realtimeSinceStartupAsDouble - start < replay.holdSeconds);
-            if (baseline >= replay.minimumDistance * .25f)
+            } while (!InteractionResponseScore.StableBaseline(baseline, replay.minimumDistance) && ++quietAttempts < 3);
+            if (!InteractionResponseScore.StableBaseline(baseline, replay.minimumDistance))
             {
                 result.detail = $"Target changed without input ({baseline:F3}); the response cannot be attributed to replay.";
                 completed(result);
@@ -243,10 +248,7 @@ namespace SimulationFidelity
 
             if (delivered)
             {
-                float distance = Mathf.Clamp01(peak / replay.minimumDistance);
-                float response = Mathf.Clamp01((float)(replay.maximumResponseMilliseconds / latency));
-                result.status = distance == 1 && response == 1 ? "pass" : "fail";
-                result.score = distance * response;
+                result.status = InteractionResponseScore.Evaluate(replay, true, delivered, baseline, peak, latency, out result.score);
                 result.detail = $"Observed input. Peak response {peak:F3}/{replay.minimumDistance:F3}; " +
                     (double.IsInfinity(latency) ? "no attributable response onset." : $"response onset {latency:F1} ms.");
             }

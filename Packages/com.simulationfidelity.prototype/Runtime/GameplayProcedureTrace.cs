@@ -22,6 +22,7 @@ namespace SimulationFidelity
         private readonly List<PendingOutcome> pending = new List<PendingOutcome>();
         private readonly OutcomeCheck[] checks;
         private readonly HashSet<OutcomeCheck> triggered = new HashSet<OutcomeCheck>();
+        private readonly Dictionary<OutcomeCheck, List<OutcomeResult>> executions = new Dictionary<OutcomeCheck, List<OutcomeResult>>();
         private readonly Dictionary<OutcomeCheck, int> methodConnections = new Dictionary<OutcomeCheck, int>();
         private readonly Dictionary<OutcomeCheck, Stack<(bool eligible, double before)>> methodEntries = new Dictionary<OutcomeCheck, Stack<(bool, double)>>();
         private readonly Scene scene;
@@ -106,6 +107,7 @@ namespace SimulationFidelity
             public string path, requiredComponents, expectedTag;
             public int expectedLayer = -1;
             public int allowedLayers;
+            public bool requireLayerMask;
             public string alternativeGroup;
         }
 
@@ -117,6 +119,13 @@ namespace SimulationFidelity
             public TrackingMode tracking;
             public string acceptanceCriteria;
             public List<TesterAssessment> assessments = new List<TesterAssessment>();
+            public OutcomeOccurrence[] occurrences;
+        }
+
+        [Serializable] public sealed class OutcomeOccurrence
+        {
+            public int number;
+            public string status, detail, observedState;
         }
 
         private sealed class PendingOutcome
@@ -127,6 +136,7 @@ namespace SimulationFidelity
             public double deadline;
             public Func<bool> inApproach;
             public bool wasOutside, approachStarted;
+            public bool animationSeen, completionSeen;
         }
 
         public static Connection[] Discover(Scene scene, OutcomeCheck[] checks = null)
@@ -241,9 +251,10 @@ namespace SimulationFidelity
             foreach (var check in checks.Where(check => !string.IsNullOrEmpty(check.completionMethod)))
             {
                 if (method != check.completionMethod || !ReferenceEquals(receiver, DirectField(check).owner) || !entering) continue;
-                if (triggered.Contains(check) && animationObserved.Contains(check))
+                var windows = pending.Where(window => window.check == check && window.animationSeen).ToArray();
+                if (windows.Length > 0)
                 {
-                    completionObserved.Add(check);
+                    foreach (var window in windows) window.completionSeen = true;
                     Record(methodConnections[check], false, "Animation completion callback observed after the expected animation started.");
                 }
             }
@@ -260,6 +271,19 @@ namespace SimulationFidelity
                     if (!methodEntries.TryGetValue(check, out var entries) || entries.Count == 0) continue;
                     var entry = entries.Pop();
                     if (!entry.eligible) continue;
+                    double after = Convert.ToDouble(target.field.GetValue(target.owner));
+                    // Supported direct-mutation adapters promise a synchronous write. A later call must not satisfy this one.
+                    if (!method.EndsWith("#step", StringComparison.Ordinal) && string.IsNullOrEmpty(check.animationStates) &&
+                        !(check.observedDirection > 0 ? after > entry.before : after < entry.before))
+                    {
+                        var window = pending.LastOrDefault(item => item.check == check);
+                        if (window != null)
+                        {
+                            window.result.status = "fail"; window.result.observedState = $"{entry.before} → {after}";
+                            window.result.detail = "Method returned without its required synchronous field transition.";
+                            pending.Remove(window);
+                        }
+                    }
                     SampleOutcomes();
                     Record(pair.Value, false, $"Method returned normally · {check.member}: {entry.before} → {target.field.GetValue(target.owner)}; expected outcome checked independently.");
                     continue;
@@ -270,7 +294,7 @@ namespace SimulationFidelity
                 if (eligible != true || !triggered.Contains(check))
                     Record(pair.Value, false, eligible == true ? "Method entered; precondition satisfied." :
                     eligible == false ? "Method entered; precondition blocked the outcome (not applicable)." : "Method entered; precondition could not be read.");
-                if (eligible == true && !triggered.Contains(check))
+                if (eligible == true)
                 {
                     directStates[check] = (target.owner, target.field, Convert.ToDouble(target.field.GetValue(target.owner)));
                     BeginOutcome(check);
@@ -371,7 +395,7 @@ namespace SimulationFidelity
 
                     if (!string.IsNullOrWhiteSpace(participant.expectedTag) && item.tag != participant.expectedTag)
                         issues.Add($"{participant.path} has tag {item.tag}; expected {participant.expectedTag}");
-                    if (participant.allowedLayers != 0 && (participant.allowedLayers & (1 << item.layer)) == 0)
+                    if ((participant.requireLayerMask || participant.allowedLayers != 0) && (participant.allowedLayers & (1 << item.layer)) == 0)
                         issues.Add($"{participant.path} layer {item.layer} is excluded by required mask {participant.allowedLayers}");
                     if (participant.expectedLayer >= 0 && item.layer != participant.expectedLayer)
                         issues.Add($"{participant.path} has layer {item.layer}; expected {participant.expectedLayer}");
@@ -446,8 +470,6 @@ namespace SimulationFidelity
         private ReportObservation[] configuration, graph;
         private readonly Dictionary<OutcomeCheck, (Component owner, FieldInfo field, double previous)> directStates =
             new Dictionary<OutcomeCheck, (Component, FieldInfo, double)>();
-        private readonly HashSet<OutcomeCheck> animationObserved = new HashSet<OutcomeCheck>();
-        private readonly HashSet<OutcomeCheck> completionObserved = new HashSet<OutcomeCheck>();
         private static bool AnimationMatches(Component owner, string states)
         {
             var animator = owner.GetComponent<Animator>();
@@ -508,7 +530,23 @@ namespace SimulationFidelity
                 report.runtimeErrors++;
         }
 
-        internal void FinishEvaluation() => Score(report, checks.Length);
+        internal void FinishEvaluation() { RefreshOutcomeSummaries(); Score(report, checks.Length); }
+
+        private void RefreshOutcomeSummaries()
+        {
+            foreach (var pair in executions)
+            {
+                var list = pair.Value;
+                string status = list.Any(item => item.status == "fail") ? "fail" : list.Any(item => item.status != "pass") ? "untested" : "pass";
+                var selected = list.Last(item => item.status == status);
+                var summary = new OutcomeResult { description = selected.description, trigger = selected.trigger, expectedState = selected.expectedState,
+                    observedState = selected.observedState, prerequisiteIds = selected.prerequisiteIds, tracking = selected.tracking,
+                    acceptanceCriteria = selected.acceptanceCriteria, status = status,
+                    detail = $"{list.Count} occurrence(s): {list.Count(item => item.status == "pass")} passed, {list.Count(item => item.status == "fail")} failed, {list.Count(item => item.status == "untested")} untested. " + selected.detail,
+                    occurrences = list.Select((item, index) => new OutcomeOccurrence { number = index + 1, status = item.status, detail = item.detail, observedState = item.observedState }).ToArray() };
+                report.outcomes[Array.IndexOf(checks, pair.Key)] = summary;
+            }
+        }
 
         internal static void Score(Capture report, int count)
         {
@@ -586,8 +624,8 @@ namespace SimulationFidelity
 
         private void BeginOutcome(OutcomeCheck check)
         {
-            if (!triggered.Add(check))
-                return;
+            RefreshOutcomeSummaries();
+            triggered.Add(check);
             int index = Array.IndexOf(checks, check);
             report.outcomes[index] = new OutcomeResult
             {
@@ -596,6 +634,9 @@ namespace SimulationFidelity
                 prerequisiteIds = check.prerequisites, status = "untested", detail = "Outcome window did not finish."
             };
             var result = report.outcomes[index];
+            if (!executions.TryGetValue(check, out var history)) executions[check] = history = new List<OutcomeResult>();
+            history.Add(result);
+            var observation = new PendingOutcome { check = check, result = result };
             if (graph != null && graph[index].status != "pass")
             {
                 result.detail = "Prerequisite validation did not pass for this step.";
@@ -628,16 +669,16 @@ namespace SimulationFidelity
                         double after = Convert.ToDouble(field.field.GetValue(field.owner));
                         transitioned |= check.observedDirection > 0 ? after > before : after < before;
                         bool animation = string.IsNullOrEmpty(check.animationStates) || AnimationMatches(field.owner, check.animationStates);
-                        if (animation && !string.IsNullOrEmpty(check.animationStates)) animationObserved.Add(check);
-                        bool completed = string.IsNullOrEmpty(check.completionMethod) || completionObserved.Contains(check);
+                        if (animation && !string.IsNullOrEmpty(check.animationStates)) observation.animationSeen = true;
+                        bool completed = string.IsNullOrEmpty(check.completionMethod) || observation.completionSeen;
                         bool finalAnimation = string.IsNullOrEmpty(check.completionAnimationStates) || AnimationMatches(field.owner, check.completionAnimationStates);
                         bool terminal = !check.terminalHandoff || after != check.terminalValue ||
                             (AnimationMatches(field.owner, check.terminalAnimation) && field.owner.GetComponents<Behaviour>().Any(item =>
                                 item.GetType().FullName == check.terminalDisabledComponent && !item.enabled));
                         result.observedState = $"{before} → {after}" +
-                            (string.IsNullOrEmpty(check.animationStates) ? "" : $" · animation started: {animationObserved.Contains(check)} · completion callback: {completed} · completion animation: {finalAnimation}") +
+                            (string.IsNullOrEmpty(check.animationStates) ? "" : $" · animation started: {observation.animationSeen} · completion callback: {completed} · completion animation: {finalAnimation}") +
                             (!check.terminalHandoff ? "" : $" · terminal hand-off required: {after == check.terminalValue} · verified: {terminal}");
-                        return transitioned && (string.IsNullOrEmpty(check.animationStates) || animationObserved.Contains(check)) && completed && finalAnimation && terminal;
+                        return transitioned && (string.IsNullOrEmpty(check.animationStates) || observation.animationSeen) && completed && finalAnimation && terminal;
                     };
                 }
             }
@@ -659,11 +700,9 @@ namespace SimulationFidelity
                 }
                 result.detail = "No fresh approach completed during capture.";
             }
-            pending.Add(new PendingOutcome
-            {
-                check = check, read = read, result = result, inApproach = inApproach,
-                deadline = Time.realtimeSinceStartupAsDouble + (inApproach == null ? check.seconds : check.approachTimeoutSeconds)
-            });
+            observation.read = read; observation.inApproach = inApproach;
+            observation.deadline = Time.realtimeSinceStartupAsDouble + (inApproach == null ? check.seconds : check.approachTimeoutSeconds);
+            pending.Add(observation);
             SampleOutcomes();
         }
 
@@ -826,6 +865,7 @@ namespace SimulationFidelity
                     "Expected state was not reached before the deadline.";
                 pending.RemoveAt(i);
             }
+            RefreshOutcomeSummaries();
         }
 
         public void Dispose()

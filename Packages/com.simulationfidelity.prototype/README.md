@@ -28,7 +28,7 @@ The estimate counts supported active renderer instances inside each checkpoint f
 
 **Run project profile** shows measured average FPS against the target. Frame timing scores the fraction of intervals that miss the target time per frame. The default blend is 70% frame timing and 30% geometry, with the geometry share editable under **Performance timing**. Geometry uses actual rendered triangle and vertex samples when available and falls back to the labeled Edit Mode estimate otherwise. Main-pass estimates use the main-pass budget. Unity's rendered frame counters use that budget multiplied by the editable **Frame counter budget multiplier**, provisionally 2×. Geometry weights triangle p95, triangle peak, vertex p95, and vertex peak at 40%, 20%, 25%, and 15%. Checks score full credit through their pass boundary, then decline linearly to zero at twice the fail boundary. Unavailable or disabled metrics are reported and the remaining weights are normalized. Asset audit findings are diagnostic.
 
-Triangle and vertex counts from the Play Mode report are diagnostic by default. Enable **Score Visual Geometry** to apply explicit geometry reference ranges to Visual Fidelity. Rendered baseline capture preserves existing geometry ranges when that option is off.
+Triangle and vertex counts contribute through the Performance geometry budget. Legacy visual inventory ranges are diagnostic; rendered output determines Visual Fidelity.
 
 ## Measure a target player
 

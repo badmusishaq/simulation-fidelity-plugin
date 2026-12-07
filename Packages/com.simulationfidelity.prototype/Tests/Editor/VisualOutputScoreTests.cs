@@ -9,7 +9,8 @@ namespace SimulationFidelity.Tests
         private static VisualOutputCapture Capture(float raster = 1) => new VisualOutputCapture
         {
             frames = VisualOutputCapture.ExpectedFrames, rasterScale = raster, width = 1080, height = 1920,
-            scenePath = "Assets/Reference.unity", graphicCount = 2, graphicsVisible = 2
+            scenePath = "Assets/Reference.unity", graphicCount = 2, graphicsVisible = 2,
+            textureInputs = Array.Empty<VisualOutputCapture.TextureInput>()
         };
 
         [Test]
@@ -18,6 +19,49 @@ namespace SimulationFidelity.Tests
             var result = VisualOutputScore.Evaluate(Capture(), Capture());
             Assert.That(result.status, Is.EqualTo("pass"));
             Assert.That(result.score, Is.EqualTo(1));
+        }
+        [Test] public void RemovingRequiredGraphicsCannotRemoveTheirWeight()
+        {
+            var reference = Capture(); reference.graphicSamples = new[]{new VisualOutputCapture.GraphicSample { path = "HUD/Health", viewportCoverage = 1 }};
+            reference.graphicCount = 1;
+            var actual = Capture(); actual.graphicCount = actual.graphicsVisible = 0; actual.graphicSamples = Array.Empty<VisualOutputCapture.GraphicSample>();
+            var result = VisualOutputScore.Evaluate(reference, actual);
+            Assert.That(result.status, Is.EqualTo("fail")); Assert.That(result.score, Is.EqualTo(.75f));
+        }
+        [Test] public void OnlyPresentGraphicsCannotHideMissingReferencePaths()
+        {
+            var reference = Capture(); reference.graphicSamples = new[]{new VisualOutputCapture.GraphicSample { path="Health",viewportCoverage=1 },new VisualOutputCapture.GraphicSample { path="Aim",viewportCoverage=1 }};
+            var actual = Capture(); actual.graphicCount = actual.graphicsVisible = 1;
+            actual.graphicSamples = new[]{new VisualOutputCapture.GraphicSample { path="Health",viewportCoverage=1 }};
+            var result = VisualOutputScore.Evaluate(reference,actual);
+            Assert.That(result.status,Is.EqualTo("fail")); Assert.That(result.score,Is.EqualTo(.875f));
+        }
+        [TestCase(true)] [TestCase(false)] public void MissingReferenceTexturesCannotReceiveFullCredit(bool includeOne)
+        {
+            var reference=Capture(); reference.textureInputs=new[]{new VisualOutputCapture.TextureInput { key="Ground",width=1024,height=1024 },new VisualOutputCapture.TextureInput { key="Wall",width=512,height=512 }};
+            var actual=Capture(); actual.textureInputs=includeOne ? new[]{reference.textureInputs[0]} : Array.Empty<VisualOutputCapture.TextureInput>();
+            var result=VisualOutputScore.Evaluate(reference,actual);
+            Assert.That(result.status,Is.EqualTo("fail")); Assert.That(result.score,Is.EqualTo(includeOne ? .875f : .75f));
+        }
+        [Test] public void MissingOrTruncatedTextureInventoryIsUntested()
+        {
+            var reference=Capture(); var actual=Capture(); actual.textureInputs=null;
+            Assert.That(VisualOutputScore.Evaluate(reference,actual).status,Is.EqualTo("untested"));
+            actual.textureInputs=Array.Empty<VisualOutputCapture.TextureInput>(); actual.textureInventoryIncomplete=true;
+            Assert.That(VisualOutputScore.Evaluate(reference,actual).status,Is.EqualTo("untested"));
+        }
+        [Test] public void EmptyLegacyReferenceCannotCertifyNewlyObservedTextureInputs()
+        {
+            var actual=Capture();actual.textureInputs=new[]{new VisualOutputCapture.TextureInput {key="Sprite/Player",width=512,height=512}};
+            Assert.That(VisualOutputScore.Evaluate(Capture(),actual).status,Is.EqualTo("untested"));
+        }
+        [Test] public void MissingPerObjectGraphicEvidenceCannotClaimAVisualPass()
+        {
+            var reference=Capture(); reference.graphicSamples=new[]{new VisualOutputCapture.GraphicSample {path="HUD",viewportCoverage=1}};
+            var actual=Capture(); actual.graphicSamples=null;
+            Assert.That(VisualOutputScore.Evaluate(reference,actual).status,Is.EqualTo("untested"));
+            actual.graphicSamples=Array.Empty<VisualOutputCapture.GraphicSample>();
+            Assert.That(VisualOutputScore.Evaluate(reference,actual).status,Is.EqualTo("fail"));
         }
 
         [Test]
@@ -35,7 +79,8 @@ namespace SimulationFidelity.Tests
             actual.mipLimit = 1;
             actual.graphicCount = 1;
             actual.graphicSamples = new[] { new VisualOutputCapture.GraphicSample { path = "Canvas/Label", viewportCoverage = .475f } };
-            var result = VisualOutputScore.Evaluate(Capture(), actual);
+            var reference = Capture(); reference.graphicCount = 1;
+            var result = VisualOutputScore.Evaluate(reference, actual);
             Assert.That(result.status, Is.EqualTo("fail"));
             Assert.That(result.score, Is.EqualTo(.75f).Within(.0001f));
         }

@@ -36,6 +36,7 @@ namespace SimulationFidelity
             public double displayRefreshHz, mainThreadP95Ms, renderThreadP95Ms, presentWaitP95Ms;
             public VisualOutputCapture visualOutput;
             public int milestoneCount, milestonesInOrder;
+            public string milestoneEvidenceStatus;
             public string[] missingTargetInputRoutes;
             public string[] unverifiedTargetInputRoutes;
             public PlayerInputObservation[] inputObservations;
@@ -47,6 +48,7 @@ namespace SimulationFidelity
         private bool capturing;
         private bool startupPresentationReady = true;
         private int milestoneCount, milestonesInOrder;
+        private string milestoneEvidenceStatus;
         private string notice, reportPath;
         private int sweepAttempt, requestedRasterPercent;
 
@@ -116,22 +118,16 @@ namespace SimulationFidelity
         {
             var scene = SceneManager.GetActiveScene();
             milestoneCount = settings.milestones.Length;
-            var seenAt = new int[milestoneCount];
+            bool[] Read() => Array.ConvertAll(settings.milestones, path => VisualOutputCapture.FindUnique(scene, path) is GameObject item && item.activeInHierarchy);
+            var tracker = new ActivationOrderEvidence(Read());
             double deadline = Time.realtimeSinceStartupAsDouble + Mathf.Clamp(settings.milestoneTimeoutSeconds, 1, 120);
-            while (SceneManager.GetActiveScene() == scene && Time.realtimeSinceStartupAsDouble < deadline)
+            while (!tracker.Finished && SceneManager.GetActiveScene() == scene && Time.realtimeSinceStartupAsDouble < deadline)
             {
-                for (int i = 0; i < milestoneCount; i++)
-                    if (seenAt[i] == 0 && VisualOutputCapture.FindUnique(scene, settings.milestones[i]) is GameObject item &&
-                        item.activeInHierarchy)
-                        seenAt[i] = Time.frameCount + 1;
-                while (milestonesInOrder < milestoneCount && seenAt[milestonesInOrder] > 0 &&
-                    (milestonesInOrder == 0 || seenAt[milestonesInOrder] >= seenAt[milestonesInOrder - 1]))
-                    milestonesInOrder++;
-                if (milestonesInOrder == milestoneCount ||
-                    (milestonesInOrder > 0 && seenAt[milestonesInOrder] > 0))
-                    yield break;
                 yield return null;
+                tracker.Sample(Read(), Time.frameCount);
             }
+            milestonesInOrder = tracker.Passed;
+            milestoneEvidenceStatus = tracker.Status;
         }
 
         private void OnGUI()
@@ -250,6 +246,7 @@ namespace SimulationFidelity
                 presentWaitP95Ms = Percentile(presentWait, .95),
                 peakUnityAllocationBytes = peakUnity, peakSystemUsedMemoryBytes = peakSystem
             };
+            report.milestoneEvidenceStatus = milestoneEvidenceStatus;
             report.milestoneCount = milestoneCount;
             report.milestonesInOrder = milestonesInOrder;
             report.missingTargetInputRoutes = settings.missingTargetInputRoutes;

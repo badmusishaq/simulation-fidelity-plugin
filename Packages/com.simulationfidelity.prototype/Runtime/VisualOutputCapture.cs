@@ -25,6 +25,7 @@ namespace SimulationFidelity
         public Rect safeArea;
         public string[] graphicsMissing;
         public TextureInput[] textureInputs;
+        public bool textureInventoryIncomplete;
         public LightingEvidence lighting;
         public GraphicSample[] graphicSamples;
 
@@ -169,8 +170,8 @@ namespace SimulationFidelity
                 sample.rasterScale = 0;
             if (sample.frames > 0 && SceneManager.GetActiveScene() == scene)
             {
-                try { sample.textureInputs = CollectTextureInputs(scene); }
-                catch (Exception error) { Debug.LogWarning("XFAM texture inventory unavailable: " + error.Message); }
+                try { sample.textureInputs = CollectTextureInputs(scene, out sample.textureInventoryIncomplete); }
+                catch (Exception error) { sample.textureInventoryIncomplete = true; Debug.LogWarning("XFAM texture inventory unavailable: " + error.Message); }
                 try { sample.lighting = LightingEvidence.Collect(scene); }
                 catch (Exception error) { Debug.LogWarning("XFAM lighting inventory unavailable: " + error.Message); }
             }
@@ -219,7 +220,7 @@ namespace SimulationFidelity
             return Convert.ToBase64String(image);
         }
 
-        private static TextureInput[] CollectTextureInputs(Scene scene)
+        private static TextureInput[] CollectTextureInputs(Scene scene, out bool incomplete)
         {
             const int limit = 256;
             var materials = new HashSet<Material>();
@@ -231,6 +232,14 @@ namespace SimulationFidelity
                                 materials.Add(material);
 
             var inputs = new Dictionary<string, Texture2D>(StringComparer.Ordinal);
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var sprite in root.GetComponentsInChildren<SpriteRenderer>())
+                    if (sprite.enabled && sprite.isVisible && sprite.sprite?.texture != null)
+                    {
+                        var names = new Stack<string>();
+                        for (var item = sprite.transform; item != null; item = item.parent) names.Push(item.name);
+                        inputs["Sprite/" + string.Join("/", names) + "/" + sprite.sprite.texture.name] = sprite.sprite.texture;
+                    }
             foreach (var material in materials)
                 foreach (string property in material.GetTexturePropertyNames())
                     if (material.GetTexture(property) is Texture2D texture)
@@ -241,6 +250,7 @@ namespace SimulationFidelity
                         else
                             inputs[key] = texture;
                     }
+            incomplete = inputs.Any(pair => pair.Value == null) || inputs.Count > limit;
             return inputs.Where(pair => pair.Value != null)
                 .OrderByDescending(pair => (long)pair.Value.width * pair.Value.height)
                 .ThenBy(pair => pair.Key, StringComparer.Ordinal).Take(limit)

@@ -24,6 +24,7 @@ namespace SimulationFidelity
         private Vector2 discoveryScroll, procedureValidationScroll, gameplayOutcomeScroll;
         private ReportObservation[] procedureConfiguration;
         private string procedureConfigurationSnapshot;
+        private readonly System.Collections.Generic.HashSet<string> expandedProcedureOccurrences = new();
         [SerializeField] private System.Collections.Generic.List<ProjectTimingProbe.ProcedureStep> procedureSteps = new();
         [SerializeField] private int referenceQualityChoice;
 
@@ -68,6 +69,8 @@ namespace SimulationFidelity
                     showProfileSetup = EditorGUILayout.Foldout(showProfileSetup, "Profile setup and references", true);
                     if (showProfileSetup)
                     {
+                        if (GUILayout.Button("Verify scoring safeguards"))
+                            FidelitySafeguardWindow.Open(projectProfile);
                         using (new EditorGUILayout.HorizontalScope())
                         {
                             if (GUILayout.Button("Edit profile in Inspector"))
@@ -654,7 +657,10 @@ namespace SimulationFidelity
                                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
                                     .Where(field => field.FieldType == typeof(LayerMask)).ToArray();
                                 if (masks.Length == 1)
+                                {
                                     participant.allowedLayers = ((LayerMask)masks[0].GetValue(script)).value;
+                                    participant.requireLayerMask = true;
+                                }
                             }
                             var itemObject = VisualOutputCapture.FindUnique(scene, candidate.item);
                             foreach (var script in itemObject.GetComponents<MonoBehaviour>().Where(script => script != null))
@@ -698,7 +704,10 @@ namespace SimulationFidelity
                 item.alternativeGroup = EditorGUILayout.TextField("Alternative group (optional)", item.alternativeGroup);
                 item.expectedTag = EditorGUILayout.TextField("Expected tag (optional)", item.expectedTag);
                 item.expectedLayer = EditorGUILayout.IntField("Expected layer (-1 ignores)", item.expectedLayer);
-                item.allowedLayers = EditorGUILayout.IntField("Required layer mask (0 ignores)", item.allowedLayers);
+                item.requireLayerMask = EditorGUILayout.Toggle("Require layer mask", item.requireLayerMask || item.allowedLayers != 0);
+                if (item.requireLayerMask)
+                    item.allowedLayers = EditorGUILayout.IntField("Allowed layers (0 = Nothing)", item.allowedLayers);
+                else item.allowedLayers = 0;
                 if (GUILayout.Button("Remove required object"))
                 {
                     check.participants = items.Where((entry, index) => index != i).ToArray();
@@ -898,6 +907,14 @@ namespace SimulationFidelity
                         DrawObservation($"Prerequisites · {outcome.prerequisiteIds}", false);
                     DrawObservation($"Expected state · {outcome.expectedState}", false);
                     DrawObservation($"Observed state · {ProcedureObservedText(outcome)}", failed);
+                    if (outcome.occurrences?.Length > 1)
+                    {
+                        string key = capture.capturedUtc + "|" + outcome.description;
+                        bool expanded = EditorGUILayout.Foldout(expandedProcedureOccurrences.Contains(key), $"Occurrence details ({outcome.occurrences.Length})", true);
+                        if (expanded) expandedProcedureOccurrences.Add(key); else expandedProcedureOccurrences.Remove(key);
+                        if (expanded) foreach (var occurrence in outcome.occurrences)
+                            DrawObservation($"Occurrence {occurrence.number} · {occurrence.status} · {occurrence.observedState} · {occurrence.detail}", IsFailure(occurrence.status));
+                    }
                 }
             }
             if (capture.plannedInteractions?.Length > 0)

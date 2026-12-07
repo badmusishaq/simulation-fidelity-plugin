@@ -350,10 +350,12 @@ namespace SimulationFidelity
             if (report.geometryWeight <= 0)
                 performance.observations = performance.observations.Take(1).ToArray();
             var procedure = new ScoredCheck("Required activation milestones occur in order on the player.");
-            if (targetMatches && !report.emulatorDetected && report.milestoneCount > 0)
+            if (targetMatches && !report.emulatorDetected && report.milestoneCount > 0 &&
+                (report.milestoneEvidenceStatus == "pass" || report.milestoneEvidenceStatus == "fail"))
                 procedure.Record(report.milestonesInOrder == report.milestoneCount,
                     (float)report.milestonesInOrder / report.milestoneCount,
                     $"{report.milestonesInOrder}/{report.milestoneCount} activation milestones observed in order.");
+            else procedure.observed = "Activation transitions/order were not verified. Initial active states and legacy snapshots cannot establish execution.";
             var interaction = new ScoredCheck("Required input reaches a gameplay response on the selected target.");
             interaction.observed = "No compatible configured player gameplay response has been verified.";
             if (targetMatches && report.missingTargetInputRoutes != null && report.missingTargetInputRoutes.Length > 0)

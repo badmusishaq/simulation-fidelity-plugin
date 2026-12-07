@@ -54,57 +54,20 @@ namespace SimulationFidelity
                 result.observed = "No activation milestones configured.";
                 yield break;
             }
-            var observedAt = new double[milestones.Length];
-            Array.Fill(observedAt, double.PositiveInfinity);
-            double start = Time.realtimeSinceStartupAsDouble;
-            int passed = 0;
-            int announced = -1;
-            while (Time.realtimeSinceStartupAsDouble - start < milestoneTimeoutSeconds)
+            bool[] Read() => Array.ConvertAll(milestones, path => Find(path) is GameObject item && item.activeInHierarchy);
+            var tracker = new ActivationOrderEvidence(Read());
+            double deadline = Time.realtimeSinceStartupAsDouble + milestoneTimeoutSeconds;
+            while (!tracker.Finished && Time.realtimeSinceStartupAsDouble < deadline)
             {
-                if (passed != announced)
-                {
-                    announced = passed;
-                    progress($"Procedural {passed + 1}/{milestones.Length} · waiting for {milestones[passed]} to activate");
-                }
-                double now = Time.realtimeSinceStartupAsDouble;
-                for (int i = 0; i < milestones.Length; i++)
-                {
-                    if (double.IsPositiveInfinity(observedAt[i]) && Find(milestones[i]) is GameObject item && item.activeInHierarchy)
-                        observedAt[i] = now;
-                }
-                while (passed < milestones.Length && !double.IsPositiveInfinity(observedAt[passed]) &&
-                    (passed == 0 || observedAt[passed] >= observedAt[passed - 1]))
-                    passed++;
-                if (passed == milestones.Length || (passed > 0 && observedAt[passed] < observedAt[passed - 1]))
-                    break;
+                progress($"Activation diagnostic {tracker.Passed}/{milestones.Length} · observing transitions");
                 yield return null;
+                tracker.Sample(Read(), Time.frameCount);
             }
-            string next = passed == milestones.Length ? "" : $" Next expected milestone: {milestones[passed]}.";
-            result.Record(passed == milestones.Length, (float)passed / milestones.Length,
-                $"{passed}/{milestones.Length} milestones became active in order.{next}");
-            result.observations = new ReportObservation[milestones.Length];
-            for (int i = 0; i < milestones.Length; i++)
-            {
-                string evidence;
-                string status;
-                if (i < passed)
-                {
-                    evidence = $"Activated at {observedAt[i] - start:F2} s in the expected order.";
-                    status = "pass";
-                }
-                else if (i == passed)
-                {
-                    evidence = double.IsPositiveInfinity(observedAt[i]) ? "Did not activate before the deadline." :
-                        "Activated before the preceding milestone.";
-                    status = "fail";
-                }
-                else
-                {
-                    evidence = "Order unverified after the preceding failure.";
-                    status = "untested";
-                }
-                result.observations[i] = new ReportObservation($"{milestones[i]} · {evidence}", status);
-            }
+            string detail = $"{tracker.Passed}/{milestones.Length} observed activation transitions in order. " +
+                (tracker.InitiallyActive ? "Objects were already active at observation start; execution order is unverified." :
+                tracker.Status == "untested" ? "No unambiguous transition order was observed." : "Ordered transitions evaluated independently of initial object visibility.");
+            if (tracker.Status == "untested") result.observed = detail;
+            else result.Record(tracker.Status == "pass", (float)tracker.Passed / milestones.Length, detail);
         }
 
     }
@@ -186,6 +149,8 @@ namespace SimulationFidelity
                 held = UnityEngine.Input.GetKey((KeyCode)pressed);
             else if (pressed == 0x20)
                 held = UnityEngine.Input.GetKey(KeyCode.Space);
+            else if (pressed >= 0x25 && pressed <= 0x28)
+                held = UnityEngine.Input.GetKey(pressed == 0x25 ? KeyCode.LeftArrow : pressed == 0x26 ? KeyCode.UpArrow : pressed == 0x27 ? KeyCode.RightArrow : KeyCode.DownArrow);
             else
                 return false;
             return true;

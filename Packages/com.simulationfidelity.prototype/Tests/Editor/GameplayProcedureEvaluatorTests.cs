@@ -143,6 +143,54 @@ namespace SimulationFidelity.Tests
             Assert.That(report.orderViolations, Is.Zero);
             Assert.That(report.procedural.score, Is.EqualTo(1f));
         }
+        [TestCase(true,false)] [TestCase(false,true)] public void RepeatedOutcomeRetainsAnyFailure(bool first,bool second)
+        {
+            Start(Check("first")); signals.ready=first; signals.first.Invoke();
+            signals.ready=second; signals.first.Invoke(); var report=Finish();
+            Assert.That(report.outcomes[0].status,Is.EqualTo("fail"));
+            Assert.That(report.outcomes[0].occurrences.Length,Is.EqualTo(2));
+            Assert.That(report.procedural.score,Is.LessThan(1));
+        }
+        [Test] public void LaterUnfinishedWindowCannotBorrowAnEarlierPass()
+        {
+            var check=Check("first"); Start(check); signals.ready=true; signals.first.Invoke();
+            check.seconds=100; signals.ready=false; signals.first.Invoke(); var report=Finish();
+            Assert.That(report.outcomes[0].status,Is.EqualTo("untested"));
+            Assert.That(report.outcomes[0].occurrences[0].status,Is.EqualTo("pass"));
+            Assert.That(report.outcomes[0].occurrences[1].status,Is.EqualTo("untested"));
+        }
+        [Test] public void LaterDirectCallCannotSatisfyAnEarlierNoOpCall()
+        {
+            var check=Check("method"); check.member="counter"; check.observedDirection=1; check.expectationReviewed=true;
+            check.methodTrigger="ProcedureTestSignals::ApplyCounterChange"; check.seconds=10; Start(check);
+            for(int i=0;i<3;i++)
+            {
+                Call("ObserveMethod", signals, check.methodTrigger, true);
+                if(i!=1)signals.counter++;
+                Call("ObserveMethod",signals,check.methodTrigger,false);
+            }
+            var outcome=Finish().outcomes[0];
+            Assert.That(outcome.status,Is.EqualTo("fail"));
+            Assert.That(outcome.occurrences.Length,Is.EqualTo(3));
+            Assert.That(outcome.occurrences[1].detail,Does.Contain("synchronous"));
+        }
+        [TestCase(0,true,"fail")] [TestCase(0,false,"pass")] [TestCase(1,true,"pass")] [TestCase(2,true,"fail")]
+        public void ExplicitLayerMaskNothingRejectsEveryObject(int mask,bool required,string status)
+        {
+            var check=Check("first"); check.participants=new[]{new GameplayProcedureTrace.Participant { path="Signals",requireLayerMask=required,allowedLayers=mask }};
+            Start(check); var report=Finish();
+            Assert.That(report.objectConfigurationReport[0].status,Is.EqualTo(status));
+        }
+        [Test] public void InProjectSafeguardVerificationDoesNotMutateObjectsOrPersistentEvents()
+        {
+            int components=signals.GetComponents<Component>().Length;
+            int listeners=signals.first.GetPersistentEventCount();
+            var rows=GameplayProcedureTrace.VerifyScoringSafeguards(scene);
+            Assert.That(Array.TrueForAll(rows,row=>row.status=="pass"),Is.True);
+            Assert.That(signals.enabled,Is.True);
+            Assert.That(signals.GetComponents<Component>().Length,Is.EqualTo(components));
+            Assert.That(signals.first.GetPersistentEventCount(),Is.EqualTo(listeners));
+        }
 
         [Test]
         public void DependentTriggerBeforePrerequisiteFails()

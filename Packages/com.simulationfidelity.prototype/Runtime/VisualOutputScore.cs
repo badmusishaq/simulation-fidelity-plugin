@@ -25,7 +25,7 @@ namespace SimulationFidelity
                 rows.Add(new ReportObservation($"Device safe area · {actual.safeArea.width:N0} × {actual.safeArea.height:N0} at ({actual.safeArea.x:N0}, {actual.safeArea.y:N0})", null));
             rows.Add(new ReportObservation($"Nearly uniform frames: {actual.nearUniformFrames}/{actual.frames}. Shader-error-color candidates: {actual.errorColorFrames}/{actual.frames}.", null));
             if (reference == null || reference.frames != VisualOutputCapture.ExpectedFrames ||
-                !(reference.rasterScale > 0) || !(actual.rasterScale > 0))
+                !(reference.rasterScale > 0) || !(actual.rasterScale > 0) || float.IsInfinity(reference.rasterScale) || float.IsInfinity(actual.rasterScale))
             {
                 check.observed = reference == null ? "Capture an approved rendered reference in the Editor before scoring." :
                     "The render pipeline must expose its internal resolution scale for a complete score.";
@@ -45,17 +45,24 @@ namespace SimulationFidelity
                 check.observations = rows.ToArray();
                 return check;
             }
+            if (reference.graphicSamples?.Length > 0 && actual.graphicSamples == null)
+            {
+                check.observed = "Per-object Canvas evidence is unavailable for the required reference paths. Capture a new observation.";
+                check.observations = rows.ToArray();
+                return check;
+            }
 
             // Raster scale is a linear density ratio. Pacing and pixel throughput are scored separately.
             float expectedRaster = Mathf.Max(reference.rasterScale, Mathf.Clamp(rasterFloor, 0, 2));
             float raster = Mathf.Clamp01(actual.rasterScale / expectedRaster);
             // Each extra skipped mip halves the available linear texture resolution.
             float texture = Mathf.Pow(.5f, Mathf.Max(0, actual.mipLimit - reference.mipLimit));
-            float textureInputs = CompareTextureInputs(reference, actual, rows);
+            float textureInputs = CompareTextureInputs(reference, actual, rows, out bool texturesVerified);
             bool persistentBlank = actual.nearUniformFrames == actual.frames &&
                 reference.nearUniformFrames < reference.frames;
-            bool graphicsRequired = actual.graphicCount > 0;
-            float graphics = graphicsRequired ? Mathf.Clamp01((float)actual.graphicsVisible / actual.graphicCount) : 1;
+            int requiredGraphics = Math.Max(reference.graphicCount, reference.graphicSamples?.Length ?? 0);
+            bool graphicsRequired = requiredGraphics > 0 || actual.graphicCount > 0;
+            float graphics = graphicsRequired ? Mathf.Clamp01((float)actual.graphicsVisible / Math.Max(requiredGraphics, Math.Max(1, actual.graphicCount))) : 1;
             rows.Add(new ReportObservation($"Internal scene raster scale · {actual.rasterScale:P1} actual / {expectedRaster:P1} required · {raster:P1} credit", raster < 1 ? "fail" : "pass"));
             rows.Add(new ReportObservation($"Approved reference · {reference.quality} · {reference.rasterScale:P1} raster density", null));
             rows.Add(new ReportObservation($"Global texture mip limit · {actual.mipLimit} actual / {reference.mipLimit} approved · {texture:P1} credit", texture < 1 ? "fail" : "pass"));
@@ -89,6 +96,11 @@ namespace SimulationFidelity
                     ? $"Lighting configuration changed · matched output mean RGB difference {lightingDifference:P1} (diagnostic)"
                     : "Lighting configuration changed · matched output unavailable for this viewport and camera", null));
             check.observations = rows.ToArray();
+            if (!texturesVerified && passed && !persistentBlank)
+            {
+                check.observed = "Texture inventory evidence is incomplete. Capture a new reference/observation before claiming a complete visual score.";
+                return check;
+            }
             check.Record(!persistentBlank && passed,
                 persistentBlank ? 0 : normalized,
                 "Raster, texture detail and Canvas coverage use relative weights of 50:25:25. An enabled matched-image comparison adds 25% of the total. A persistent blank regression scores zero.");
@@ -98,28 +110,32 @@ namespace SimulationFidelity
         private static float CompareGraphics(VisualOutputCapture reference, VisualOutputCapture actual,
             float visibility, List<ReportObservation> rows)
         {
-            rows.Add(new ReportObservation($"Required Canvas graphics intersecting the viewport · {actual.graphicsVisible}/{actual.graphicCount}", visibility < 1 ? "fail" : "pass"));
+            rows.Add(new ReportObservation($"Required Canvas graphics intersecting the viewport · {actual.graphicsVisible} observed / {Math.Max(reference.graphicCount, reference.graphicSamples?.Length ?? 0)} approved / {actual.graphicCount} currently configured", visibility < 1 ? "fail" : "pass"));
             if (actual.graphicSamples == null || actual.graphicSamples.Length == 0)
             {
                 foreach (string path in actual.graphicsMissing ?? Array.Empty<string>())
                     rows.Add(new ReportObservation($"Required Canvas graphic missing from the viewport · {path}", "fail"));
-                return visibility;
+                foreach (var item in reference.graphicSamples ?? Array.Empty<VisualOutputCapture.GraphicSample>())
+                    if (item != null) rows.Add(new ReportObservation($"Required reference Canvas graphic has no captured path evidence · {item.path}", "fail"));
+                return reference.graphicSamples?.Length > 0 ? 0 : visibility;
             }
             var approved = (reference.graphicSamples ?? Array.Empty<VisualOutputCapture.GraphicSample>())
                 .Where(item => item != null && !string.IsNullOrEmpty(item.path) && item.viewportCoverage > 0)
                 .GroupBy(item => item.path).ToDictionary(group => group.Key, group => group.Max(item => item.viewportCoverage));
+            var observed = actual.graphicSamples.Where(item => item != null && !string.IsNullOrEmpty(item.path))
+                .GroupBy(item => item.path).ToDictionary(group => group.Key, group => group.Min(item => item.viewportCoverage));
+            var paths = approved.Keys.Union(observed.Keys).Union(reference.graphicsMissing ?? Array.Empty<string>()).Distinct().ToArray();
             float sum = 0;
-            foreach (var item in actual.graphicSamples)
+            foreach (string path in paths)
             {
-                if (item == null || string.IsNullOrEmpty(item.path))
-                    continue;
-                float expected = approved.TryGetValue(item.path, out float baselineCoverage) ? Mathf.Min(.95f, baselineCoverage) : .95f;
-                float ratio = Mathf.Clamp01(item.viewportCoverage / expected);
+                float expected = approved.TryGetValue(path, out float baselineCoverage) ? Mathf.Min(.95f, baselineCoverage) : .95f;
+                float coverage = observed.TryGetValue(path, out float value) ? value : 0;
+                float ratio = Mathf.Clamp01(coverage / expected);
                 sum += ratio;
-                rows.Add(new ReportObservation($"Canvas viewport coverage · {item.path} · {item.viewportCoverage:P1} actual / {expected:P1} required",
+                rows.Add(new ReportObservation($"Canvas viewport coverage · {path} · {coverage:P1} actual / {expected:P1} required",
                     ratio < 1 ? "fail" : "pass"));
             }
-            return sum / actual.graphicSamples.Length;
+            return Mathf.Min(visibility, sum / Math.Max(1, paths.Length));
         }
 
         public static bool TryCompareFrames(VisualOutputCapture reference, VisualOutputCapture actual, out float difference)
@@ -148,22 +164,29 @@ namespace SimulationFidelity
             return true;
         }
 
-        private static float CompareTextureInputs(VisualOutputCapture reference, VisualOutputCapture actual, List<ReportObservation> rows)
+        private static float CompareTextureInputs(VisualOutputCapture reference, VisualOutputCapture actual, List<ReportObservation> rows, out bool verified)
         {
+            verified = reference.textureInputs != null && actual.textureInputs != null && !reference.textureInventoryIncomplete && !actual.textureInventoryIncomplete;
             var approved = (reference.textureInputs ?? Array.Empty<VisualOutputCapture.TextureInput>())
                 .Where(input => input != null && !string.IsNullOrEmpty(input.key) && input.width > 0 && input.height > 0)
                 .GroupBy(input => input.key).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
             var compared = new List<(string key, float ratio, string dimensions)>();
-            foreach (var input in actual.textureInputs ?? Array.Empty<VisualOutputCapture.TextureInput>())
-                if (input != null && !string.IsNullOrEmpty(input.key) && input.width > 0 && input.height > 0 &&
-                    approved.TryGetValue(input.key, out var expected))
+            var observed = (actual.textureInputs ?? Array.Empty<VisualOutputCapture.TextureInput>()).Where(input => input != null && !string.IsNullOrEmpty(input.key))
+                .GroupBy(input => input.key).ToDictionary(group => group.Key, group => group.OrderBy(input => (long)input.width * input.height).First());
+            if (approved.Count == 0 && observed.Count > 0) verified = false;
+            foreach (var expected in approved.Values)
+            {
+                if (observed.TryGetValue(expected.key, out var input) && input.width > 0 && input.height > 0)
                 {
                     float ratio = Mathf.Clamp01(Mathf.Min((float)input.width / expected.width, (float)input.height / expected.height));
                     compared.Add((input.key, ratio, $"{input.width} × {input.height} actual / {expected.width} × {expected.height} approved"));
                 }
+                else if (verified)
+                    compared.Add((expected.key, 0, $"missing from the captured material inputs / {expected.width} × {expected.height} approved"));
+            }
             if (compared.Count == 0)
             {
-                rows.Add(new ReportObservation("No comparable active material textures were identified. Texture credit uses the mip policy.", null));
+                rows.Add(new ReportObservation(verified ? "The approved reference contains no required material textures. Texture policy is checked separately." : "Texture inventory unavailable or incomplete; a complete visual pass cannot be established.", verified ? null : "untested"));
                 return 1;
             }
             rows.Add(new ReportObservation($"Matched active material texture inputs · {compared.Count}/{approved.Count}", null));
