@@ -188,6 +188,9 @@ namespace SimulationFidelity
                         if (scene.IsValid() && scene.isLoaded) BeginGameplayAttempt(scene);
                     }
                     activeGameplayTrace?.SampleOutcomes();
+                    string approachProgress = activeGameplayTrace?.ApproachProgress();
+                    if (!string.IsNullOrEmpty(approachProgress))
+                        SetProgress($"Tester-led capture · attempt {gameplayAttempts.Count + 1} · {approachProgress}");
                     yield return null;
                 }
             FinishGameplayCapture(null);

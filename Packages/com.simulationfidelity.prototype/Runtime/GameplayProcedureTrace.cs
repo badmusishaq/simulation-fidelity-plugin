@@ -20,6 +20,8 @@ namespace SimulationFidelity
         private readonly List<Action> detach = new List<Action>();
         private readonly double started = Time.realtimeSinceStartupAsDouble;
         private readonly List<PendingOutcome> pending = new List<PendingOutcome>();
+        private readonly Dictionary<string, ProcedureApproachObserver3D> approachObservers = new();
+        private readonly bool observing;
         private readonly OutcomeCheck[] checks;
         private readonly HashSet<OutcomeCheck> triggered = new HashSet<OutcomeCheck>();
         private readonly Dictionary<OutcomeCheck, List<OutcomeResult>> executions = new Dictionary<OutcomeCheck, List<OutcomeResult>>();
@@ -83,12 +85,15 @@ namespace SimulationFidelity
             public bool expectationReviewed;
             public string contactTag;
             public string methodTrigger, methodGuard;
+            public string eventGuardPath, eventGuardComponent, eventGuardMember;
+            public bool eventGuardExpected;
             public string animationStates, completionMethod, completionAnimationStates;
             public bool terminalHandoff;
             public int terminalValue;
             public string terminalAnimation, terminalDisabledComponent;
             public bool methodGuardExpected = true;
             public bool animatorParameter, expected, holdForWindow;
+            public bool requireTransition;
             public float seconds = 2;
             public string approachActorPath, approachTriggerPath, resetEvent;
             public float approachTimeoutSeconds = 60;
@@ -134,8 +139,11 @@ namespace SimulationFidelity
             public OutcomeResult result;
             public Func<bool> read;
             public double deadline;
+            public double approachDeadline, enteredAt;
+            public int approachEntries;
             public Func<bool> inApproach;
             public bool wasOutside, approachStarted;
+            public bool initialState;
             public bool animationSeen, completionSeen;
         }
 
@@ -148,6 +156,7 @@ namespace SimulationFidelity
         internal GameplayProcedureTrace(Scene scene, OutcomeCheck[] checks, bool observe = true)
         {
             this.scene = scene;
+            observing = observe;
             this.checks = checks ?? Array.Empty<OutcomeCheck>();
             foreach (var check in this.checks)
                 report.outcomes.Add(new OutcomeResult
@@ -242,6 +251,14 @@ namespace SimulationFidelity
             if (string.IsNullOrEmpty(check.methodGuard)) return true;
             var field = owner.GetType().GetField(check.methodGuard, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             return field?.FieldType == typeof(bool) ? (bool)field.GetValue(owner) == check.methodGuardExpected : (bool?)null;
+        }
+
+        private bool? ReadEventGuard(OutcomeCheck check)
+        {
+            if (string.IsNullOrEmpty(check.eventGuardMember)) return true;
+            var guarded = new OutcomeCheck { targetPath = check.eventGuardPath, component = check.eventGuardComponent, member = check.eventGuardMember };
+            var reader = ResolveReader(guarded);
+            return reader == null ? (bool?)null : reader() == check.eventGuardExpected;
         }
 
         private void ObserveMethod(object receiver, string method, bool entering)
@@ -346,6 +363,8 @@ namespace SimulationFidelity
                     issues.Add("Review the no-code acceptance criteria before capture");
                 if (!string.IsNullOrEmpty(check.methodTrigger) && DirectField(check).owner is Component methodOwner && ReadMethodGuard(check, methodOwner) == null)
                     issues.Add("Method precondition field is missing or unsupported");
+                if (!string.IsNullOrEmpty(check.eventGuardMember) && ReadEventGuard(check) == null)
+                    issues.Add("Event receiver precondition field is missing or unsupported");
                 if ((!string.IsNullOrEmpty(check.animationStates) || check.terminalHandoff) && DirectField(check).owner is Component animatedOwner)
                 {
                     var animator = animatedOwner.GetComponent<Animator>();
@@ -590,7 +609,10 @@ namespace SimulationFidelity
                     (check.tracking == TrackingMode.NoCode && !check.expectationReviewed) || check.observedDirection != 0 && !check.expectationReviewed)
                     continue;
                 else if (string.Equals(check.trigger, source, StringComparison.Ordinal))
-                    BeginOutcome(check);
+                {
+                    if (ReadEventGuard(check) == true) BeginOutcome(check);
+                    else report.outcomes[Array.IndexOf(checks, check)].detail = "Event observed, but the discovered receiver precondition was blocked or unreadable. No outcome pass claimed.";
+                }
             if (report.events.Count == MaximumEvents)
             {
                 report.omitted++;
@@ -702,6 +724,7 @@ namespace SimulationFidelity
             }
             observation.read = read; observation.inApproach = inApproach;
             observation.deadline = Time.realtimeSinceStartupAsDouble + (inApproach == null ? check.seconds : check.approachTimeoutSeconds);
+            observation.approachDeadline = observation.deadline;
             pending.Add(observation);
             SampleOutcomes();
         }
@@ -716,6 +739,21 @@ namespace SimulationFidelity
             var triggers = Array.FindAll(area.GetComponents<Collider>(), collider => collider.isTrigger);
             if (actors.Length == 0 || triggers.Length == 0)
                 return null;
+            if (observing)
+            {
+                string key = check.approachActorPath + "|" + check.approachTriggerPath;
+                if (!approachObservers.TryGetValue(key, out var sensor))
+                {
+                    sensor = area.AddComponent<ProcedureApproachObserver3D>();
+                    sensor.hideFlags = HideFlags.HideAndDontSave;
+                    sensor.actor = actor.transform;
+                    sensor.actorBody = actor.GetComponent<Rigidbody>();
+                    sensor.Initialize(actors, triggers);
+                    approachObservers.Add(key, sensor);
+                    detach.Add(() => { if (sensor != null) UnityEngine.Object.DestroyImmediate(sensor); });
+                }
+                return () => sensor != null && sensor.Inside && triggers.Any(trigger => trigger != null && trigger.enabled && trigger.gameObject.activeInHierarchy);
+            }
             return () =>
             {
                 foreach (var trigger in triggers)
@@ -830,13 +868,24 @@ namespace SimulationFidelity
                         if (!inside || !outcome.wasOutside)
                             continue;
                         outcome.approachStarted = true;
+                        try { outcome.initialState = outcome.read(); }
+                        catch (Exception)
+                        {
+                            outcome.result.detail = "State became unreadable at approach entry; no pass claimed.";
+                            pending.RemoveAt(i);
+                            continue;
+                        }
+                        outcome.enteredAt = now;
+                        outcome.approachEntries++;
                         outcome.deadline = now + outcome.check.seconds;
                         outcome.result.detail = "Approach observed. The state window did not finish.";
                     }
                     else if (!inside)
                     {
-                        outcome.result.detail = "The actor left the approach trigger before the state window completed.";
-                        pending.RemoveAt(i);
+                        outcome.result.detail = $"Approach {outcome.approachEntries} interrupted after {now - outcome.enteredAt:F2}s of {outcome.check.seconds:F2}s. Waiting for a fresh entry; no pass claimed.";
+                        outcome.approachStarted = false;
+                        outcome.wasOutside = true;
+                        outcome.deadline = outcome.approachDeadline;
                         continue;
                     }
                 }
@@ -847,6 +896,8 @@ namespace SimulationFidelity
                     if (outcome.check.observedDirection == 0 && outcome.check.tracking != TrackingMode.NoCode)
                         outcome.result.observedState = state.ToString();
                     matches = outcome.check.tracking == TrackingMode.NoCode ? state : state == (outcome.check.observedDirection != 0 || outcome.check.expected);
+                    if (outcome.check.requireTransition && outcome.inApproach != null)
+                        matches &= outcome.initialState != outcome.check.expected;
                 }
                 catch (Exception)
                 {
@@ -860,12 +911,23 @@ namespace SimulationFidelity
                 if (!matches && expired && !outcome.check.holdForWindow)
                     report.timeouts++;
                 outcome.result.status = matches ? "pass" : "fail";
-                outcome.result.detail = matches ? (outcome.inApproach == null ? "Expected state verified." : "Expected state verified during the approach.") :
+                outcome.result.detail = matches ? (outcome.inApproach == null ? "Expected state verified." : $"Expected state verified during approach {outcome.approachEntries}; {now - outcome.enteredAt:F2}s observed, {outcome.check.seconds:F2}s required.") :
                     outcome.check.holdForWindow ? "Observed a different state during the hold window." :
                     "Expected state was not reached before the deadline.";
                 pending.RemoveAt(i);
             }
             RefreshOutcomeSummaries();
+        }
+
+        internal string ApproachProgress()
+        {
+            var window = pending.LastOrDefault(item => item.inApproach != null && item.approachStarted) ??
+                pending.LastOrDefault(item => item.inApproach != null);
+            if (window != null)
+                return window.approachStarted ? $"Approach · {window.check.targetPath}.{window.check.member} · stay inside {Math.Min(window.check.seconds, Time.realtimeSinceStartupAsDouble - window.enteredAt):F1}/{window.check.seconds:F1}s" :
+                    $"Approach · {window.check.approachTriggerPath} · waiting for a fresh entry · {window.result.detail}";
+            int index = Array.FindLastIndex(checks, check => !string.IsNullOrEmpty(check.approachTriggerPath));
+            return index < 0 ? null : $"Approach · {report.outcomes[index].status} · {report.outcomes[index].detail}";
         }
 
         public void Dispose()

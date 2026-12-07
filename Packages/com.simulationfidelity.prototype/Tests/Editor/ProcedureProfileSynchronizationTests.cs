@@ -77,6 +77,13 @@ namespace SimulationFidelity.Tests
             window.SelectProcedureProfile(null, () => 2);
             Assert.That(Draft, Is.Empty);
         }
+        [Test] public void AddedSerializedFieldsDoNotCreateFalseUnsavedEditsAfterReload()
+        {
+            var field = typeof(FidelityWindow).GetField("procedureSavedSnapshot", Fields);
+            string oldSchema = ((string)field.GetValue(window)).Replace("\"requireTransition\":false,", "");
+            field.SetValue(window, oldSchema);
+            Assert.That(window.ProcedureEditsPending, Is.False);
+        }
         [Test] public void CaptureResolutionCancelRetainsEditsAndDiscardRestoresSavedRules()
         {
             Draft[0].trigger = "local";

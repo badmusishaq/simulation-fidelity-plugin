@@ -315,8 +315,9 @@ namespace SimulationFidelity
 
                 }
             }
+            checks.AddRange(GenerateEventOutcomeChecks());
             checks.AddRange(GenerateReviewCandidates(checks));
-            return checks.GroupBy(check => check.trigger).Select(group => group.First()).ToArray();
+            return checks.GroupBy(check => check.trigger + "|" + check.targetPath + "|" + check.component + "|" + check.member + "|" + check.approachActorPath).Select(group => group.First()).ToArray();
         }
 
         private static (string name, string guard, bool negated) DirectMutationMethod(Type type, string source, int changeIndex)
@@ -368,6 +369,18 @@ namespace SimulationFidelity
             {
                 int index = result.FindIndex(old => !string.IsNullOrEmpty(check.discoveryId) ? old.discoveryId == check.discoveryId :
                     old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
+                if (index < 0 && check.discoveryId?.StartsWith("Event outcome ·", StringComparison.Ordinal) == true)
+                    index = result.FindIndex(old => old.trigger == check.trigger && old.targetPath == check.targetPath &&
+                        (old.component == check.component || check.component.EndsWith("." + old.component, StringComparison.Ordinal)) && old.member == check.member &&
+                        (string.IsNullOrEmpty(check.approachActorPath) || string.IsNullOrEmpty(old.approachActorPath) || old.approachActorPath == check.approachActorPath));
+                if (index >= 0 && !string.IsNullOrEmpty(check.approachTriggerPath) && string.IsNullOrEmpty(result[index].approachTriggerPath))
+                {
+                    result[index].approachTriggerPath = check.approachTriggerPath;
+                    result[index].approachActorPath = check.approachActorPath;
+                    result[index].requireTransition = check.requireTransition;
+                    result[index].seconds = Math.Max(result[index].seconds, check.seconds);
+                    result[index].sourceEvidence = check.sourceEvidence;
+                }
                 if (index < 0) result.Add(check);
                 else if (check.repetition?.enabled == true && result[index].repetition?.enabled == true)
                 {

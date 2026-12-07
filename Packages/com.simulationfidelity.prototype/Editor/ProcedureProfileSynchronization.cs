@@ -25,7 +25,10 @@ namespace SimulationFidelity
         { checks = profile?.gameplayProcedureOutcomes ?? Array.Empty<GameplayProcedureTrace.OutcomeCheck>(),
           steps = profile?.gameplayProcedureReplay ?? Array.Empty<ProjectTimingProbe.ProcedureStep>() });
 
-        internal bool ProcedureEditsPending => procedureProfile != null && ProcedureDraftJson != procedureSavedSnapshot;
+        private static string NormalizeProcedureJson(string json) => string.IsNullOrEmpty(json) ? json :
+            JsonUtility.ToJson(JsonUtility.FromJson<ProcedureReplayConfiguration>(json));
+
+        internal bool ProcedureEditsPending => procedureProfile != null && ProcedureDraftJson != NormalizeProcedureJson(procedureSavedSnapshot);
 
         internal void SynchronizeProcedureProfile()
         {
@@ -46,7 +49,7 @@ namespace SimulationFidelity
                     }
                 }
             }
-            else if (!ProcedureEditsPending && procedureSavedSnapshot != SavedProcedureJson(projectProfile))
+            else if (!ProcedureEditsPending && NormalizeProcedureJson(procedureSavedSnapshot) != SavedProcedureJson(projectProfile))
                 LoadProcedureProfile(); // Inspector changes, Undo and external asset edits.
         }
 
@@ -91,7 +94,7 @@ namespace SimulationFidelity
         {
             if (procedureProfile == null) return;
             // Refuse to overwrite Inspector/Undo changes with an older window draft silently.
-            if (SavedProcedureJson(procedureProfile) != procedureSavedSnapshot &&
+            if (SavedProcedureJson(procedureProfile) != NormalizeProcedureJson(procedureSavedSnapshot) &&
                 !EditorUtility.DisplayDialog("XFAM profile changed", "This profile's saved procedure changed while the window had unsaved edits. Replace the saved procedure with this window's edits?", "Replace", "Cancel"))
                 throw new InvalidOperationException("Save cancelled; procedure edits remain in the window.");
             Undo.RecordObject(procedureProfile, "Save gameplay procedure");

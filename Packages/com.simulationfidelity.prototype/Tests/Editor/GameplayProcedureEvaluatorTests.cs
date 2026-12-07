@@ -52,6 +52,90 @@ namespace SimulationFidelity.Tests
                 seconds = 0, stepId = id, prerequisites = prerequisite
             };
 
+        private object ApproachWindow(bool initiallyInside, out Action<bool> membership)
+        {
+            signals.gameObject.AddComponent<BoxCollider>();
+            var zone = new GameObject("Zone"); SceneManager.MoveGameObjectToScene(zone, scene);
+            zone.transform.position = Vector3.right * 20;
+            zone.AddComponent<BoxCollider>().isTrigger = true;
+            var check = Check("first"); check.approachActorPath = "Signals"; check.approachTriggerPath = "Zone";
+            check.holdForWindow = true; check.seconds = 2;
+            Start(check); signals.ready = true; signals.first.Invoke();
+            var windows = (System.Collections.IList)typeof(GameplayProcedureTrace).GetField("pending", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(trace);
+            var window = windows[0]; bool inside = initiallyInside;
+            window.GetType().GetField("inApproach").SetValue(window, (Func<bool>)(() => inside));
+            // Discard the initial real scene sample so the test controls the full membership sequence.
+            window.GetType().GetField("wasOutside").SetValue(window, false);
+            membership = value => inside = value;
+            return window;
+        }
+
+        [Test] public void InterruptedApproachCanCompleteOnLaterFreshEntry()
+        {
+            var window = ApproachWindow(false, out var inside);
+            Call("SampleOutcomes"); inside(true); Call("SampleOutcomes");
+            inside(false); Call("SampleOutcomes");
+            inside(true); Call("SampleOutcomes");
+            window.GetType().GetField("deadline").SetValue(window, Time.realtimeSinceStartupAsDouble - 1);
+            Call("SampleOutcomes"); var result = Finish();
+            Assert.That(result.outcomes[0].status, Is.EqualTo("pass"));
+            StringAssert.Contains("approach 2", result.outcomes[0].detail);
+        }
+
+        [Test] public void ShortEntryDoesNotPassAndAlreadyInsideIsNotAFreshApproach()
+        {
+            var window = ApproachWindow(true, out var inside);
+            Call("SampleOutcomes");
+            Assert.That((bool)window.GetType().GetField("approachStarted").GetValue(window), Is.False);
+            inside(false); Call("SampleOutcomes"); inside(true); Call("SampleOutcomes");
+            inside(false); Call("SampleOutcomes");
+            Assert.That(Finish().outcomes[0].status, Is.EqualTo("untested"));
+        }
+
+        [Test] public void WrongStateDuringApproachFailsImmediately()
+        {
+            ApproachWindow(false, out var inside);
+            Call("SampleOutcomes"); signals.ready = false; inside(true); Call("SampleOutcomes");
+            Assert.That(Finish().outcomes[0].status, Is.EqualTo("fail"));
+        }
+
+        [Test] public void ApproachTransitionCannotPassFromAnAlreadyMatchingState()
+        {
+            var window = ApproachWindow(false, out var inside);
+            var check = (GameplayProcedureTrace.OutcomeCheck)window.GetType().GetField("check").GetValue(window);
+            check.holdForWindow = false; check.requireTransition = true;
+            Call("SampleOutcomes"); inside(true); Call("SampleOutcomes");
+            Assert.That(Finish().outcomes[0].status, Is.EqualTo("untested"));
+        }
+
+        [Test] public void EventPreconditionBlocksOutcomeWithoutFalsePass()
+        {
+            var check = Check("first"); check.eventGuardPath = "Signals";
+            check.eventGuardComponent = nameof(ProcedureTestSignals); check.eventGuardMember = "ready"; check.eventGuardExpected = false;
+            Start(check); signals.ready = true; signals.first.Invoke();
+            Assert.That(Finish().outcomes[0].status, Is.EqualTo("untested"));
+        }
+
+        [Test] public void PhysicsMembershipUsesActorContactsAndExcludesCarriedRigidbodies()
+        {
+            var ownBody = signals.gameObject.AddComponent<Rigidbody>();
+            var ownCollider = signals.gameObject.AddComponent<BoxCollider>();
+            var carried = new GameObject("Carried"); carried.transform.SetParent(signals.transform);
+            carried.AddComponent<Rigidbody>(); var carriedCollider = carried.AddComponent<BoxCollider>();
+            var zone = new GameObject("Zone"); SceneManager.MoveGameObjectToScene(zone, scene);
+            var sensor = zone.AddComponent<ProcedureApproachObserver3D>();
+            var type = typeof(ProcedureApproachObserver3D);
+            type.GetField("actor", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(sensor, signals.transform);
+            type.GetField("actorBody", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(sensor, ownBody);
+            var inside = type.GetProperty("Inside", BindingFlags.Instance | BindingFlags.NonPublic);
+            type.GetMethod("OnTriggerEnter", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(sensor, new object[] { carriedCollider });
+            Assert.That(inside.GetValue(sensor), Is.False);
+            type.GetMethod("OnTriggerStay", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(sensor, new object[] { ownCollider });
+            Assert.That(inside.GetValue(sensor), Is.True);
+            type.GetMethod("OnTriggerExit", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(sensor, new object[] { ownCollider });
+            Assert.That(inside.GetValue(sensor), Is.False);
+        }
+
         private void Start(params GameplayProcedureTrace.OutcomeCheck[] checks)
         {
             trace = (GameplayProcedureTrace)Activator.CreateInstance(typeof(GameplayProcedureTrace),
