@@ -118,6 +118,16 @@ namespace SimulationFidelity.Tests
             return window;
         }
 
+        [Test] public void UnexercisedActorApproachIsUntestedNotGameplayFailure()
+        {
+            var window = ApproachWindow(false, out var inside);
+            window.GetType().GetField("deadline").SetValue(window, Time.realtimeSinceStartupAsDouble - 1);
+            Call("SampleOutcomes"); var result = Finish();
+            Assert.That(result.outcomes[0].status, Is.EqualTo("untested"));
+            Assert.That(result.timeouts, Is.Zero);
+            StringAssert.Contains("Supported but untested: actor Signals", result.outcomes[0].detail);
+        }
+
         [Test] public void InterruptedApproachCanCompleteOnLaterFreshEntry()
         {
             var window = ApproachWindow(false, out var inside);

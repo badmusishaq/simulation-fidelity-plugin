@@ -898,9 +898,8 @@ namespace SimulationFidelity
                     {
                         if (now >= outcome.deadline)
                         {
-                            outcome.result.status = "fail";
-                            outcome.result.detail = "No fresh approach was observed before the deadline.";
-                            report.timeouts++;
+                            outcome.result.status = "untested";
+                            outcome.result.detail = $"Supported but untested: actor {outcome.check.approachActorPath} did not complete a fresh approach to {outcome.check.approachTriggerPath} before the observation deadline. No gameplay failure is inferred without the required stimulus.";
                             pending.RemoveAt(i);
                             continue;
                         }

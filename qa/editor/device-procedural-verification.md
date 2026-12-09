@@ -34,3 +34,17 @@ Player Visual is 93.75, Performance 100.00 and Interaction remains untested beca
 An importer defect was found: Unity JSON deserialization materialized an empty nested gameplay record in the metrics-only packet, causing polling to finish prematurely. Desktop and Android import polling now require a timestamped, scene-bearing capture with a matching procedure snapshot. The completed F8 packet was recovered without replay or evidence edits. All seven focused transport/import/evaluator tests pass, including the new empty-record regression. A new end-to-end automatic polling run after this fix has not yet been performed.
 
 All 73 scene/gameplay script hashes in the existing two-project baseline remain unchanged. No scene edits or custom project scripts were used.
+
+## Unlocked-approach investigation
+
+The failing definition explicitly targeted Robot, while the passing legacy approach definition targeted Player. Both objects carry the source-required Player tag and discovery generates independent per-actor definitions; the tester only exercised the playable Player. Expiring the wait for an absent Robot approach incorrectly inferred gameplay failure without the required stimulus. The shared evaluator now reports this as supported but untested, names the actor and area, retains it in coverage, and does not add a gameplay timeout penalty. Once the approach starts, state-window failures still fail. Historical evidence is retained unchanged.
+
+153/153 regression tests pass after this correction, including unexercised approaches and actual triggered-outcome timeouts. The corrected player has been built through XFAM for a fresh tester-led run; automatic import verification awaits F8 completion.
+
+## Corrected rerun — automatic import verified
+
+The tester completed both branches and pressed F8 in the new Windows player. Without manual import, XFAM imported token `6ae4053bf3234338b52809893f7e3284`; the Library PlayerCaptures packet is byte-identical to the player's saved packet. Unity displays the desktop gameplay report imported notice. This verifies the corrected polling completion check end to end.
+
+Player unlocked approach passed; locked re-approach passed after 2.00 seconds, with two reset windows retained separately. Robot's unexercised unlocked approach remains supported but untested. Coverage is seven automated, zero manual and 23 untested out of 30 (six supported untested and 17 unsupported). No outcome definitions failed; configuration still has three real failures (29/32 valid), so aggregate Procedural Fidelity remains Fail at 65.58/100, matching the saved Editor score. Connectivity is 100%, order violations zero, gameplay timeouts zero and runtime errors zero.
+
+Unity displays total XFAM Pending, 55.46 earned of 65.00 verified weight points: Visual 93.75, Procedural 65.58, Performance 100, Interaction untested. These are incomplete-score contributions, not a normalized final XFAM score. The saved Editor total remains 87.93, with its own interaction evidence. All 73 baseline scene/gameplay script hashes are unchanged.
