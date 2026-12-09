@@ -35,6 +35,7 @@ namespace SimulationFidelity
             public bool generateBaseline, captureGameplayProcedure;
             public GameplayProcedureTrace.OutcomeCheck[] gameplayOutcomes;
             public MovementReplay[] testerInteractions;
+            public InteractionEffect[] interactionEffects;
             public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
             public ProcedureStep[] procedureSteps;
             public bool scoreVisualGeometry;
@@ -163,6 +164,7 @@ namespace SimulationFidelity
         private int resumeGameplayAfterFrame;
         private bool gameplayReportSaved;
         private TesterInteractionCapture testerInteractionCapture;
+        private InteractionEffectCapture interactionEffectCapture;
 
         private IEnumerator CaptureGameplayProcedure(ProjectRun run)
         {
@@ -176,6 +178,7 @@ namespace SimulationFidelity
             {
                 testerInteractionCapture=gameObject.AddComponent<TesterInteractionCapture>();
                 testerInteractionCapture.Configure(run.scenePath,run.testerInteractions);
+                interactionEffectCapture=gameObject.AddComponent<InteractionEffectCapture>();interactionEffectCapture.Configure(run.scenePath,run.interactionEffects);
             }
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded += GameplaySceneUnloaded;
             BeginGameplayAttempt(UnityEngine.SceneManagement.SceneManager.GetSceneByPath(run.scenePath));
@@ -248,7 +251,7 @@ namespace SimulationFidelity
             report.interruption = interruption;
             if(testerInteractionCapture!=null)
             {
-                report.testerInteractionObservations=testerInteractionCapture.Snapshot();
+                report.testerInteractionObservations=testerInteractionCapture.Snapshot().Concat(interactionEffectCapture?.Snapshot()??Array.Empty<PlayerInputObservation>()).ToArray();
                 report.testerInteractionRoutes=activeGameplayRun.testerInteractionRoutes;
                 report.missingTesterInteractionRoutes=activeGameplayRun.missingTesterInteractionRoutes;
             }

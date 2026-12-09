@@ -21,6 +21,7 @@ namespace SimulationFidelity
             // Preserve reflected state/method metadata only in explicitly armed Development Builds.
             var names=(settings.procedureChecks??Array.Empty<GameplayProcedureTrace.OutcomeCheck>()).SelectMany(check=>
                 new[]{check.component,check.eventGuardComponent}.Concat((check.participants??Array.Empty<GameplayProcedureTrace.Participant>()).SelectMany(item=>(item.requiredComponents??"").Split(','))))
+                .Concat((settings.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>new[]{effect.component,effect.expectedType,effect.method?.Split(new[]{"::"},StringSplitOptions.None)[0],effect.outcome?.component}))
                 .Select(name=>name?.Trim()).Where(name=>!string.IsNullOrEmpty(name)).Distinct().ToArray();
             foreach(var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {

@@ -252,8 +252,10 @@ namespace SimulationFidelity
             settings.procedureChecks = JsonUtility.FromJson<GameplayOutcomeConfiguration>(settings.procedureDefinition).checks;
             settings.xfamWeights = new[] { profile.weights.x,profile.weights.y,profile.weights.z,profile.weights.w };
             settings.testerLedProcedures = prepareGameplayProcedures;
+            settings.interactionEffects=profile.interactionEffects;
             settings.requiredInteractionRoutes=(profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
-                .Where(replay=>replay!=null && replay.expectation!=ReplayExpectation.InputDelivery).Select(replay=>replay.GameplayRoute).Distinct(StringComparer.Ordinal).ToArray();
+                .Where(replay=>replay!=null && replay.expectation!=ReplayExpectation.InputDelivery).Select(replay=>replay.GameplayRoute)
+                .Concat((profile.interactionEffects??Array.Empty<InteractionEffect>()).Select(effect=>effect.Route)).Distinct(StringComparer.Ordinal).ToArray();
             settings.unverifiedTargetInputRoutes = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
                 .Select(replay => replay.GameplayRoute).Distinct(StringComparer.Ordinal)

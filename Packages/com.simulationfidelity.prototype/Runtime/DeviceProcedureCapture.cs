@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -62,13 +63,15 @@ namespace SimulationFidelity
         private string notice;
         private int sleepTimeout;
         private TesterInteractionCapture interactions;
-        internal PlayerInputObservation[] InteractionEvidence => interactions?.Snapshot();
+        private InteractionEffectCapture effects;
+        internal PlayerInputObservation[] InteractionEvidence => (interactions?.Snapshot()??Array.Empty<PlayerInputObservation>()).Concat(effects?.Snapshot()??Array.Empty<PlayerInputObservation>()).ToArray();
         internal void Configure(DevicePerformanceSettings profile, Action<GameplayProcedureTrace.Capture> saveCapture, Func<bool> companionReady)
         {
             settings=profile;save=saveCapture;ready=companionReady;
             session=new ProcedureCaptureSession(settings);
             interactions=gameObject.AddComponent<TesterInteractionCapture>();
             interactions.Configure(settings.scenePath,settings.playerInteractions);
+            effects=gameObject.AddComponent<InteractionEffectCapture>();effects.Configure(settings.scenePath,settings.interactionEffects);
             sleepTimeout=Screen.sleepTimeout;Screen.sleepTimeout=SleepTimeout.NeverSleep;
             SceneManager.sceneUnloaded += Unloaded;
             session.Sample(SceneManager.GetActiveScene());

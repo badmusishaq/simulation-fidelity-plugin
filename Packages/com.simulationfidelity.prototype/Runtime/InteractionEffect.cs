@@ -1,0 +1,155 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.SceneManagement;
+
+namespace SimulationFidelity
+{
+    public enum InteractionEffectKind { Unsupported, Rotation, ReferenceType, Attachment, Detachment, SpawnOrActivation, EventOutcome }
+    [Serializable] public sealed class InteractionEffect
+    {
+        public MovementReplay binding;
+        public string id,ownerPath,component,member,expectedType,method,receiverPath,parentPath,evidence,reason;
+        public InteractionEffectKind kind;
+        public GameplayProcedureTrace.OutcomeCheck outcome;
+        public string Route => "Effect · "+id;
+    }
+    // Reads effects on real gameplay objects. Never invokes project methods or changes their state.
+    [DefaultExecutionOrder(-32000)]
+    public sealed class InteractionEffectCapture : MonoBehaviour
+    {
+        private sealed class Watch
+        {
+            public InteractionEffect rule;
+            public Component owner;
+            public object before;
+            public Quaternion rotation;
+            public double start;
+            public bool pressed,armed,eligible,seen;
+            public int attempts;
+            public PlayerInputObservation result;
+            public HashSet<int> activeBodies;
+            public Transform parent;
+        }
+        private Watch[] watches=Array.Empty<Watch>();
+        private string scenePath;
+        public void Configure(string scene,InteractionEffect[] definitions)
+        {
+            scenePath=scene;
+            watches=(definitions??Array.Empty<InteractionEffect>()).Where(d=>d?.binding!=null).Select(d=>new Watch {rule=d,result=new PlayerInputObservation {
+                label=d.binding.name+" · "+d.binding.input+" → "+d.id,route=d.Route,status="untested",detail=d.kind==InteractionEffectKind.Unsupported ? "Unsupported · "+d.reason+" · "+d.evidence : "Supported, not exercised · "+d.evidence }}).ToArray();
+            ProcedureMethodEvents.Observed+=Method;
+        }
+        public PlayerInputObservation[] Snapshot()=>watches.Select(w=>JsonUtility.FromJson<PlayerInputObservation>(JsonUtility.ToJson(w.result))).ToArray();
+        private void OnDestroy()=>ProcedureMethodEvents.Observed-=Method;
+        private void Update()=>Sample(SceneManager.GetActiveScene(),Time.realtimeSinceStartupAsDouble,Application.isFocused);
+        internal void Sample(Scene scene,double now,bool focused)
+        {
+            foreach(var w in watches)
+            {
+                if(!focused || scene.path!=scenePath) {w.armed=false;w.pressed=true;continue;}
+                var r=w.rule;if(r.kind==InteractionEffectKind.Unsupported)continue;
+                if(w.owner==null)w.owner=ComponentAt(scene,r.ownerPath,r.component);
+                bool down=TesterInteractionCapture.Read(r.binding,out bool supported);
+                if(!supported || w.owner==null || !w.owner.gameObject.activeInHierarchy || w.owner is Behaviour behaviour && !behaviour.enabled)
+                {w.armed=false;w.pressed=down;continue;}
+                if(down && !w.pressed)
+                {
+                    w.start=now;w.armed=true;w.seen=false;w.before=Member(w.owner,r.member);w.rotation=w.owner.transform.rotation;
+                    w.eligible=r.kind==InteractionEffectKind.ReferenceType ? w.before?.GetType().FullName!=r.expectedType : true;
+                }
+                w.pressed=down;
+                if(w.armed && now-w.start>Mathf.Max(.25f,r.binding.holdSeconds))
+                {
+                    // Context-dependent methods that never ran are unexercised, not failed gameplay.
+                    if(w.seen || r.kind==InteractionEffectKind.ReferenceType && w.eligible)Record(w,false,double.PositiveInfinity,"Expected effect was not verified within the observation window.");
+                    else w.result.detail="Supported but untested: input observed; required target/context was not exercised. "+r.evidence;
+                    w.armed=false;
+                }
+            }
+        }
+        private void LateUpdate()
+        {
+            foreach(var w in watches.Where(w=>w.armed && w.owner!=null))
+            {
+                bool pass=w.rule.kind==InteractionEffectKind.Rotation ? Quaternion.Angle(w.rotation,w.owner.transform.rotation)>=.1f :
+                    w.rule.kind==InteractionEffectKind.ReferenceType && w.eligible && !ReferenceEquals(w.before,Member(w.owner,w.rule.member)) && Member(w.owner,w.rule.member)?.GetType().FullName==w.rule.expectedType;
+                if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+w.rule.kind+" on "+w.rule.ownerPath);w.armed=false;}
+            }
+        }
+        private void Method(object receiver,string method,bool entering)
+        {
+            foreach(var w in watches.Where(w=>w.armed && w.owner!=null && w.rule.method==method))
+            {
+                var r=w.rule;
+                object expected=string.IsNullOrEmpty(r.receiverPath) ? Member(w.owner,r.member) : ComponentAt(SceneManager.GetActiveScene(),r.receiverPath,method.Split(new[]{"::"},StringSplitOptions.None)[0]);
+                if(!ReferenceEquals(expected,receiver))continue;
+                if(!string.IsNullOrEmpty(r.receiverPath) && !ReferenceEquals(Member(w.owner,r.member),receiver))continue;
+                if(r.kind==InteractionEffectKind.EventOutcome && !string.IsNullOrEmpty(r.outcome?.eventGuardMember))
+                {
+                    var guard=ComponentAt(SceneManager.GetActiveScene(),r.outcome.eventGuardPath,r.outcome.eventGuardComponent);
+                    if(!(Member(guard,r.outcome.eventGuardMember) is bool value) || value!=r.outcome.eventGuardExpected)continue;
+                }
+                if(entering)
+                {
+                    w.seen=true;
+                    if(receiver is Component c)w.parent=c.transform.parent;
+                    if(r.kind==InteractionEffectKind.SpawnOrActivation)w.activeBodies=Bodies();
+                    w.before=r.kind==InteractionEffectKind.EventOutcome ? ReadOutcome(r.outcome) : w.before;
+                    continue;
+                }
+                bool pass=false;
+                if(receiver is Component item)
+                {
+                    if(r.kind==InteractionEffectKind.Attachment)
+                    {var parent=VisualOutputCapture.FindUnique(SceneManager.GetActiveScene(),r.parentPath);pass=parent!=null && item.transform.parent==parent.transform && w.parent!=parent.transform;}
+                    if(r.kind==InteractionEffectKind.Detachment)pass=w.parent!=null && item.transform.parent==null;
+                }
+                if(r.kind==InteractionEffectKind.SpawnOrActivation)pass=w.activeBodies!=null && Bodies().Except(w.activeBodies).Any();
+                if(r.kind==InteractionEffectKind.EventOutcome)pass=w.before is bool previous && previous!=r.outcome.expected && ReadOutcome(r.outcome) is bool current && current==r.outcome.expected;
+                if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+r.kind+" after "+method);w.armed=false;}
+            }
+        }
+        private static HashSet<int> Bodies()=>new HashSet<int>(UnityEngine.Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Select(b=>b.GetInstanceID())
+            .Concat(UnityEngine.Object.FindObjectsByType<Rigidbody2D>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Select(b=>b.GetInstanceID())));
+        private static bool Moving(Rigidbody body)
+        {
+#if UNITY_6000_0_OR_NEWER
+            return body.linearVelocity.sqrMagnitude>.0001f;
+#else
+            return body.velocity.sqrMagnitude>.0001f;
+#endif
+        }
+        private static bool Moving(Rigidbody2D body)
+        {
+#if UNITY_6000_0_OR_NEWER
+            return body.linearVelocity.sqrMagnitude>.0001f;
+#else
+            return body.velocity.sqrMagnitude>.0001f;
+#endif
+        }
+        private static void Record(Watch w,bool pass,double latency,string detail)
+        {
+            float score=pass ? Mathf.Clamp01((float)(w.rule.binding.maximumResponseMilliseconds/latency)) : 0;
+            w.result.score=(w.result.score*w.attempts+score)/(w.attempts+1);w.attempts++;
+            w.result.status=w.result.status=="fail" || !pass || score<1 ? "fail" : "pass";
+            w.result.detail=$"{w.attempts} attempts · {detail} · response {(double.IsInfinity(latency)?"not observed":latency.ToString("F1")+" ms")} / {w.rule.binding.maximumResponseMilliseconds:F0} ms. Evidence: {w.rule.evidence}";
+        }
+        internal static Component ComponentAt(Scene scene,string path,string type)=>VisualOutputCapture.FindUnique(scene,path)?.GetComponents<Component>().SingleOrDefault(c=>c!=null && (c.GetType().FullName==type || c.GetType().Name==type));
+        internal static object Member(object owner,string name)
+        {
+            if(owner==null || string.IsNullOrEmpty(name))return null;
+            for(var t=owner.GetType();t!=null;t=t.BaseType)
+            {var field=t.GetField(name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly);if(field!=null)return field.GetValue(owner);}
+            return owner.GetType().GetProperty(name,BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic)?.GetValue(owner);
+        }
+        private static object ReadOutcome(GameplayProcedureTrace.OutcomeCheck check)
+        {
+            if(check==null)return null;var c=ComponentAt(SceneManager.GetActiveScene(),check.targetPath,check.component);
+            return c is Animator animator && check.animatorParameter ? animator.GetBool(check.member) : Member(c,check.member);
+        }
+    }
+}

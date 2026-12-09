@@ -97,6 +97,19 @@ namespace SimulationFidelity
                 if(key=="uparrow" || key=="up")key="upArrow";if(key=="downarrow" || key=="down")key="downArrow";
                 path="<Keyboard>/"+key;
             }
+            else if(replay.backend==ReplayBackend.WindowsMouse)
+            {
+                switch((path??"").ToLowerInvariant())
+                {
+                    case "mouse 0":path="<Mouse>/leftButton";break;
+                    case "mouse 1":path="<Mouse>/rightButton";break;
+                    case "mouse 2":path="<Mouse>/middleButton";break;
+                    case "mouse delta x":path="<Mouse>/delta/x";break;
+                    case "mouse delta y":path="<Mouse>/delta/y";break;
+                    case "mouse scroll":path="<Mouse>/scroll/y";break;
+                    default:return false;
+                }
+            }
             else if(replay.backend!=ReplayBackend.InputSystem)return false;
             try
             {
@@ -106,7 +119,7 @@ namespace SimulationFidelity
                     foreach(var control in controls)
                     {
                         if(control is ButtonControl button && button.isPressed)return true;
-                        if(control is AxisControl axis && axis.ReadValue()*Mathf.Sign(replay.controlValue.x)>.1f)return true;
+                        if(control is AxisControl axis && (replay.backend==ReplayBackend.WindowsMouse ? Mathf.Abs(axis.ReadValue()) : axis.ReadValue()*Mathf.Sign(replay.controlValue.x))>.1f)return true;
                         if(control is Vector2Control vector && Vector2.Dot(vector.ReadValue(),replay.controlValue.normalized)>.1f)return true;
                     }
                 }
@@ -130,7 +143,8 @@ namespace SimulationFidelity
             rows=rows ?? Array.Empty<PlayerInputObservation>();requiredRoutes=requiredRoutes ?? Array.Empty<string>();
             if(missingRoutes?.Length>0)result.Record(false,0,"Required target input routes are missing.");
             else if(requiredRoutes.Length==0 || requiredRoutes.Any(route=>!rows.Any(r=>r.route==route && (r.status=="pass" || r.status=="fail"))))
-                result.observed="Supported but untested interaction routes remain. Exercise each configured response separately.";
+                result.observed=$"Incomplete interaction coverage: {requiredRoutes.Count(route=>rows.Any(r=>r.route==route && (r.status=="pass" || r.status=="fail")))}/{requiredRoutes.Length} routes measured. "+
+                    $"{rows.Count(r=>r.status=="untested" && (r.detail??"").StartsWith("Unsupported",StringComparison.Ordinal))} unsupported binding observations; other unmeasured bindings remain untested. See each observation for source evidence; no final interaction score is claimed.";
             else
             {
                 var measured=rows.Where(r=>r.status=="pass" || r.status=="fail").ToArray();

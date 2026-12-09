@@ -34,11 +34,13 @@ namespace SimulationFidelity.CodeGen
                     method.HasBody && !method.DeclaringType.IsValueType && !method.IsStatic && !method.IsConstructor && !method.HasGenericParameters &&
                     !method.DeclaringType.HasGenericParameters &&
                     ((method.ReturnType.FullName == "System.Void" && (method.Parameters.Count == 0 ||
+                        method.Parameters.Count == 1 && !method.Parameters[0].ParameterType.IsValueType && !method.Parameters[0].ParameterType.IsByReference ||
                         (method.Name == "OnTriggerEnter2D" && method.Parameters.Count == 1 && method.Parameters[0].ParameterType.FullName == "UnityEngine.Collider2D"))) ||
                      (method.Name == "MoveNext" && method.ReturnType.MetadataType == MetadataType.Boolean && method.DeclaringType.Name.Contains("<"))) &&
                     method.Body.Instructions.Any(instruction => (instruction.OpCode == OpCodes.Stfld &&
-                        instruction.Operand is FieldReference field && field.FieldType.MetadataType == MetadataType.Int32) ||
-                        (instruction.Operand is MethodReference call && call.DeclaringType.FullName == "UnityEngine.Animator" && call.Name == "Play")) &&
+                        instruction.Operand is FieldReference field && (field.FieldType.MetadataType == MetadataType.Int32 || field.FieldType.MetadataType == MetadataType.Boolean || !field.FieldType.IsValueType)) ||
+                        (instruction.Operand is MethodReference call && ((call.DeclaringType.FullName == "UnityEngine.Animator" && (call.Name == "Play" || call.Name == "SetBool")) ||
+                        call.Name == "SetParent" || call.Name == "SetActive" || call.Name == "Instantiate" || call.Name == "Invoke" || call.Name == "set_velocity" || call.Name == "set_linearVelocity" || call.Name == "AddForce"))) &&
                     method.DebugInformation.SequencePoints.Any(point => point.Document.Url.Replace('\\','/').Contains("/Assets/"))).ToArray();
                 if (methods.Length == 0) return null;
                 if (assembly.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
