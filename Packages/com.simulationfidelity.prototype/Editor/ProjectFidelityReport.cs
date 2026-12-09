@@ -833,6 +833,7 @@ namespace SimulationFidelity
 
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Sum(entry => Math.Max(1, entry.count))} event observations", false);
             DrawEvidenceCoverage(capture);
+            DrawProcedureCoverageBreakdown(capture);
             using (new EditorGUI.DisabledScope(EditorApplication.isPlaying || readOnly))
                 if (GUILayout.Button("Assess unverified behaviours… (manual evidence)"))
                     ProcedureAssessmentWindow.Open(capture, updated =>

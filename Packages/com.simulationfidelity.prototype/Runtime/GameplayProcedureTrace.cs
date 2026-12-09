@@ -592,6 +592,8 @@ namespace SimulationFidelity
                 new ReportObservation($"{EvidenceLabel(outcome)} · {outcome.description} · {outcome.detail}", Verdict(outcome)))).ToArray();
             result.observed = $"Configuration {config:P0} ({evaluatedConfig.Count(check => check.status == "pass")}/{evaluatedConfig.Length} evaluated checks; {pendingConfig} untested/review findings excluded) · Connectivity {connectivity:P0} · Execution coverage {measured}/{count}.";
             result.observed += $" Automated {coverage.automated}/{count} · Tester assessed {coverage.manual}/{count} · Untested {coverage.untested}/{count}.";
+            var split = CoverageBreakdown(report);
+            result.observed += $" Remaining: supported untested {split.Count(ProcedureCoverageKind.SupportedUntested)}, unsupported {split.Count(ProcedureCoverageKind.Unsupported)}, awaiting tester {split.Count(ProcedureCoverageKind.AwaitingTester)}, support unknown {split.Count(ProcedureCoverageKind.Unknown)}.";
             if (coverage.manual > 0) result.observed += " Score includes explicitly labelled tester assessments; manual evidence does not establish automated prerequisite order.";
             if (measured == 0)
                 return;

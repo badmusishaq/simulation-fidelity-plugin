@@ -31,6 +31,39 @@ namespace SimulationFidelity
         {
             var coverage = GameplayProcedureTrace.Coverage(capture); int count = capture.outcomes.Count;
             DrawReportText($"Automated {coverage.automated}/{count} · Tester assessed {coverage.manual}/{count} · Untested {coverage.untested}/{count}", false);
+            var split = GameplayProcedureTrace.CoverageBreakdown(capture);
+            DrawReportText($"Remaining: supported untested {split.Count(ProcedureCoverageKind.SupportedUntested)} · unsupported {split.Count(ProcedureCoverageKind.Unsupported)} · awaiting tester {split.Count(ProcedureCoverageKind.AwaitingTester)} · unknown support {split.Count(ProcedureCoverageKind.Unknown)}", false);
+        }
+
+        private readonly System.Collections.Generic.HashSet<string> expandedCoverageDetails = new();
+
+        private void DrawProcedureCoverageBreakdown(GameplayProcedureTrace.Capture capture)
+        {
+            string key = "coverage/" + capture.capturedUtc;
+            bool open = EditorGUILayout.Foldout(expandedCoverageDetails.Contains(key), "Coverage breakdown (click for details)", true);
+            if (open) expandedCoverageDetails.Add(key); else expandedCoverageDetails.Remove(key);
+            if (!open) return;
+            DrawReportText("Based on definitions saved with this capture. Unsupported is not a gameplay failure; untested is not a pass. This breakdown does not change scores.", false);
+            var split = GameplayProcedureTrace.CoverageBreakdown(capture);
+            foreach (var kind in new[] { ProcedureCoverageKind.SupportedUntested, ProcedureCoverageKind.Unsupported, ProcedureCoverageKind.AwaitingTester, ProcedureCoverageKind.Unknown })
+            {
+                var rows = split.remaining.Where(row => row.kind == kind).ToArray();
+                if (rows.Length == 0) continue;
+                string title = kind == ProcedureCoverageKind.SupportedUntested ? "Supported but untested" :
+                    kind == ProcedureCoverageKind.Unsupported ? "Unsupported / needs review" :
+                    kind == ProcedureCoverageKind.AwaitingTester ? "Awaiting tester assessment" : "Support unknown";
+                string groupKey = key + "/" + kind;
+                bool expanded = EditorGUILayout.Foldout(expandedCoverageDetails.Contains(groupKey), $"{title} ({rows.Length})", true);
+                if (expanded) expandedCoverageDetails.Add(groupKey); else expandedCoverageDetails.Remove(groupKey);
+                if (!expanded) continue;
+                foreach (var row in rows)
+                {
+                    DrawReportText($"Check {row.index + 1} · {row.description}", false, heading: true);
+                    if (!string.IsNullOrEmpty(row.actor)) DrawReportText("Approach actor · " + row.actor, false);
+                    DrawReportText(row.reason, false);
+                    if (!string.IsNullOrEmpty(row.sourceEvidence)) DrawReportText("Source evidence · " + row.sourceEvidence, false);
+                }
+            }
         }
         private void DrawTesterAssessments(GameplayProcedureTrace.OutcomeResult outcome)
         {
