@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using UnityEngine;
 
@@ -11,4 +10,3 @@ namespace SimulationFidelity
         private void OnTriggerEnter2D(Collider2D other) => entered?.Invoke(other);
     }
 }
-#endif

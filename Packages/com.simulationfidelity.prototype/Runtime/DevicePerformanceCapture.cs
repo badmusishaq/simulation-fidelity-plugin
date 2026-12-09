@@ -41,6 +41,9 @@ namespace SimulationFidelity
             public string[] unverifiedTargetInputRoutes;
             public PlayerInputObservation[] inputObservations;
             public long peakUnityAllocationBytes, peakSystemUsedMemoryBytes;
+            public GameplayProcedureTrace.Capture gameplayProcedure;
+            public string procedureDefinition;
+            public float[] xfamWeights;
         }
 
 #if DEVELOPMENT_BUILD && !UNITY_EDITOR
@@ -51,6 +54,8 @@ namespace SimulationFidelity
         private string milestoneEvidenceStatus;
         private string notice, reportPath;
         private int sweepAttempt, requestedRasterPercent;
+        private Report lastReport;
+        private DeviceProcedureCapture procedures;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Initialize()
@@ -62,6 +67,11 @@ namespace SimulationFidelity
             if (asset.renderScaleSweep && !observer.ConfigureSweep())
                 return;
             DontDestroyOnLoad(observer.gameObject);
+            if (asset.testerLedProcedures && !asset.renderScaleSweep)
+            {
+                observer.procedures = observer.gameObject.AddComponent<DeviceProcedureCapture>();
+                observer.procedures.Configure(asset, capture => observer.SaveGameplayCapture(capture), () => observer.lastReport != null && !observer.capturing);
+            }
             if (asset.automaticStartupCapture)
                 observer.StartCoroutine(observer.CaptureOnStartup());
         }
@@ -254,7 +264,9 @@ namespace SimulationFidelity
             report.visualOutput = visualOutput;
             report.sweepAttempt = sweepAttempt;
             report.requestedRasterPercent = requestedRasterPercent;
-            if (settings.automaticStartupCapture && !settings.renderScaleSweep && settings.playerInteractions != null)
+            report.procedureDefinition = settings.procedureDefinition;
+            report.xfamWeights = settings.xfamWeights;
+            if (settings.automaticStartupCapture && !settings.renderScaleSweep && !settings.testerLedProcedures && settings.playerInteractions != null)
             {
                 var inputs = new List<PlayerInputObservation>();
                 foreach (var replay in settings.playerInteractions)
@@ -274,6 +286,7 @@ namespace SimulationFidelity
                     reportPath = Path.Combine(Application.persistentDataPath,
                         $"xfam-device-performance-{settings.captureToken}-{sweepAttempt}.json");
                 File.WriteAllText(reportPath, JsonUtility.ToJson(report, true));
+                lastReport = report;
                 notice = "Capture saved. Import the JSON into Simulation Fidelity.";
                 Debug.Log($"XFAM device performance report: {reportPath}");
             }
@@ -283,6 +296,16 @@ namespace SimulationFidelity
                 notice = exception.Message;
             }
             capturing = false;
+        }
+
+        private void SaveGameplayCapture(GameplayProcedureTrace.Capture capture)
+        {
+            if (lastReport == null || string.IsNullOrEmpty(reportPath)) throw new InvalidOperationException("Wait for companion measurements before finishing gameplay capture.");
+            lastReport.gameplayProcedure = capture;
+            lastReport.timestamp = DateTime.UtcNow.ToString("O");
+            File.WriteAllText(reportPath, JsonUtility.ToJson(lastReport, true));
+            notice = "Gameplay capture saved with shared procedural scoring.";
+            Debug.Log($"XFAM device gameplay report: {reportPath}");
         }
 
         private static double Percentile(List<double> values, double percentile)

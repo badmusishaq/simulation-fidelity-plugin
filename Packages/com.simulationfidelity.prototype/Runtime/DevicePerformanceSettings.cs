@@ -22,5 +22,9 @@ namespace SimulationFidelity
         public string[] missingTargetInputRoutes;
         public string[] unverifiedTargetInputRoutes;
         public MovementReplay[] playerInteractions;
+        public bool testerLedProcedures;
+        public string procedureDefinition;
+        public GameplayProcedureTrace.OutcomeCheck[] procedureChecks;
+        public float[] xfamWeights;
     }
 }

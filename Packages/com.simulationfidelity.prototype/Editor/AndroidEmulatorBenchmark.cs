@@ -141,6 +141,15 @@ namespace SimulationFidelity
             }
         }
 
+        internal string ReadCurrentGameplayCapture(string serial, string identifier, string token)
+        {
+            string file = $"/sdcard/Android/data/{identifier}/files/xfam-device-performance-{token}.json";
+            string result = Run(adb, $"-s {serial} exec-out cat {file}", 12000, tolerateFailure: true).Trim();
+            if (!result.StartsWith("{", StringComparison.Ordinal))
+                result = Run(adb, $"-s {serial} exec-out run-as {identifier} cat {file}", 12000, tolerateFailure: true).Trim();
+            return result;
+        }
+
         private string ReadStartupCapture(string selector, string identifier, string token, string activity, bool physical,
             int attempt = 0, int scale = 0)
         {

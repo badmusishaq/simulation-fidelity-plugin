@@ -9,11 +9,11 @@ using Unity.CompilationPipeline.Common.Diagnostics;
 
 namespace SimulationFidelity.CodeGen
 {
-    // Editor-only observation hooks. Original methods/fields and source assets remain intact.
+        // Observation hooks in Editor and Development Builds only. Source assets remain intact.
     public sealed class ProcedureMethodPostProcessor : ILPostProcessor
     {
         public override ILPostProcessor GetInstance() => this;
-        public override bool WillProcess(ICompiledAssembly assembly) => assembly.Defines.Contains("UNITY_EDITOR") &&
+        public override bool WillProcess(ICompiledAssembly assembly) => (assembly.Defines.Contains("UNITY_EDITOR") || assembly.Defines.Contains("DEVELOPMENT_BUILD")) &&
             !assembly.Name.StartsWith("Unity", StringComparison.Ordinal) &&
             !assembly.Name.StartsWith("SimulationFidelity", StringComparison.Ordinal);
 

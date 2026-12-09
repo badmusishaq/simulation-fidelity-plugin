@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="7" result="Passed" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.0590709">
+  <test-suite type="TestSuite" id="1193" name="UnityEvaluatorTemp" fullname="UnityEvaluatorTemp" runstate="Runnable" testcasecount="152" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.059071" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties />
+    <test-suite type="Assembly" id="1359" name="SimulationFidelity.Editor.Tests.dll" fullname="D:/Documents/PersonalProjects/SimulationFidelity/qa/UnityEvaluatorTemp/Library/ScriptAssemblies/SimulationFidelity.Editor.Tests.dll" runstate="Runnable" testcasecount="137" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.046069" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="76356" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+      </properties>
+      <test-suite type="TestSuite" id="1360" name="SimulationFidelity" fullname="SimulationFidelity" runstate="Runnable" testcasecount="137" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.044866" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1361" name="Tests" fullname="SimulationFidelity.Tests" runstate="Runnable" testcasecount="137" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.043867" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1208" name="DeviceProcedureParityTests" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" testcasecount="7" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.034539" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="ParameterizedMethod" id="1215" name="IncompatiblePlayerEvidenceRemainsPending" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.011851" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1212" name="IncompatiblePlayerEvidenceRemainsPending(&quot;definition&quot;)" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending(&quot;definition&quot;)" methodname="IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1197269613" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.006967" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1213" name="IncompatiblePlayerEvidenceRemainsPending(&quot;scene&quot;)" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending(&quot;scene&quot;)" methodname="IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1713248809" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.000140" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1214" name="IncompatiblePlayerEvidenceRemainsPending(&quot;platform&quot;)" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending(&quot;platform&quot;)" methodname="IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="298101625" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.000061" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1210" name="LegacyMilestonesCannotSubstituteForGameplayProceduralEvidence" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.LegacyMilestonesCannotSubstituteForGameplayProceduralEvidence" methodname="LegacyMilestonesCannotSubstituteForGameplayProceduralEvidence" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="310689006" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.000186" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1211" name="MetricsOnlyPacketWithMaterializedEmptyCaptureIsNotComplete" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.MetricsOnlyPacketWithMaterializedEmptyCaptureIsNotComplete" methodname="MetricsOnlyPacketWithMaterializedEmptyCaptureIsNotComplete" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="522234266" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.001499" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1216" name="PlayerFailuresCannotBeErasedByResetOrLaterPass" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.PlayerFailuresCannotBeErasedByResetOrLaterPass" methodname="PlayerFailuresCannotBeErasedByResetOrLaterPass" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="615905831" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.012059" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1209" name="PlayerTransportAndEditorRecalculationProduceIdenticalScoresAndCoverage" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.PlayerTransportAndEditorRecalculationProduceIdenticalScoresAndCoverage" methodname="PlayerTransportAndEditorRecalculationProduceIdenticalScoresAndCoverage" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1723885364" result="Passed" start-time="2026-12-09 17:10:35Z" end-time="2026-12-09 17:10:35Z" duration="0.001549" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

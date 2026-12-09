@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -52,6 +51,11 @@ namespace SimulationFidelity
                     row.kind = ProcedureCoverageKind.Unknown;
                     row.reason = "Captured definition is missing or cannot be matched by index; support cannot be established from the archived evidence.";
                 }
+                else if (outcome.supportStatus == "unsupported")
+                {
+                    row.kind = ProcedureCoverageKind.Unsupported;
+                    row.reason = outcome.supportReason ?? "Observation adapter unavailable on captured runtime.";
+                }
                 else if (check.tracking == TrackingMode.NeedsReview)
                 {
                     row.kind = ProcedureCoverageKind.Unsupported;
@@ -92,4 +96,3 @@ namespace SimulationFidelity
         }
     }
 }
-#endif

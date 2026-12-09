@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Text.RegularExpressions;
 
@@ -29,4 +28,3 @@ namespace SimulationFidelity
         }
     }
 }
-#endif

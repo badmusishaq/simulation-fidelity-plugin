@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -127,6 +126,7 @@ namespace SimulationFidelity
             public List<TesterAssessment> assessments = new List<TesterAssessment>();
             public OutcomeOccurrence[] occurrences;
             public bool resetWindow;
+            public string supportStatus, supportReason;
         }
 
         [Serializable] public sealed class OutcomeOccurrence
@@ -358,7 +358,8 @@ namespace SimulationFidelity
                     results.Add(new ReportObservation($"{Describe(check)} · {(issues.Count == 0 ? "Configuration valid." : string.Join(". ", issues))}", issues.Count == 0 ? "pass" : "fail"));
                     continue;
                 }
-                if ((check.observedDirection == 0 || check.expectationReviewed) && !report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe))
+                bool missingMethodAdapter = !string.IsNullOrEmpty(check.methodTrigger) && report.connections.Exists(connection => connection.source == check.trigger && !connection.observedByProbe);
+                if ((check.observedDirection == 0 || check.expectationReviewed) && !report.connections.Exists(connection => connection.source == check.trigger && connection.observedByProbe) && !missingMethodAdapter)
                     issues.Add("Trigger is missing or unsupported");
                 if (check.tracking == TrackingMode.NoCode ? ResolveNoCodeReader(check, true) == null : check.observedDirection == 0 ? ResolveReader(check, configurationOnly: true) == null : DirectField(check).field == null)
                     issues.Add("Outcome target or boolean member could not be resolved");
@@ -394,8 +395,14 @@ namespace SimulationFidelity
                     if (!group.Any(item => ParticipantIssues(item).Count == 0))
                         issues.Add($"No configured participant satisfies alternative group {group.Key}");
                 bool valid = issues.Count == 0;
-                results.Add(new ReportObservation($"{Describe(check)} · {(valid ? "Configuration valid." : string.Join(". ", issues) + ".")}",
-                    valid ? "pass" : "fail"));
+                if (missingMethodAdapter)
+                {
+                    var outcome = report.outcomes[Array.IndexOf(this.checks, check)];
+                    outcome.supportStatus = "unsupported";
+                    outcome.supportReason = "The runtime assembly lacks required method-observation hooks; no automatic execution claim.";
+                }
+                results.Add(new ReportObservation($"{Describe(check)} · {(valid ? missingMethodAdapter ? "Method observation unavailable; unsupported, not a configuration failure." : "Configuration valid." : string.Join(". ", issues) + ".")}",
+                    valid ? missingMethodAdapter ? "untested" : "pass" : "fail"));
             }
             return results.ToArray();
         }
@@ -823,6 +830,7 @@ namespace SimulationFidelity
                 AnimatorControllerParameter[] parameters;
                 if (configurationOnly)
                 {
+#if UNITY_EDITOR
                     var controller = animator.runtimeAnimatorController;
                     while (controller is AnimatorOverrideController overrides)
                         controller = overrides.runtimeAnimatorController;
@@ -830,6 +838,9 @@ namespace SimulationFidelity
                         parameters = asset.parameters;
                     else
                         return null;
+#else
+                    parameters = animator.parameters;
+#endif
                 }
                 else
                     parameters = animator.parameters;
@@ -975,4 +986,3 @@ namespace SimulationFidelity
         }
     }
 }
-#endif

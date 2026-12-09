@@ -30,6 +30,10 @@ namespace SimulationFidelity
             bool android = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android;
             using (new EditorGUI.IndentLevelScope())
             {
+                prepareGameplayProcedures = EditorGUILayout.ToggleLeft("Tester-led gameplay capture", prepareGameplayProcedures);
+                EditorGUILayout.LabelField("Exports the selected profile's gameplay checks and weights. Finish in the player; unsupported checks remain explicit.", EditorStyles.wordWrappedMiniLabel);
+                using (new EditorGUI.DisabledScope(EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64))
+                    if (GUILayout.Button("Build and test desktop gameplay")) RunDesktopGameplayCapture(target);
                 using (new EditorGUI.DisabledScope(!android || !XfamWeightPresets.IsValid(projectProfile.weights)))
                 {
                     if (GUILayout.Button("Build and test on connected Android phone"))
@@ -95,6 +99,28 @@ namespace SimulationFidelity
                     throw new IOException("The Android report does not match this run.");
                 report.emulatorDetected |= !physical;
                 StoreDeviceCapture(JsonUtility.ToJson(report), profile);
+                if (prepareGameplayProcedures)
+                {
+                    message = "Android companion capture imported. Gameplay is recording: play the route, then tap Finish gameplay in the player. Waiting for automatic import…";
+                    Repaint();
+                    double deadline = EditorApplication.timeSinceStartup + 1800;
+                    while (EditorApplication.timeSinceStartup < deadline)
+                    {
+                        await Task.Delay(1000);
+                        if (this == null) return;
+                        string completed = await Task.Run(() => tool.ReadCurrentGameplayCapture(serial, identifier, token));
+                        if (!completed.StartsWith("{", StringComparison.Ordinal)) continue;
+                        DevicePerformanceCapture.Report candidate;
+                        try { candidate = JsonUtility.FromJson<DevicePerformanceCapture.Report>(completed); } catch (ArgumentException) { continue; }
+                        if (candidate?.captureToken != token || !HasCompletedGameplayCapture(candidate)) continue;
+                        candidate.emulatorDetected |= !physical;
+                        StoreDeviceCapture(JsonUtility.ToJson(candidate), profile);
+                        message = "Android gameplay report imported using shared procedural scoring.";
+                        return;
+                    }
+                    message = "Gameplay capture wait expired. Import the report manually when finished.";
+                    return;
+                }
                 message = physical ? "Android phone capture imported." : "Android emulator startup capture imported.";
             }
             catch (Exception exception)
@@ -220,6 +246,12 @@ namespace SimulationFidelity
                     replay.backend == ReplayBackend.InputSystem && ProjectTimingProbe.MatchesTarget(replay, interactionTarget) &&
                     replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
                     Positive(replay.maximumResponseMilliseconds)).ToArray();
+            SynchronizeProcedureProfile();
+            if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) throw new OperationCanceledException("Device capture preparation cancelled.");
+            settings.procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration());
+            settings.procedureChecks = JsonUtility.FromJson<GameplayOutcomeConfiguration>(settings.procedureDefinition).checks;
+            settings.xfamWeights = new[] { profile.weights.x,profile.weights.y,profile.weights.z,profile.weights.w };
+            settings.testerLedProcedures = prepareGameplayProcedures;
             settings.unverifiedTargetInputRoutes = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
                 .Select(replay => replay.GameplayRoute).Distinct(StringComparer.Ordinal)
@@ -349,13 +381,7 @@ namespace SimulationFidelity
             };
             if (report.geometryWeight <= 0)
                 performance.observations = performance.observations.Take(1).ToArray();
-            var procedure = new ScoredCheck("Required activation milestones occur in order on the player.");
-            if (targetMatches && !report.emulatorDetected && report.milestoneCount > 0 &&
-                (report.milestoneEvidenceStatus == "pass" || report.milestoneEvidenceStatus == "fail"))
-                procedure.Record(report.milestonesInOrder == report.milestoneCount,
-                    (float)report.milestonesInOrder / report.milestoneCount,
-                    $"{report.milestonesInOrder}/{report.milestoneCount} activation milestones observed in order.");
-            else procedure.observed = "Activation transitions/order were not verified. Initial active states and legacy snapshots cannot establish execution.";
+            var procedure = SharedPlayerProcedure(report);
             var interaction = new ScoredCheck("Required input reaches a gameplay response on the selected target.");
             interaction.observed = "No compatible configured player gameplay response has been verified.";
             if (targetMatches && report.missingTargetInputRoutes != null && report.missingTargetInputRoutes.Length > 0)
@@ -380,7 +406,8 @@ namespace SimulationFidelity
                 interaction.observations = (interaction.observations ?? Array.Empty<ReportObservation>()).Concat(
                     report.unverifiedTargetInputRoutes.Select(route =>
                         new ReportObservation($"Needs a compatible runnable gameplay replay · {route}", "untested"))).ToArray();
-            DrawPlayerXfam(projectProfile.weights, report, visual, interaction, procedure, performance, dimension =>
+            var weights = report.xfamWeights?.Length == 4 ? new Vector4(report.xfamWeights[0],report.xfamWeights[1],report.xfamWeights[2],report.xfamWeights[3]) : projectProfile.weights;
+            DrawPlayerXfam(weights, report, visual, interaction, procedure, performance, dimension =>
             {
                 if (dimension == 0)
                 {
@@ -389,6 +416,8 @@ namespace SimulationFidelity
                 }
                 if (dimension == 3)
                     DrawPlayerPerformance(report, renderedGeometry);
+                if (dimension == 2 && report.gameplayProcedure != null)
+                    DrawGameplayProcedureCapture(report.gameplayProcedure, readOnly: true);
             });
             if (targetMatches && !report.emulatorDetected && report.visualOutput?.frames == VisualOutputCapture.ExpectedFrames &&
                 report.visualOutput.rasterScale > 0 &&

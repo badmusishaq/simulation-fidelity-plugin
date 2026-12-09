@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Linq;
 using UnityEngine;
@@ -30,4 +29,3 @@ namespace SimulationFidelity
             (string)attribute.ConstructorArguments[0].Value == "XFAM.MethodInstrumentation");
     }
 }
-#endif
