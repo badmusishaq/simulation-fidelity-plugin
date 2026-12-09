@@ -243,7 +243,7 @@ namespace SimulationFidelity
                 profile.checklist?.Interactions ?? Array.Empty<MovementReplay>(), interactionTarget, touchCandidate);
             settings.playerInteractions = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery &&
-                    replay.backend == ReplayBackend.InputSystem && ProjectTimingProbe.MatchesTarget(replay, interactionTarget) &&
+                    (replay.backend == ReplayBackend.InputSystem || prepareGameplayProcedures && replay.backend == ReplayBackend.WindowsKeyboard) && ProjectTimingProbe.MatchesTarget(replay, interactionTarget) &&
                     replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
                     Positive(replay.maximumResponseMilliseconds)).ToArray();
             SynchronizeProcedureProfile();
@@ -252,6 +252,8 @@ namespace SimulationFidelity
             settings.procedureChecks = JsonUtility.FromJson<GameplayOutcomeConfiguration>(settings.procedureDefinition).checks;
             settings.xfamWeights = new[] { profile.weights.x,profile.weights.y,profile.weights.z,profile.weights.w };
             settings.testerLedProcedures = prepareGameplayProcedures;
+            settings.requiredInteractionRoutes=(profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
+                .Where(replay=>replay!=null && replay.expectation!=ReplayExpectation.InputDelivery).Select(replay=>replay.GameplayRoute).Distinct(StringComparer.Ordinal).ToArray();
             settings.unverifiedTargetInputRoutes = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
                 .Select(replay => replay.GameplayRoute).Distinct(StringComparer.Ordinal)
@@ -406,6 +408,8 @@ namespace SimulationFidelity
                 interaction.observations = (interaction.observations ?? Array.Empty<ReportObservation>()).Concat(
                     report.unverifiedTargetInputRoutes.Select(route =>
                         new ReportObservation($"Needs a compatible runnable gameplay replay · {route}", "untested"))).ToArray();
+            if(targetMatches && report.testerLedInteractions)
+                interaction=TesterInteractionCapture.ScorePlayer(report);
             var weights = report.xfamWeights?.Length == 4 ? new Vector4(report.xfamWeights[0],report.xfamWeights[1],report.xfamWeights[2],report.xfamWeights[3]) : projectProfile.weights;
             DrawPlayerXfam(weights, report, visual, interaction, procedure, performance, dimension =>
             {

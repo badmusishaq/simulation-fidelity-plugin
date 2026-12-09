@@ -61,10 +61,14 @@ namespace SimulationFidelity
         private Func<bool> ready;
         private string notice;
         private int sleepTimeout;
+        private TesterInteractionCapture interactions;
+        internal PlayerInputObservation[] InteractionEvidence => interactions?.Snapshot();
         internal void Configure(DevicePerformanceSettings profile, Action<GameplayProcedureTrace.Capture> saveCapture, Func<bool> companionReady)
         {
             settings=profile;save=saveCapture;ready=companionReady;
             session=new ProcedureCaptureSession(settings);
+            interactions=gameObject.AddComponent<TesterInteractionCapture>();
+            interactions.Configure(settings.scenePath,settings.playerInteractions);
             sleepTimeout=Screen.sleepTimeout;Screen.sleepTimeout=SleepTimeout.NeverSleep;
             SceneManager.sceneUnloaded += Unloaded;
             session.Sample(SceneManager.GetActiveScene());
@@ -77,7 +81,7 @@ namespace SimulationFidelity
         }
         private void Finish()
         {
-            try { var capture=session.Finish();save(capture);session.Dispose();session=null;notice="XFAM gameplay saved. Return to Unity to review the imported report.";
+            try { var capture=session.Finish();save(capture);interactions.enabled=false;session.Dispose();session=null;notice="XFAM gameplay saved. Return to Unity to review the imported report.";
                 Screen.sleepTimeout=sleepTimeout; }
             catch(Exception error) { notice=error.Message;Debug.LogException(error); }
         }
@@ -86,6 +90,7 @@ namespace SimulationFidelity
             if (settings == null) return;
             GUILayout.BeginArea(new Rect(10,10,Mathf.Min(Screen.width-20,620),150),GUI.skin.box);
             GUILayout.Label(session != null ? $"XFAM tester-led gameplay · attempt {session.Attempt} · {session.Progress}" : notice);
+            if(session!=null)GUILayout.Label(interactions.Progress);
             if (session != null)
             {
                 if (ready()) { if(GUILayout.Button("Finish gameplay and save report (F8)",GUILayout.Height(40))) Finish(); }

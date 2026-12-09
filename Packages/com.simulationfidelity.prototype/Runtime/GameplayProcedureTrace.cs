@@ -32,6 +32,8 @@ namespace SimulationFidelity
         [Serializable]
         public sealed class Capture
         {
+            public PlayerInputObservation[] testerInteractionObservations;
+            public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
             public string scene, capturedUtc;
             public string interruption;
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;

@@ -34,6 +34,8 @@ namespace SimulationFidelity
             public ReportObservation[] inputObservations;
             public bool generateBaseline, captureGameplayProcedure;
             public GameplayProcedureTrace.OutcomeCheck[] gameplayOutcomes;
+            public MovementReplay[] testerInteractions;
+            public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
             public ProcedureStep[] procedureSteps;
             public bool scoreVisualGeometry;
             public bool requiresPlayerCapture;
@@ -160,6 +162,7 @@ namespace SimulationFidelity
         private UnityEngine.SceneManagement.Scene gameplayAttemptScene;
         private int resumeGameplayAfterFrame;
         private bool gameplayReportSaved;
+        private TesterInteractionCapture testerInteractionCapture;
 
         private IEnumerator CaptureGameplayProcedure(ProjectRun run)
         {
@@ -169,6 +172,11 @@ namespace SimulationFidelity
             if (string.IsNullOrEmpty(run.scenePath)) run.scenePath = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
             bool testerLed = (run.procedureSteps?.Length ?? 0) == 0;
             if (testerLed) DontDestroyOnLoad(gameObject);
+            if(testerLed)
+            {
+                testerInteractionCapture=gameObject.AddComponent<TesterInteractionCapture>();
+                testerInteractionCapture.Configure(run.scenePath,run.testerInteractions);
+            }
             UnityEngine.SceneManagement.SceneManager.sceneUnloaded += GameplaySceneUnloaded;
             BeginGameplayAttempt(UnityEngine.SceneManagement.SceneManager.GetSceneByPath(run.scenePath));
             if (!testerLed)
@@ -238,6 +246,12 @@ namespace SimulationFidelity
             if (gameplayAttempts.Count == 0) return;
             var report = GameplayCaptureHistory.Combine(gameplayAttempts);
             report.interruption = interruption;
+            if(testerInteractionCapture!=null)
+            {
+                report.testerInteractionObservations=testerInteractionCapture.Snapshot();
+                report.testerInteractionRoutes=activeGameplayRun.testerInteractionRoutes;
+                report.missingTesterInteractionRoutes=activeGameplayRun.missingTesterInteractionRoutes;
+            }
             string key = GameplayProcedureTrace.ReportKey + activeGameplayRun.profileId;
             FidelityReportPersistence.EnsureLoaded(activeGameplayRun.profileId);
             if (!gameplayReportSaved)

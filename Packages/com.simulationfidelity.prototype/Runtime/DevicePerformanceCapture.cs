@@ -44,6 +44,8 @@ namespace SimulationFidelity
             public GameplayProcedureTrace.Capture gameplayProcedure;
             public string procedureDefinition;
             public float[] xfamWeights;
+            public bool testerLedInteractions;
+            public string[] requiredInteractionRoutes;
         }
 
 #if DEVELOPMENT_BUILD && !UNITY_EDITOR
@@ -302,6 +304,11 @@ namespace SimulationFidelity
         {
             if (lastReport == null || string.IsNullOrEmpty(reportPath)) throw new InvalidOperationException("Wait for companion measurements before finishing gameplay capture.");
             lastReport.gameplayProcedure = capture;
+            lastReport.testerLedInteractions=true;
+            lastReport.requiredInteractionRoutes=settings.requiredInteractionRoutes;
+            lastReport.inputObservations=procedures.InteractionEvidence;
+            lastReport.unverifiedTargetInputRoutes=Array.FindAll(settings.requiredInteractionRoutes ?? Array.Empty<string>(),
+                route=>!Array.Exists(lastReport.inputObservations ?? Array.Empty<PlayerInputObservation>(),row=>row.route==route && (row.status=="pass" || row.status=="fail")));
             lastReport.timestamp = DateTime.UtcNow.ToString("O");
             File.WriteAllText(reportPath, JsonUtility.ToJson(lastReport, true));
             notice = "Gameplay capture saved with shared procedural scoring.";

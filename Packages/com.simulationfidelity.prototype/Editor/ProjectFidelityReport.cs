@@ -145,7 +145,19 @@ namespace SimulationFidelity
                 if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
                     run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
                     gameplay.procedureDefinition == JsonUtility.ToJson(CurrentOutcomeConfiguration()))
+                {
                     run.result.procedural = gameplay.procedural;
+                    if(gameplay.testerInteractionObservations!=null)
+                        run.result.interaction=TesterInteractionCapture.Score(gameplay.testerInteractionObservations,gameplay.testerInteractionRoutes,gameplay.missingTesterInteractionRoutes);
+                    string combined=JsonUtility.ToJson(run);
+                    if(SessionState.GetString(ProjectTimingProbe.ProjectResultKey,"")!=combined)
+                    {
+                        SessionState.SetString(ProjectTimingProbe.ProjectResultKey,combined);
+                        FidelityReportPersistence.SaveSession(ProcedureProfileId);
+                    }
+                    if(gameplay.testerInteractionObservations!=null)
+                        DrawReportText($"Combined report: interaction/procedural capture {FormatLocalReportTime(gameplay.capturedUtc)}; visual/performance use the existing project-profile run.",false);
+                }
                 DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
                 {
                     if (dimension == 0)
@@ -737,6 +749,12 @@ namespace SimulationFidelity
                     editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
                     procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration())
                 };
+                var interactionTarget=ResolveInteractionTarget(target,projectProfile.mobileInputRequirement);
+                var configured=projectProfile.checklist?.Interactions ?? Array.Empty<MovementReplay>();
+                run.testerInteractions=configured.Where(check=>check!=null && check.expectation!=ReplayExpectation.InputDelivery &&
+                    ProjectTimingProbe.MatchesTarget(check,interactionTarget) && check.HasSupportedInputSyntax).ToArray();
+                run.testerInteractionRoutes=configured.Where(check=>check!=null && check.expectation!=ReplayExpectation.InputDelivery).Select(check=>check.GameplayRoute).Distinct().ToArray();
+                run.missingTesterInteractionRoutes=ProjectTimingProbe.MissingTargetInputRoutes(configured,interactionTarget,false);
                 SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
                 {
                     SessionState.SetString(ProjectTimingProbe.ProjectRunKey, JsonUtility.ToJson(run));
@@ -834,6 +852,12 @@ namespace SimulationFidelity
             DrawObservation($"Captured {FormatLocalReportTime(capture.capturedUtc)} (local time) · {capture.events.Sum(entry => Math.Max(1, entry.count))} event observations", false);
             DrawEvidenceCoverage(capture);
             DrawProcedureCoverageBreakdown(capture);
+            if(capture.testerInteractionObservations!=null)
+            {
+                var interaction=TesterInteractionCapture.Score(capture.testerInteractionObservations,capture.testerInteractionRoutes,capture.missingTesterInteractionRoutes);
+                DrawReportText("Tester-led Interaction Fidelity · "+(interaction.HasScore ? $"{interaction.score*100:F2}/100" : "Pending"),IsFailure(interaction.status));
+                foreach(var row in interaction.observations)DrawObservation(row);
+            }
             using (new EditorGUI.DisabledScope(EditorApplication.isPlaying || readOnly))
                 if (GUILayout.Button("Assess unverified behaviours… (manual evidence)"))
                     ProcedureAssessmentWindow.Open(capture, updated =>

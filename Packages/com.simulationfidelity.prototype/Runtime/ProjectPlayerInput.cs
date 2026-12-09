@@ -165,7 +165,7 @@ namespace SimulationFidelity
     [Serializable]
     public sealed class PlayerInputObservation
     {
-        public string label, detail, status;
+        public string label, detail, status, route;
         public float score;
 
         internal static IEnumerator Measure(UnityEngine.SceneManagement.Scene scene, MovementReplay replay,
