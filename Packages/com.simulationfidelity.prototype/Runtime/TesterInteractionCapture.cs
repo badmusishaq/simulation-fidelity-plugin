@@ -18,6 +18,8 @@ namespace SimulationFidelity
             public Vector3 previous, origin;
             public Quaternion previousRotation, rotation;
             public double previousTime, started, latency;
+            public double inputEarliest,inputLatest,responseEarliest,responseLatest;
+            public string timingSource;
             public float quiet, baseline, peak;
             public bool pressed, running, blocked;
             public int attempts;
@@ -25,13 +27,17 @@ namespace SimulationFidelity
         }
         private Window[] windows = Array.Empty<Window>();
         private string scenePath;
+        private InteractionInputClock inputClock;
         public void Configure(string scene, MovementReplay[] checks)
         {
             scenePath=scene;
             windows=(checks ?? Array.Empty<MovementReplay>()).Where(c=>c!=null && c.expectation!=ReplayExpectation.InputDelivery).Select(c=>new Window {
-                check=c, result=new PlayerInputObservation { label=$"{c.name} · {c.targetPath} · {c.input}",route=c.GameplayRoute,
+                check=c, result=new PlayerInputObservation { label=$"{c.name} · {c.targetPath} · {c.input}",route=c.GameplayRoute,actionRoute=c.ActionRoute,
                     status="untested",detail="No isolated tester input and response observed yet." } }).ToArray();
+            inputClock?.Dispose();inputClock=new InteractionInputClock(windows.Select(w=>w.check));
         }
+        private void OnDestroy()=>inputClock?.Dispose();
+        private void OnDisable()=>inputClock?.Dispose();
         public PlayerInputObservation[] Snapshot() => windows.Select(w=>JsonUtility.FromJson<PlayerInputObservation>(JsonUtility.ToJson(w.result))).ToArray();
         public string Progress => $"Interaction responses · {windows.Count(w=>w.result.status=="pass" || w.result.status=="fail")}/{windows.Length} bindings measured";
         private void LateUpdate() => Sample(SceneManager.GetActiveScene(),Time.realtimeSinceStartupAsDouble,Application.isFocused);
@@ -55,21 +61,29 @@ namespace SimulationFidelity
                 bool overlap=windows.Where((other,j)=>j!=i && states[j]==1 && other.check.targetPath==c.targetPath && other.check.expectation==c.expectation)
                     .Any(other=>other.check.input!=c.input);
                 if(overlap) { w.running=false;w.blocked=true;w.quiet=0; }
-                if(down && !w.pressed && !overlap && w.quiet>=.12f && InteractionResponseScore.StableBaseline(w.baseline,c.minimumDistance))
+                if(c.responsePhase!=InteractionResponsePhase.Press)
+                {
+                    SamplePhase(w,now,down,overlap,frameChange);
+                    w.pressed=down;w.previous=w.target.position;w.previousRotation=w.target.rotation;w.previousTime=now;
+                    continue;
+                }
+                if(((down && !w.pressed)||inputClock.HasEdge(c,true,w.previousTime,now)) && !overlap && w.quiet>=.12f && InteractionResponseScore.StableBaseline(w.baseline,c.minimumDistance))
                 {
                     w.running=true;w.blocked=false;w.origin=w.previous;w.rotation=w.previousRotation;
                     w.started=w.previousTime;w.peak=0;w.latency=double.PositiveInfinity;
+                    inputClock.Bounds(c,true,w.previousTime,now,out w.inputEarliest,out w.inputLatest,out w.timingSource);
                 }
                 if(w.running)
                 {
                     w.peak=Mathf.Max(w.peak,Mathf.Max(0,Change(w,w.origin,w.rotation)-w.baseline));
-                    if(w.peak>=Mathf.Min(.005f,c.minimumDistance) && double.IsPositiveInfinity(w.latency))w.latency=Math.Max(.001,(now-w.started)*1000);
+                    if(w.peak>=Mathf.Min(.005f,c.minimumDistance) && double.IsPositiveInfinity(w.latency))
+                    {w.latency=Math.Max(.001,(now-w.started)*1000);w.responseEarliest=w.previousTime;w.responseLatest=now;}
                     if(!down || now-w.started>=Mathf.Max(.05f,c.holdSeconds))
                     {
-                        string status=InteractionResponseScore.Evaluate(c,true,true,w.baseline,w.peak,w.latency,out float score);
-                        w.result.score=(w.result.score*w.attempts+score)/(w.attempts+1);
-                        w.result.status=w.result.status=="fail" || status=="fail" ? "fail" : status;
-                        w.attempts++;w.result.detail=$"Tester-led · {w.attempts} isolated attempts; latest {status}. Baseline {w.baseline:F3}; response {w.peak:F3}/{c.minimumDistance:F3}; onset {(double.IsInfinity(w.latency)?"not observed":w.latency.ToString("F1")+" ms")}. Latency is bounded by frame sampling; input/response correlation is not proof of script-level causation.";
+                        bool responded=!double.IsPositiveInfinity(w.latency);
+                        var timing=InteractionTimingEvidence.Evaluate(c,w.inputEarliest,w.inputLatest,responded?w.responseEarliest:now,responded?w.responseLatest:now,
+                            responded?Mathf.Clamp01(w.peak/c.minimumDistance):0,w.timingSource);
+                        RecordTiming(w,timing,$"Response {w.peak:F3}/{c.minimumDistance:F3}. Input/response correlation is not proof of script-level causation.");
                         w.running=false;w.blocked=true;
                     }
                 }
@@ -83,12 +97,89 @@ namespace SimulationFidelity
                 w.pressed=down;w.previous=w.target.position;w.previousRotation=w.target.rotation;w.previousTime=now;
             }
         }
+        private void SamplePhase(Window w,double now,bool down,bool overlap,float frameChange)
+        {
+            var c=w.check;double dt=Math.Max(.000001,now-w.previousTime);
+            float speed=Mathf.Abs(frameChange)/(float)dt;
+            if(((down&&!w.pressed)||inputClock.HasEdge(c,true,w.previousTime,now))&&!overlap&&w.quiet>=.12f)
+            {
+                w.running=true;w.blocked=false;w.peak=0;w.origin=w.previous;w.rotation=w.previousRotation;w.latency=double.PositiveInfinity;
+                inputClock.Bounds(c,true,w.previousTime,now,out w.inputEarliest,out w.inputLatest,out w.timingSource);
+                w.started=w.inputLatest;
+            }
+            if(w.running&&!overlap)
+            {
+                if(!w.blocked)w.peak=Mathf.Max(w.peak,Mathf.Max(0,Change(w,w.origin,w.rotation)));
+                if(c.responsePhase==InteractionResponsePhase.Release)
+                {
+                    if((!down&&w.pressed)||inputClock.HasEdge(c,false,w.previousTime,now))
+                    {
+                        if(w.peak<.005f){w.running=false;w.result.unexercisedAttempts++;}
+                        else {inputClock.Bounds(c,false,w.previousTime,now,out w.inputEarliest,out w.inputLatest,out w.timingSource);w.started=w.inputLatest;w.blocked=true;w.quiet=0;}
+                    }
+                    if(w.running&&w.blocked)
+                    {
+                        if(down){w.running=false;w.result.unexercisedAttempts++;return;}
+                        if(speed<=c.responseSpeedThreshold)
+                        {
+                            if(double.IsPositiveInfinity(w.latency)){w.responseEarliest=w.previousTime;w.responseLatest=now;w.latency=0;}
+                            w.quiet+=(float)dt;
+                            if(w.quiet>=.05f){RecordTiming(w,InteractionTimingEvidence.Evaluate(c,w.inputEarliest,w.inputLatest,w.responseEarliest,w.responseLatest,1,w.timingSource),"Stopping response confirmed for 50 ms.");w.running=false;}
+                        }
+                        else {w.quiet=0;w.latency=double.PositiveInfinity;}
+                    }
+                }
+                else
+                {
+                    double eligible=w.started+c.requiredHoldSeconds;
+                    if(!down){w.running=false;w.result.unexercisedAttempts++;}
+                    else if(now>=eligible&&frameChange/(float)dt>=c.responseSpeedThreshold)
+                    {
+                        RecordTiming(w,InteractionTimingEvidence.Evaluate(c,w.inputEarliest+c.requiredHoldSeconds,w.inputLatest+c.requiredHoldSeconds,
+                            Math.Max(eligible,w.previousTime),now,1,w.timingSource),"Continuing movement observed after configured hold eligibility.");w.running=false;w.blocked=true;
+                    }
+                }
+                double origin=c.responsePhase==InteractionResponsePhase.Hold?w.started+c.requiredHoldSeconds:w.started;
+                if(w.running&&(c.responsePhase==InteractionResponsePhase.Hold||w.blocked)&&now-origin>=c.responseDeadlineMilliseconds/1000)
+                {RecordTiming(w,InteractionTimingEvidence.Evaluate(c,origin,origin,now,now,0,w.timingSource),"Required response did not occur before the deadline.");w.running=false;w.blocked=true;}
+            }
+            if(!down&&!w.running&&!overlap)w.quiet=speed<=c.responseSpeedThreshold?w.quiet+(float)dt:0;
+            else if(down&&!w.running)w.quiet=0;
+        }
+        private static void RecordTiming(Window w,InteractionTimingEvidence timing,string detail)
+        {
+            InteractionTimingEvidence.Append(w.result,timing);
+            if(timing.status=="untested"){w.result.unexercisedAttempts++;if(w.attempts==0)w.result.detail="Timing inconclusive: uncertainty or invalid configuration. "+detail;return;}
+            w.result.score=(w.result.score*w.attempts+timing.score)/(w.attempts+1);w.attempts++;
+            w.result.status=w.result.status=="fail"||timing.status=="fail"?"fail":"pass";
+            w.result.detail=$"Tester-led · {w.attempts} scored {w.check.responsePhase} attempts; latest {timing.status}. "+detail;
+        }
         private static float Change(Window w,Vector3 position,Quaternion rotation) => w.check.expectation==ReplayExpectation.Rotation
             ? Quaternion.Angle(rotation,w.target.rotation) : w.check.Displacement(w.target.position-position,rotation);
         private static void Reset(Window w) { w.running=false;w.quiet=0;w.pressed=true;w.target=null; }
         internal static bool Read(MovementReplay replay,out bool supported)
         {
-            supported=false; string path=replay.input;
+            supported=false; string path=ControlPath(replay);
+            if(path==null)return false;
+            try
+            {
+                using(var controls=InputSystem.FindControls(path))
+                {
+                    supported=controls.Count>0;
+                    foreach(var control in controls)
+                    {
+                        if(control is ButtonControl button && button.isPressed)return true;
+                        if(control is AxisControl axis && (replay.backend==ReplayBackend.WindowsMouse ? Mathf.Abs(axis.ReadValue()) : axis.ReadValue()*Mathf.Sign(replay.controlValue.x))>.1f)return true;
+                        if(control is Vector2Control vector && Vector2.Dot(vector.ReadValue(),replay.controlValue.normalized)>.1f)return true;
+                    }
+                }
+            }
+            catch(ArgumentException) { supported=false; }
+            return false;
+        }
+        internal static string ControlPath(MovementReplay replay)
+        {
+            string path=replay.input;
             if(replay.backend==ReplayBackend.WindowsKeyboard)
             {
                 string key=(path??"").Replace(" ","").ToLowerInvariant();
@@ -107,25 +198,11 @@ namespace SimulationFidelity
                     case "mouse delta x":path="<Mouse>/delta/x";break;
                     case "mouse delta y":path="<Mouse>/delta/y";break;
                     case "mouse scroll":path="<Mouse>/scroll/y";break;
-                    default:return false;
+                    default:return null;
                 }
             }
-            else if(replay.backend!=ReplayBackend.InputSystem)return false;
-            try
-            {
-                using(var controls=InputSystem.FindControls(path))
-                {
-                    supported=controls.Count>0;
-                    foreach(var control in controls)
-                    {
-                        if(control is ButtonControl button && button.isPressed)return true;
-                        if(control is AxisControl axis && (replay.backend==ReplayBackend.WindowsMouse ? Mathf.Abs(axis.ReadValue()) : axis.ReadValue()*Mathf.Sign(replay.controlValue.x))>.1f)return true;
-                        if(control is Vector2Control vector && Vector2.Dot(vector.ReadValue(),replay.controlValue.normalized)>.1f)return true;
-                    }
-                }
-            }
-            catch(ArgumentException) { supported=false; }
-            return false;
+            else if(replay.backend!=ReplayBackend.InputSystem)return null;
+            return path;
         }
         public static ScoredCheck ScorePlayer(DevicePerformanceCapture.Report report)
         {
@@ -148,10 +225,17 @@ namespace SimulationFidelity
             else
             {
                 var measured=rows.Where(r=>requiredRoutes.Contains(r.route) && (r.status=="pass" || r.status=="fail")).ToArray();
-                float routeAverage=requiredRoutes.Average(route=>measured.Where(r=>r.route==route).Average(r=>r.score));
-                result.Record(measured.All(r=>r.status=="pass"),routeAverage,"Same tester-led response evaluator in Editor and player; logical routes have equal weight, alternative bindings retain separate evidence, and failed attempts remain visible.");
+                float routeAverage=MeasuredMean(measured);
+                result.Record(measured.All(r=>r.status=="pass"),routeAverage,"Same tester-led response evaluator in Editor and player; logical actions have equal weight, response phases share their action's weight, alternative bindings retain separate evidence, and failed attempts remain visible.");
+            }
+            if(!result.HasScore)
+            {
+                var measured=rows.Where(r=>requiredRoutes.Contains(r.route)&&(r.status=="pass"||r.status=="fail")).GroupBy(r=>r.route).ToArray();
+                if(measured.Length>0)result.observed+=$" Measured subset mean {MeasuredMean(measured.SelectMany(g=>g).ToArray())*100:F2}/100; excludes unmeasured routes and is not the complete Interaction Fidelity score.";
             }
             result.observations=rows.Select(r=>new ReportObservation(r.label+" · "+r.ReportDetail,r.status)).ToArray();return result;
         }
+        private static float MeasuredMean(PlayerInputObservation[] rows)=>rows.GroupBy(row=>string.IsNullOrEmpty(row.actionRoute)?row.route:row.actionRoute)
+            .Average(action=>action.GroupBy(row=>row.route).Average(phase=>phase.Average(row=>row.score)));
     }
 }

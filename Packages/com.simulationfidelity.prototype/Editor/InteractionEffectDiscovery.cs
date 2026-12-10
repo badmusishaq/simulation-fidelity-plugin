@@ -38,6 +38,7 @@ namespace SimulationFidelity
                     foreach(string input in bindings.Distinct())
                     {
                         var signal=new Signal {provider=provider,member=member,binding=Delivery(PathOf(provider),member??"Direct input",input)};
+                        if(read.Value.Contains("KeyUp")||read.Value.Contains("ButtonUp"))signal.binding.responsePhase=InteractionResponsePhase.Release;
                         var found=new List<InteractionEffect>();
                         foreach(var consumer in owners)
                         {

@@ -808,6 +808,8 @@ namespace SimulationFidelity
 
         private IEnumerator MeasureInteraction(MovementReplay replay, ScoredCheck result)
         {
+            if(replay.responsePhase!=InteractionResponsePhase.Press)
+            {result.observed="Release and hold timing require tester-led capture; replay delivery does not verify these phases.";yield break;}
             if (replay.backend == ReplayBackend.Unavailable)
             {
                 result.observed = "Binding discovered. No replay driver supports this input.";

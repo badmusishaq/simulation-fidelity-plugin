@@ -245,6 +245,10 @@ namespace SimulationFidelity
                         entry.FindPropertyRelative(nameof(MovementReplay.holdSeconds)).floatValue = candidate.holdSeconds;
                         entry.FindPropertyRelative(nameof(MovementReplay.minimumDistance)).floatValue = 0.25f;
                         entry.FindPropertyRelative(nameof(MovementReplay.maximumResponseMilliseconds)).floatValue = 250;
+                        entry.FindPropertyRelative(nameof(MovementReplay.responsePhase)).enumValueIndex = (int)InteractionResponsePhase.Press;
+                        entry.FindPropertyRelative(nameof(MovementReplay.responseDeadlineMilliseconds)).floatValue = 1000;
+                        entry.FindPropertyRelative(nameof(MovementReplay.requiredHoldSeconds)).floatValue = .25f;
+                        entry.FindPropertyRelative(nameof(MovementReplay.responseSpeedThreshold)).floatValue = .02f;
                     }
             }
 

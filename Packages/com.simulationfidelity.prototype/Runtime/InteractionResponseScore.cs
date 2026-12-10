@@ -14,7 +14,7 @@ namespace SimulationFidelity
             if (!StableBaseline(baseline, replay.minimumDistance) || !deliveryObservable) return "untested";
             if (!delivered || double.IsNaN(latencyMs) || latencyMs <= 0 || float.IsNaN(peak) || float.IsInfinity(peak)) return "fail";
             float distance = Mathf.Clamp01(peak / replay.minimumDistance);
-            float response = Mathf.Clamp01((float)(replay.maximumResponseMilliseconds / latencyMs));
+            float response = InteractionTimingEvidence.Credit(latencyMs,replay.maximumResponseMilliseconds,replay.responseDeadlineMilliseconds);
             score = distance * response;
             return distance == 1 && response == 1 ? "pass" : "fail";
         }

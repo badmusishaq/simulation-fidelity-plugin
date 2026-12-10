@@ -1268,7 +1268,7 @@ namespace SimulationFidelity
             Positive(checklist.milestoneTimeoutSeconds) &&
             checklist.Interactions.All(replay => replay != null && !string.IsNullOrWhiteSpace(replay.targetPath) &&
                 replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
-                Positive(replay.maximumResponseMilliseconds) && Finite(replay.controlValue.x) && Finite(replay.controlValue.y));
+                replay.ValidResponseTiming && Finite(replay.controlValue.x) && Finite(replay.controlValue.y));
 
         private static bool Positive(float value) => Finite(value) && value > 0;
     }

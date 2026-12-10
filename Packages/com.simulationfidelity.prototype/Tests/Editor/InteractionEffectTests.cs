@@ -103,7 +103,7 @@ namespace SimulationFidelity.Tests
                 ProcedureMethodEvents.Notify(receiver,"Generic::Execute",true);
                 if(change){child.transform.SetParent(root.transform);owner.ready=true;}
                 ProcedureMethodEvents.Notify(receiver,"Generic::Execute",false);
-                sample(now+1);
+                sample(now+1.1);
                 Assert.That(capture.Snapshot()[0].status,Is.EqualTo(expected));
             }
             finally{InputSystem.RemoveDevice(keyboard);UnityEngine.Object.DestroyImmediate(child);UnityEngine.Object.DestroyImmediate(other);UnityEngine.Object.DestroyImmediate(root);}

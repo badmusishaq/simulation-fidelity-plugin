@@ -197,6 +197,9 @@ namespace SimulationFidelity
             var profile = projectProfile;
             if (profile == null || profile.scene == null || profile.geometryBenchmark == null)
                 throw new InvalidOperationException("Select a profile with a saved scene.");
+            if((profile.checklist?.Interactions??Array.Empty<MovementReplay>()).Any(check=>check!=null&&!check.ValidResponseTiming) ||
+                (profile.interactionEffects??Array.Empty<InteractionEffect>()).Any(effect=>effect?.binding!=null&&!effect.binding.ValidResponseTiming))
+                throw new InvalidOperationException("Interaction timing requires a positive full-credit budget, a larger reject deadline, and positive hold duration and speed threshold. Review the profile interaction checks.");
             if (!Finite(profile.geometryPerformanceWeight) || profile.geometryPerformanceWeight < 0 || profile.geometryPerformanceWeight > 100 ||
                 !Finite(profile.maximumMissPercent) || profile.maximumMissPercent < 0 || !Finite(profile.zeroScoreMissPercent) ||
                 profile.zeroScoreMissPercent > 100 || profile.zeroScoreMissPercent <= profile.maximumMissPercent ||

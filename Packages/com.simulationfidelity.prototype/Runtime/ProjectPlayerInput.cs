@@ -12,6 +12,7 @@ namespace SimulationFidelity
     public enum MobileInputRequirement { Touch, TouchOrController, AnyConfiguredInput }
     public enum InteractionTargetKind { Default, Touch, TouchOrController, Controller, XRController }
     public enum ReplayExpectation { Movement, InputDelivery, Rotation }
+    public enum InteractionResponsePhase { Press, Release, Hold }
 
     [Serializable]
     public sealed class MovementReplay
@@ -33,6 +34,17 @@ namespace SimulationFidelity
         [Min(0.05f)] public float holdSeconds = 0.75f;
         [Min(0.001f)] public float minimumDistance = 0.25f;
         [Min(1)] public float maximumResponseMilliseconds = 250;
+        public InteractionResponsePhase responsePhase;
+        [Tooltip("Provisional reject deadline, in milliseconds. Must exceed the full-credit response budget.")]
+        [Min(1)] public float responseDeadlineMilliseconds = 1000;
+        [Tooltip("Intentional held duration before observing the continuing response; excluded from response delay.")]
+        [Min(0.05f)] public float requiredHoldSeconds = .25f;
+        [Tooltip("Movement speed threshold for continuing/stopped response, in scene units per second. Editable expectation, not an inferred physical standard.")]
+        [Min(.001f)] public float responseSpeedThreshold = .02f;
+        public bool ValidResponseTiming => InteractionTimingEvidence.Finite(maximumResponseMilliseconds) && maximumResponseMilliseconds>0 &&
+            InteractionTimingEvidence.Finite(responseDeadlineMilliseconds) && responseDeadlineMilliseconds>maximumResponseMilliseconds &&
+            InteractionTimingEvidence.Finite(requiredHoldSeconds) && requiredHoldSeconds>0 &&
+            InteractionTimingEvidence.Finite(responseSpeedThreshold) && responseSpeedThreshold>0;
 
 #if UNITY_EDITOR
         public bool HasSupportedInputSyntax
@@ -50,7 +62,8 @@ namespace SimulationFidelity
             }
         }
 
-        public string BindingIdentity =>
+        public string BindingIdentity => BaseBindingIdentity + (responsePhase==InteractionResponsePhase.Press ? "" : "|"+responsePhase);
+        private string BaseBindingIdentity =>
             backend == ReplayBackend.WindowsKeyboard && ProjectReplayKeyboard.TryVirtualKey(input, out byte code)
                 ? $"keyboard|{targetPath}|{code}"
                 : FormattableString.Invariant($"{(backend == ReplayBackend.InputSystem ? "device" : backend.ToString())}|{targetPath}|{input}|{controlValue.x:R}|{controlValue.y:R}");
@@ -63,8 +76,10 @@ namespace SimulationFidelity
             HasLayout("OculusTouchController") || HasLayout("ValveIndexController") || HasLayout("ViveController"));
         internal bool IsDesktopOnly => backend == ReplayBackend.WindowsKeyboard || backend == ReplayBackend.WindowsMouse ||
             (backend == ReplayBackend.InputSystem && (HasLayout("Keyboard") || HasLayout("Mouse")));
-        public string GameplayRoute => $"{targetPath} · {expectation}" +
+        public string ActionRoute => $"{targetPath} · {expectation}" +
             (expectation == ReplayExpectation.Movement ? $" · {measure}" : "");
+        public string GameplayRoute => ActionRoute +
+            (responsePhase==InteractionResponsePhase.Press ? "" : " · "+responsePhase);
 
         private bool HasLayout(string layout) => input != null && input.StartsWith($"<{layout}>", StringComparison.OrdinalIgnoreCase);
 
@@ -165,10 +180,11 @@ namespace SimulationFidelity
     [Serializable]
     public sealed class PlayerInputObservation
     {
-        public string label, detail, status, route;
+        public string label, detail, status, route, actionRoute;
         public int unexercisedAttempts;
+        public InteractionTimingEvidence[] responseTimings = new InteractionTimingEvidence[0];
         public string ReportDetail => (status=="pass" || status=="fail") && (detail??"").StartsWith("Supported but untested",StringComparison.Ordinal)
-            ? "A scored verdict was recorded earlier; a later unexercised context overwrote this legacy description. Original measurements are unchanged. Latest context: "+detail : detail;
+            ? "A scored verdict was recorded earlier; a later unexercised context overwrote this legacy description. Original measurements are unchanged. Latest context: "+detail : detail + InteractionTimingEvidence.Summary(responseTimings);
         public float score;
 
         internal static IEnumerator Measure(UnityEngine.SceneManagement.Scene scene, MovementReplay replay,
@@ -178,6 +194,8 @@ namespace SimulationFidelity
             {
                 label = $"{replay.name} · {replay.targetPath} · {replay.input}", status = "untested"
             };
+            if(replay.responsePhase!=InteractionResponsePhase.Press)
+            {result.detail="Release and hold response checks require tester-led observation; input replay alone does not verify these phases.";completed(result);yield break;}
             var item = VisualOutputCapture.FindUnique(scene, replay.targetPath);
             if (item == null || !item.activeInHierarchy)
             {

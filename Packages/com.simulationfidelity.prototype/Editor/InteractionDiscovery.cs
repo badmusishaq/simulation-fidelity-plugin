@@ -440,6 +440,27 @@ namespace SimulationFidelity
 
         internal IEnumerable<MovementReplay> ForTarget(Transform target, string path)
         {
+            var local=new HashSet<MonoBehaviour>();FindLocalSources(target,local);
+            bool continuous=local.Any(component=>
+            {
+                var script=MonoScript.FromMonoBehaviour(component);
+                return script!=null && Regex.IsMatch(Clean(script.text),@"\b(?:Move|MovePosition|SimpleMove|velocity|linearVelocity)\b");
+            });
+            foreach(var binding in ForTargetBindings(target,path))
+            {
+                yield return binding;
+                // Jump/vertical impulses and generic unknown effects do not imply stop-on-release.
+                if(!continuous || binding.measure==MovementAxis.VerticalUp || binding.measure==MovementAxis.VerticalDown)continue;
+                foreach(var phase in new[]{InteractionResponsePhase.Release,InteractionResponsePhase.Hold})
+                {
+                    var check=JsonUtility.FromJson<MovementReplay>(JsonUtility.ToJson(binding));
+                    check.responsePhase=phase;check.name+=" · "+phase;yield return check;
+                }
+            }
+        }
+
+        private IEnumerable<MovementReplay> ForTargetBindings(Transform target, string path)
+        {
             bool is2D = target.TryGetComponent<Rigidbody2D>(out _);
             var sources = new HashSet<MonoBehaviour>();
             FindLocalSources(target, sources);
