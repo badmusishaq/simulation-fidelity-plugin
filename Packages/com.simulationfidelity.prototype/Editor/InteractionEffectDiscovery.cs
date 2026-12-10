@@ -108,7 +108,7 @@ namespace SimulationFidelity
             foreach(var candidate in InputDeliveryChecks())
             {
                 if(movementBindings.Contains(candidate.input) || result.Any(r=>r.binding.BindingIdentity==candidate.BindingIdentity))continue;
-                result.Add(new InteractionEffect {id=candidate.targetPath+" · unresolved "+candidate.name+" · "+candidate.input,binding=candidate,
+                result.Add(new InteractionEffect {id=UnresolvedRouteId(candidate),binding=candidate,
                     kind=InteractionEffectKind.Unsupported,ownerPath=candidate.targetPath,reason="Binding was discovered but its gameplay effect is not supported by the current adapters.",
                     evidence=candidate.targetPath+" · "+candidate.name+" ← "+candidate.input});
             }

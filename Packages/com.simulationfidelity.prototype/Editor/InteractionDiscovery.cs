@@ -34,7 +34,7 @@ namespace SimulationFidelity
 
         internal IEnumerable<MovementReplay> InputDeliveryChecks()
         {
-            foreach (var owner in scriptsByType.SelectMany(group => group))
+            foreach (var owner in scriptsByType.SelectMany(group => group).Where(owner => owner.isActiveAndEnabled))
             {
                 string path = owner.name;
                 for (Transform parent = owner.transform.parent; parent != null; parent = parent.parent)
@@ -64,8 +64,8 @@ namespace SimulationFidelity
                 }
 
                 var script = MonoScript.FromMonoBehaviour(owner);
-                if (script == null) continue;
-                string source = script.text;
+                if (script == null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                string source = Clean(script.text);
                 foreach (Match match in DirectRead.Matches(source))
                 {
                     string key = match.Groups[1].Success ? KeyCodeName(match.Groups[1].Value) : match.Groups[2].Value;
@@ -92,6 +92,23 @@ namespace SimulationFidelity
                 }
             }
         }
+
+        internal string[] InputDiscoveryDiagnostics() => scriptsByType.SelectMany(group => group)
+            .Where(owner => !owner.isActiveAndEnabled && HasInputEvidence(owner))
+            .Select(owner => PathOf(owner) + " · " + owner.GetType().FullName +
+                " — outside active capture scope: component disabled or object inactive. Re-run discovery when enabled; this is not a measured pass.")
+            .Distinct().OrderBy(value => value, StringComparer.Ordinal).ToArray();
+
+        private static bool HasInputEvidence(MonoBehaviour owner)
+        {
+            if(owner is PlayerInput || Fields(owner.GetType()).Any(field => field.FieldType == typeof(InputAction) || field.FieldType == typeof(InputActionReference))) return true;
+            var script=MonoScript.FromMonoBehaviour(owner);
+            if(script==null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/",StringComparison.Ordinal)) return false;
+            string source=Clean(script.text);
+            return DirectRead.IsMatch(source) || LegacyRead.IsMatch(source) || PointerRead.IsMatch(source);
+        }
+
+        internal static string UnresolvedRouteId(MovementReplay binding) => binding.targetPath + " · unresolved " + binding.name;
 
         internal IEnumerable<(string input, string camera, string attachment, string item, string placement, string removal)>
             DiscoverCarryProcedures()

@@ -8,6 +8,7 @@ namespace SimulationFidelity
         public SceneAsset scene;
         public ProjectReplayChecklist checklist = new ProjectReplayChecklist();
         public InteractionEffect[] interactionEffects = new InteractionEffect[0];
+        public string[] interactionDiscoveryDiagnostics = new string[0];
         [SerializeField, HideInInspector] internal GameplayProcedureTrace.OutcomeCheck[] gameplayProcedureOutcomes;
         [SerializeField, HideInInspector] internal ProjectTimingProbe.ProcedureStep[] gameplayProcedureReplay;
         [HideInInspector] public string[] visual;
@@ -144,6 +145,7 @@ namespace SimulationFidelity
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.scene)));
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interactionEffects)),new GUIContent("Discovered interaction effects and unresolved inputs"),true);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interactionDiscoveryDiagnostics)),new GUIContent("Discovery scope diagnostics (not scored)"),true);
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.checklist)),
                 new GUIContent("Automatic checklist"), true);

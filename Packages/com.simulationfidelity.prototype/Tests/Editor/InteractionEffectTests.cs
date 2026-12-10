@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -8,10 +9,35 @@ using UnityEngine.SceneManagement;
 
 namespace SimulationFidelity.Tests
 {
-    public sealed class EffectTestOwner : MonoBehaviour { public object mode; public object held; public bool ready; }
+    public sealed class EffectTestOwner : MonoBehaviour { public object mode; public object held; public bool ready; public InputAction testAction; }
     public sealed class EffectTestMode { }
     public sealed class InteractionEffectTests
     {
+        [Test] public void AlternativeBindingsShareOneUnresolvedActionButKeepDistinctBindingEvidence()
+        {
+            var a=new MovementReplay {targetPath="Canvas",name="Navigate",input="<Keyboard>/w"};
+            var b=new MovementReplay {targetPath="Canvas",name="Navigate",input="<Gamepad>/leftStick/up"};
+            Assert.That(InteractionDiscovery.UnresolvedRouteId(a),Is.EqualTo(InteractionDiscovery.UnresolvedRouteId(b)));
+            Assert.That(a.BindingIdentity,Is.Not.EqualTo(b.BindingIdentity));
+            b.targetPath="Other Canvas";
+            Assert.That(InteractionDiscovery.UnresolvedRouteId(a),Is.Not.EqualTo(InteractionDiscovery.UnresolvedRouteId(b)));
+        }
+        [Test] public void DisabledReadersAreScopeDiagnosticsNotExecutableRequirements()
+        {
+            var item=new GameObject("Generic reader");var owner=item.AddComponent<EffectTestOwner>();
+            owner.testAction=new InputAction("Use",binding:"<Keyboard>/e");
+            try
+            {
+                var discovery=new InteractionDiscovery(new[]{item});
+                Assert.That(discovery.InputDeliveryChecks().Any(c=>c.name=="Use"),Is.True);
+                owner.enabled=false;
+                Assert.That(discovery.InputDeliveryChecks().Any(),Is.False);
+                Assert.That(discovery.InputDiscoveryDiagnostics().Single(),Does.Contain("not a measured pass"));
+                owner.enabled=true;item.SetActive(false);
+                Assert.That(discovery.InputDeliveryChecks().Any(),Is.False);
+            }
+            finally {owner.testAction.Dispose();UnityEngine.Object.DestroyImmediate(item);}
+        }
         [Test] public void PitchEvidenceCannotBeSatisfiedByYaw()
         {
             var method=typeof(InteractionEffectCapture).GetMethod("RotationChange",BindingFlags.Static|BindingFlags.NonPublic);

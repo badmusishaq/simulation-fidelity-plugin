@@ -140,15 +140,16 @@ namespace SimulationFidelity
         public static ScoredCheck Score(PlayerInputObservation[] rows,string[] requiredRoutes,string[] missingRoutes=null)
         {
             var result=new ScoredCheck("Observed tester input produces the configured gameplay response within its response budget.");
-            rows=rows ?? Array.Empty<PlayerInputObservation>();requiredRoutes=requiredRoutes ?? Array.Empty<string>();
+            rows=rows ?? Array.Empty<PlayerInputObservation>();requiredRoutes=(requiredRoutes ?? Array.Empty<string>()).Distinct().ToArray();
             if(missingRoutes?.Length>0)result.Record(false,0,"Required target input routes are missing.");
             else if(requiredRoutes.Length==0 || requiredRoutes.Any(route=>!rows.Any(r=>r.route==route && (r.status=="pass" || r.status=="fail"))))
                 result.observed=$"Incomplete interaction coverage: {requiredRoutes.Count(route=>rows.Any(r=>r.route==route && (r.status=="pass" || r.status=="fail")))}/{requiredRoutes.Length} routes measured. "+
                     $"{rows.Count(r=>r.status=="untested" && (r.detail??"").StartsWith("Unsupported",StringComparison.Ordinal))} unsupported binding observations; other unmeasured bindings remain untested. See each observation for source evidence; no final interaction score is claimed.";
             else
             {
-                var measured=rows.Where(r=>r.status=="pass" || r.status=="fail").ToArray();
-                result.Record(measured.All(r=>r.status=="pass"),measured.Average(r=>r.score),"Same tester-led response evaluator in Editor and player; failed attempts remain visible.");
+                var measured=rows.Where(r=>requiredRoutes.Contains(r.route) && (r.status=="pass" || r.status=="fail")).ToArray();
+                float routeAverage=requiredRoutes.Average(route=>measured.Where(r=>r.route==route).Average(r=>r.score));
+                result.Record(measured.All(r=>r.status=="pass"),routeAverage,"Same tester-led response evaluator in Editor and player; logical routes have equal weight, alternative bindings retain separate evidence, and failed attempts remain visible.");
             }
             result.observations=rows.Select(r=>new ReportObservation(r.label+" · "+r.ReportDetail,r.status)).ToArray();return result;
         }

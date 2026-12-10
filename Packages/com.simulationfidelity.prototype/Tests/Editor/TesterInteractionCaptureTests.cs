@@ -8,6 +8,15 @@ namespace SimulationFidelity.Tests
 {
     public sealed class TesterInteractionCaptureTests
     {
+        [Test] public void AlternativeBindingCountCannotOverweightLogicalRoute()
+        {
+            var rows=new[]{new PlayerInputObservation {route="look",status="pass",score=1},
+                new PlayerInputObservation {route="look",status="pass",score=1},
+                new PlayerInputObservation {route="use",status="fail",score=0}};
+            var result=TesterInteractionCapture.Score(rows,new[]{"look","use","look"});
+            Assert.That(result.score,Is.EqualTo(.5f));
+            Assert.That(result.status,Is.EqualTo("fail"));
+        }
         [TestCase(true,false,"pass")]
         [TestCase(false,false,"untested")]
         [TestCase(true,true,"untested")]
