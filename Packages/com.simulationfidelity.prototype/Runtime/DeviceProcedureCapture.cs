@@ -84,7 +84,7 @@ namespace SimulationFidelity
         }
         private void Finish()
         {
-            try { var capture=session.Finish();save(capture);interactions.enabled=false;session.Dispose();session=null;notice="XFAM gameplay saved. Return to Unity to review the imported report.";
+            try { var capture=session.Finish();save(capture);interactions.enabled=false;effects.Stop();session.Dispose();session=null;notice="XFAM gameplay saved. Return to Unity to review the imported report.";
                 Screen.sleepTimeout=sleepTimeout; }
             catch(Exception error) { notice=error.Message;Debug.LogException(error); }
         }
@@ -94,6 +94,7 @@ namespace SimulationFidelity
             GUILayout.BeginArea(new Rect(10,10,Mathf.Min(Screen.width-20,620),150),GUI.skin.box);
             GUILayout.Label(session != null ? $"XFAM tester-led gameplay · attempt {session.Attempt} · {session.Progress}" : notice);
             if(session!=null)GUILayout.Label(interactions.Progress);
+            if(session!=null)GUILayout.Label(effects.Progress);
             if (session != null)
             {
                 if (ready()) { if(GUILayout.Button("Finish gameplay and save report (F8)",GUILayout.Height(40))) Finish(); }

@@ -166,6 +166,9 @@ namespace SimulationFidelity
     public sealed class PlayerInputObservation
     {
         public string label, detail, status, route;
+        public int unexercisedAttempts;
+        public string ReportDetail => (status=="pass" || status=="fail") && (detail??"").StartsWith("Supported but untested",StringComparison.Ordinal)
+            ? "A scored verdict was recorded earlier; a later unexercised context overwrote this legacy description. Original measurements are unchanged. Latest context: "+detail : detail;
         public float score;
 
         internal static IEnumerator Measure(UnityEngine.SceneManagement.Scene scene, MovementReplay replay,

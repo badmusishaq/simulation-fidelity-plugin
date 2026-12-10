@@ -15,6 +15,8 @@ namespace SimulationFidelity
         public string id,ownerPath,component,member,expectedType,method,receiverPath,parentPath,evidence,reason;
         public InteractionEffectKind kind;
         public GameplayProcedureTrace.OutcomeCheck outcome;
+        public bool localRotation;
+        public Vector3 rotationAxis;
         public string Route => "Effect · "+id;
     }
     // Reads effects on real gameplay objects. Never invokes project methods or changes their state.
@@ -33,6 +35,10 @@ namespace SimulationFidelity
             public PlayerInputObservation result;
             public HashSet<int> activeBodies;
             public Transform parent;
+            public Quaternion previousRotation;
+            public double previousTime;
+            public float quiet;
+            public string scoredDetail;
         }
         private Watch[] watches=Array.Empty<Watch>();
         private string scenePath;
@@ -41,10 +47,19 @@ namespace SimulationFidelity
             scenePath=scene;
             watches=(definitions??Array.Empty<InteractionEffect>()).Where(d=>d?.binding!=null).Select(d=>new Watch {rule=d,result=new PlayerInputObservation {
                 label=d.binding.name+" · "+d.binding.input+" → "+d.id,route=d.Route,status="untested",detail=d.kind==InteractionEffectKind.Unsupported ? "Unsupported · "+d.reason+" · "+d.evidence : "Supported, not exercised · "+d.evidence }}).ToArray();
-            ProcedureMethodEvents.Observed+=Method;
+            ProcedureMethodEvents.Observed-=Method;ProcedureMethodEvents.Observed+=Method;
         }
         public PlayerInputObservation[] Snapshot()=>watches.Select(w=>JsonUtility.FromJson<PlayerInputObservation>(JsonUtility.ToJson(w.result))).ToArray();
+        public string Progress
+        {
+            get
+            {
+                var supported=watches.Where(w=>w.rule.kind!=InteractionEffectKind.Unsupported).GroupBy(w=>w.rule.Route).ToArray();
+                return $"Gameplay effects · {supported.Count(group=>group.Any(w=>w.result.status=="pass" || w.result.status=="fail"))}/{supported.Length} responses measured · {watches.Count(w=>w.rule.kind==InteractionEffectKind.Unsupported)} unresolved bindings";
+            }
+        }
         private void OnDestroy()=>ProcedureMethodEvents.Observed-=Method;
+        public void Stop(){ProcedureMethodEvents.Observed-=Method;foreach(var watch in watches)watch.armed=false;enabled=false;}
         private void Update()=>Sample(SceneManager.GetActiveScene(),Time.realtimeSinceStartupAsDouble,Application.isFocused);
         internal void Sample(Scene scene,double now,bool focused)
         {
@@ -52,21 +67,33 @@ namespace SimulationFidelity
             {
                 if(!focused || scene.path!=scenePath) {w.armed=false;w.pressed=true;continue;}
                 var r=w.rule;if(r.kind==InteractionEffectKind.Unsupported)continue;
-                if(w.owner==null)w.owner=ComponentAt(scene,r.ownerPath,r.component);
+                if(w.owner==null)
+                {w.owner=ComponentAt(scene,r.ownerPath,r.component);if(w.owner!=null){w.previousRotation=Rotation(w);w.previousTime=now;}}
                 bool down=TesterInteractionCapture.Read(r.binding,out bool supported);
                 if(!supported || w.owner==null || !w.owner.gameObject.activeInHierarchy || w.owner is Behaviour behaviour && !behaviour.enabled)
                 {w.armed=false;w.pressed=down;continue;}
+                if(Application.isPlaying && !string.IsNullOrEmpty(r.method) && !ProcedureMethodEvents.IsInstrumented(w.owner.GetType()))
+                {w.armed=false;w.result.detail="Unsupported on this runtime: method observation hooks are unavailable. "+r.evidence;continue;}
+                Quaternion currentRotation=Rotation(w);
+                if(r.kind==InteractionEffectKind.Rotation && !down)
+                {double elapsed=Math.Max(0,now-w.previousTime);w.quiet=Quaternion.Angle(w.previousRotation,currentRotation)<=.001*elapsed ? w.quiet+(float)elapsed : 0;}
                 if(down && !w.pressed)
                 {
-                    w.start=now;w.armed=true;w.seen=false;w.before=Member(w.owner,r.member);w.rotation=w.owner.transform.rotation;
+                    w.start=now;w.armed=r.kind!=InteractionEffectKind.Rotation || w.quiet>=.12f;w.seen=false;w.before=Member(w.owner,r.member);w.rotation=currentRotation;
                     w.eligible=r.kind==InteractionEffectKind.ReferenceType ? w.before?.GetType().FullName!=r.expectedType : true;
                 }
                 w.pressed=down;
+                w.previousRotation=currentRotation;w.previousTime=now;
                 if(w.armed && now-w.start>Mathf.Max(.25f,r.binding.holdSeconds))
                 {
                     // Context-dependent methods that never ran are unexercised, not failed gameplay.
                     if(w.seen || r.kind==InteractionEffectKind.ReferenceType && w.eligible)Record(w,false,double.PositiveInfinity,"Expected effect was not verified within the observation window.");
-                    else w.result.detail="Supported but untested: input observed; required target/context was not exercised. "+r.evidence;
+                    else
+                    {
+                        w.result.unexercisedAttempts++;
+                        w.result.detail=w.attempts>0 ? w.scoredDetail+$" · {w.result.unexercisedAttempts} unexercised context windows (not failures)." :
+                            "Supported but untested: input observed; required target/context was not exercised. "+r.evidence;
+                    }
                     w.armed=false;
                 }
             }
@@ -75,10 +102,17 @@ namespace SimulationFidelity
         {
             foreach(var w in watches.Where(w=>w.armed && w.owner!=null))
             {
-                bool pass=w.rule.kind==InteractionEffectKind.Rotation ? Quaternion.Angle(w.rotation,w.owner.transform.rotation)>=.1f :
+                bool pass=w.rule.kind==InteractionEffectKind.Rotation ? RotationChange(w.rotation,Rotation(w),w.rule.rotationAxis)>=.1f :
                     w.rule.kind==InteractionEffectKind.ReferenceType && w.eligible && !ReferenceEquals(w.before,Member(w.owner,w.rule.member)) && Member(w.owner,w.rule.member)?.GetType().FullName==w.rule.expectedType;
                 if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+w.rule.kind+" on "+w.rule.ownerPath);w.armed=false;}
             }
+        }
+        private static Quaternion Rotation(Watch w)=>w.rule.localRotation?w.owner.transform.localRotation:w.owner.transform.rotation;
+        internal static float RotationChange(Quaternion before,Quaternion after,Vector3 axis)
+        {
+            Quaternion delta=Quaternion.Inverse(before)*after;delta.ToAngleAxis(out float angle,out Vector3 direction);
+            if(angle>180)angle=360-angle;
+            return axis.sqrMagnitude<.5f ? Quaternion.Angle(before,after) : Mathf.Abs(Vector3.Dot(direction,axis.normalized))*angle;
         }
         private void Method(object receiver,string method,bool entering)
         {
@@ -136,7 +170,8 @@ namespace SimulationFidelity
             float score=pass ? Mathf.Clamp01((float)(w.rule.binding.maximumResponseMilliseconds/latency)) : 0;
             w.result.score=(w.result.score*w.attempts+score)/(w.attempts+1);w.attempts++;
             w.result.status=w.result.status=="fail" || !pass || score<1 ? "fail" : "pass";
-            w.result.detail=$"{w.attempts} attempts · {detail} · response {(double.IsInfinity(latency)?"not observed":latency.ToString("F1")+" ms")} / {w.rule.binding.maximumResponseMilliseconds:F0} ms. Evidence: {w.rule.evidence}";
+            w.scoredDetail=$"{w.attempts} attempts · {detail} · frame-sampled response {(double.IsInfinity(latency)?"not observed":latency.ToString("F1")+" ms")} / {w.rule.binding.maximumResponseMilliseconds:F0} ms. Evidence: {w.rule.evidence}";
+            w.result.detail=w.scoredDetail+$" · {w.result.unexercisedAttempts} unexercised context windows (not failures).";
         }
         internal static Component ComponentAt(Scene scene,string path,string type)=>VisualOutputCapture.FindUnique(scene,path)?.GetComponents<Component>().SingleOrDefault(c=>c!=null && (c.GetType().FullName==type || c.GetType().Name==type));
         internal static object Member(object owner,string name)

@@ -42,7 +42,8 @@ namespace SimulationFidelity
                         foreach(var consumer in owners)
                         {
                             string text=sources[consumer];
-                            var prefixes=Fields(consumer.GetType()).Where(f=>f.FieldType==provider.GetType()).Select(f=>f.Name+".").ToList();
+                            var prefixes=Fields(consumer.GetType()).Where(f=>f.FieldType==provider.GetType() &&
+                                (ReferenceEquals(f.GetValue(consumer),provider) || f.GetValue(consumer)==null && owners.Count(o=>o.GetType()==provider.GetType())==1)).Select(f=>f.Name+".").ToList();
                             if(consumer==provider)prefixes.Add("");
                             foreach(string prefix in prefixes.Distinct())
                             {
@@ -57,7 +58,11 @@ namespace SimulationFidelity
                                         string target=rotation.Groups["target"].Value;
                                         var transform=target=="transform"?consumer.transform:Fields(consumer.GetType()).FirstOrDefault(f=>f.Name==target)?.GetValue(consumer) as Transform;
                                         if(transform==null)continue;
-                                        var rule=Rule(signal,consumer,InteractionEffectKind.Rotation,"rotation "+PathOf(transform));rule.ownerPath=PathOf(transform);rule.component=typeof(Transform).FullName;found.Add(rule);
+                                        var rule=Rule(signal,consumer,InteractionEffectKind.Rotation,"rotation "+PathOf(transform));rule.ownerPath=PathOf(transform);rule.component=typeof(Transform).FullName;
+                                        rule.localRotation=rotation.Value.Contains("localRotation");
+                                        if(Regex.IsMatch(body,@"\.Rotate\s*\(\s*Vector3\.up\b"))rule.rotationAxis=Vector3.up;
+                                        if(Regex.IsMatch(body,@"\.localRotation\s*=\s*Quaternion\.Euler\s*\(\s*\w+\s*,\s*0\s*,\s*0\s*\)"))rule.rotationAxis=Vector3.right;
+                                        found.Add(rule);
                                     }
                                 }
                                 foreach(var branch in Branches(text).Where(b=>b.condition.Contains(token)))

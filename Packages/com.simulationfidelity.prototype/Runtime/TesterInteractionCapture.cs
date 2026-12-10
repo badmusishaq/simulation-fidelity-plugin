@@ -150,7 +150,7 @@ namespace SimulationFidelity
                 var measured=rows.Where(r=>r.status=="pass" || r.status=="fail").ToArray();
                 result.Record(measured.All(r=>r.status=="pass"),measured.Average(r=>r.score),"Same tester-led response evaluator in Editor and player; failed attempts remain visible.");
             }
-            result.observations=rows.Select(r=>new ReportObservation(r.label+" · "+r.detail,r.status)).ToArray();return result;
+            result.observations=rows.Select(r=>new ReportObservation(r.label+" · "+r.ReportDetail,r.status)).ToArray();return result;
         }
     }
 }
