@@ -1,0 +1,769 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="200" result="Passed" total="200" passed="200" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-10 21:29:01Z" end-time="2026-12-10 21:29:02Z" duration="0.8080146">
+  <test-suite type="TestSuite" id="1000" name="UnityEvaluatorTemp" fullname="UnityEvaluatorTemp" runstate="Runnable" testcasecount="200" result="Passed" start-time="2026-12-10 21:29:01Z" end-time="2026-12-10 21:29:02Z" duration="0.808015" total="200" passed="200" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties />
+    <test-suite type="Assembly" id="1227" name="SimulationFidelity.Editor.Tests.dll" fullname="D:/Documents/PersonalProjects/SimulationFidelity/qa/UnityEvaluatorTemp/Library/ScriptAssemblies/SimulationFidelity.Editor.Tests.dll" runstate="Runnable" testcasecount="185" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.048479" total="185" passed="185" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="12596" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+      </properties>
+      <test-suite type="TestSuite" id="1228" name="SimulationFidelity" fullname="SimulationFidelity" runstate="Runnable" testcasecount="185" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.047011" total="185" passed="185" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1229" name="Tests" fullname="SimulationFidelity.Tests" runstate="Runnable" testcasecount="185" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.046274" total="185" passed="185" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1001" name="BooleanHandoffDiscoveryTests" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" testcasecount="10" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.019029" total="10" passed="10" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="ParameterizedMethod" id="1013" name="AmbiguousConditionalOrUnboundValuesAreNotCertified" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.AmbiguousConditionalOrUnboundValuesAreNotCertified" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.001694" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1009" name="AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change() { if(locked) locked = false; }&quot;)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change() { if(locked) locked = false; }&quot;)" methodname="AmbiguousConditionalOrUnboundValuesAreNotCertified" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="1379686614" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.012708" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1010" name="AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change() { locked = true; locked = false; }&quot;)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change() { locked = true; locked = false; }&quot;)" methodname="AmbiguousConditionalOrUnboundValuesAreNotCertified" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="174480729" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000848" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1011" name="AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change() { /* locked = false; */ }&quot;)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change() { /* locked = false; */ }&quot;)" methodname="AmbiguousConditionalOrUnboundValuesAreNotCertified" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="718870013" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000628" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1012" name="AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change(bool state) { graphics.SetBool(\&quot;Open\&quot;, state); }&quot;)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.AmbiguousConditionalOrUnboundValuesAreNotCertified(&quot;void Change(bool state) { graphics.SetBool(\&quot;Open\&quot;, state); }&quot;)" methodname="AmbiguousConditionalOrUnboundValuesAreNotCertified" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="2023984199" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000321" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1008" name="BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000198" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1006" name="BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome(True)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome(True)" methodname="BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="1561000281" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.003772" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1007" name="BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome(False)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome(False)" methodname="BoundBooleanArgumentAndGuardAreCarriedIntoAnimatorOutcome" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="1885632969" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000327" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1014" name="EventMergePreservesReviewedDefinitionWithoutDuplicatingIt" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.EventMergePreservesReviewedDefinitionWithoutDuplicatingIt" methodname="EventMergePreservesReviewedDefinitionWithoutDuplicatingIt" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="1474483076" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.002965" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1005" name="FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000129" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1003" name="FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation(&quot;true&quot;,True)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation(&quot;true&quot;,True)" methodname="FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="48791026" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.001532" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1004" name="FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation(&quot;false&quot;,False)" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation(&quot;false&quot;,False)" methodname="FlatAssignmentIsAFieldOutcomeNotAnOpenAnimation" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="665048334" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000266" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1002" name="TimedColliderGateIsDistinctFromItsUnlockField" fullname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests.TimedColliderGateIsDistinctFromItsUnlockField" methodname="TimedColliderGateIsDistinctFromItsUnlockField" classname="SimulationFidelity.Tests.BooleanHandoffDiscoveryTests" runstate="Runnable" seed="310853603" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.007538" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1015" name="DeviceProcedureParityTests" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" testcasecount="7" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000542" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="ParameterizedMethod" id="1022" name="IncompatiblePlayerEvidenceRemainsPending" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000140" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1019" name="IncompatiblePlayerEvidenceRemainsPending(&quot;definition&quot;)" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending(&quot;definition&quot;)" methodname="IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1871940047" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.001111" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1020" name="IncompatiblePlayerEvidenceRemainsPending(&quot;scene&quot;)" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending(&quot;scene&quot;)" methodname="IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1965841126" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000101" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1021" name="IncompatiblePlayerEvidenceRemainsPending(&quot;platform&quot;)" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.IncompatiblePlayerEvidenceRemainsPending(&quot;platform&quot;)" methodname="IncompatiblePlayerEvidenceRemainsPending" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1672393787" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000070" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1017" name="LegacyMilestonesCannotSubstituteForGameplayProceduralEvidence" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.LegacyMilestonesCannotSubstituteForGameplayProceduralEvidence" methodname="LegacyMilestonesCannotSubstituteForGameplayProceduralEvidence" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1614163862" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000140" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1018" name="MetricsOnlyPacketWithMaterializedEmptyCaptureIsNotComplete" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.MetricsOnlyPacketWithMaterializedEmptyCaptureIsNotComplete" methodname="MetricsOnlyPacketWithMaterializedEmptyCaptureIsNotComplete" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1986650518" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.001554" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1023" name="PlayerFailuresCannotBeErasedByResetOrLaterPass" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.PlayerFailuresCannotBeErasedByResetOrLaterPass" methodname="PlayerFailuresCannotBeErasedByResetOrLaterPass" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="1791957009" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.008044" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1016" name="PlayerTransportAndEditorRecalculationProduceIdenticalScoresAndCoverage" fullname="SimulationFidelity.Tests.DeviceProcedureParityTests.PlayerTransportAndEditorRecalculationProduceIdenticalScoresAndCoverage" methodname="PlayerTransportAndEditorRecalculationProduceIdenticalScoresAndCoverage" classname="SimulationFidelity.Tests.DeviceProcedureParityTests" runstate="Runnable" seed="549454587" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:28:59Z" duration="0.000842" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1024" name="FidelityReportStoreTests" fullname="SimulationFidelity.Tests.FidelityReportStoreTests" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" testcasecount="10" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.002720" total="10" passed="10" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1026" name="CorruptedLatestRestoresThePreviousValidBackupAndKeepsHistory" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.CorruptedLatestRestoresThePreviousValidBackupAndKeepsHistory" methodname="CorruptedLatestRestoresThePreviousValidBackupAndKeepsHistory" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="1305201326" result="Passed" start-time="2026-12-10 21:28:59Z" end-time="2026-12-10 21:29:00Z" duration="0.050893" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1028" name="ForeignProjectContextCannotBeSavedUnderAnotherProfile" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.ForeignProjectContextCannotBeSavedUnderAnotherProfile" methodname="ForeignProjectContextCannotBeSavedUnderAnotherProfile" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="473179058" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002527" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1025" name="FreshStoreInstanceRestoresEvidenceCoverageWeightsAndScoreExactly" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.FreshStoreInstanceRestoresEvidenceCoverageWeightsAndScoreExactly" methodname="FreshStoreInstanceRestoresEvidenceCoverageWeightsAndScoreExactly" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="1325731786" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.011719" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1031" name="HistoryDeduplicatesCopiesButRetainsAssessmentRevisions" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.HistoryDeduplicatesCopiesButRetainsAssessmentRevisions" methodname="HistoryDeduplicatesCopiesButRetainsAssessmentRevisions" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="1253681185" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.035436" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1033" name="HistoryRejectsUnsafePathsAndStaleLatestSelections" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.HistoryRejectsUnsafePathsAndStaleLatestSelections" methodname="HistoryRejectsUnsafePathsAndStaleLatestSelections" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="683809182" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.027922" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1034" name="HistorySkipsCorruptDocumentsAndHandlesEmptyAndProjectOnlyReports" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.HistorySkipsCorruptDocumentsAndHandlesEmptyAndProjectOnlyReports" methodname="HistorySkipsCorruptDocumentsAndHandlesEmptyAndProjectOnlyReports" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="261099547" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.014313" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1032" name="LoadingOlderHistoryKeepsItsOwnWeightsAndDoesNotReplaceLatest" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.LoadingOlderHistoryKeepsItsOwnWeightsAndDoesNotReplaceLatest" methodname="LoadingOlderHistoryKeepsItsOwnWeightsAndDoesNotReplaceLatest" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="312701939" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.034765" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1030" name="ProfileIdentityCannotEscapeTheStorageDirectory" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.ProfileIdentityCannotEscapeTheStorageDirectory" methodname="ProfileIdentityCannotEscapeTheStorageDirectory" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="745308225" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000525" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1027" name="ProfilesCannotReadEachOthersMeasurements" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.ProfilesCannotReadEachOthersMeasurements" methodname="ProfilesCannotReadEachOthersMeasurements" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="2006958902" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.004501" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1029" name="UnknownSchemaAndCorruptChecksumAreNotPresentedAsResults" fullname="SimulationFidelity.Tests.FidelityReportStoreTests.UnknownSchemaAndCorruptChecksumAreNotPresentedAsResults" methodname="UnknownSchemaAndCorruptChecksumAreNotPresentedAsResults" classname="SimulationFidelity.Tests.FidelityReportStoreTests" runstate="Runnable" seed="1536601841" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.038609" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1035" name="GameplayProcedureEvaluatorTests" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="57" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.004436" total="57" passed="57" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1047" name="ApproachTransitionCannotPassFromAnAlreadyMatchingState" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ApproachTransitionCannotPassFromAnAlreadyMatchingState" methodname="ApproachTransitionCannotPassFromAnAlreadyMatchingState" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="425141746" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.023978" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1070" name="ContactRequiresAnIndependentFieldOutcome" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ContactRequiresAnIndependentFieldOutcome" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000109" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1068" name="ContactRequiresAnIndependentFieldOutcome(True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ContactRequiresAnIndependentFieldOutcome(True,&quot;pass&quot;)" methodname="ContactRequiresAnIndependentFieldOutcome" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1060488658" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.004775" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1069" name="ContactRequiresAnIndependentFieldOutcome(False,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ContactRequiresAnIndependentFieldOutcome(False,&quot;fail&quot;)" methodname="ContactRequiresAnIndependentFieldOutcome" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="997834063" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000682" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1066" name="DependentTriggerBeforePrerequisiteFails" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.DependentTriggerBeforePrerequisiteFails" methodname="DependentTriggerBeforePrerequisiteFails" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="656488444" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000931" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1075" name="DiscoveryOnlySupportsAnUnambiguousTagGuard" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.DiscoveryOnlySupportsAnUnambiguousTagGuard" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000155" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1072" name="DiscoveryOnlySupportsAnUnambiguousTagGuard(&quot;void OnTriggerEnter2D(Collider2D other) { if (other.tag == \&quot;Player\&quot;) { counter++; } }&quot;,&quot;Player&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.DiscoveryOnlySupportsAnUnambiguousTagGuard(&quot;void OnTriggerEnter2D(Collider2D other) { if (other.tag == \&quot;Player\&quot;) { counter++; } }&quot;,&quot;Player&quot;)" methodname="DiscoveryOnlySupportsAnUnambiguousTagGuard" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1139465805" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.006299" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1073" name="DiscoveryOnlySupportsAnUnambiguousTagGuard(&quot;void OnTriggerEnter2D(Collider2D other) { counter++; }&quot;,null)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.DiscoveryOnlySupportsAnUnambiguousTagGuard(&quot;void OnTriggerEnter2D(Collider2D other) { counter++; }&quot;,null)" methodname="DiscoveryOnlySupportsAnUnambiguousTagGuard" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1107338110" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001312" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1074" name="DiscoveryOnlySupportsAnUnambiguousTagGuard(&quot;void OnTriggerEnter2D(Collider2D other) { if (other.tag == \&quot;Player\&quot;) { if (ready) { counter++; } } }&quot;,null)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.DiscoveryOnlySupportsAnUnambiguousTagGuard(&quot;void OnTriggerEnter2D(Collider2D other) { if (other.tag == \&quot;Player\&quot;) { if (ready) { counter++; } } }&quot;,null)" methodname="DiscoveryOnlySupportsAnUnambiguousTagGuard" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2016656133" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001061" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1048" name="EventPreconditionBlocksOutcomeWithoutFalsePass" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.EventPreconditionBlocksOutcomeWithoutFalsePass" methodname="EventPreconditionBlocksOutcomeWithoutFalsePass" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="33504043" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000710" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1064" name="ExplicitLayerMaskNothingRejectsEveryObject" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ExplicitLayerMaskNothingRejectsEveryObject" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000239" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1060" name="ExplicitLayerMaskNothingRejectsEveryObject(0,True,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ExplicitLayerMaskNothingRejectsEveryObject(0,True,&quot;fail&quot;)" methodname="ExplicitLayerMaskNothingRejectsEveryObject" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="663228772" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001801" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1061" name="ExplicitLayerMaskNothingRejectsEveryObject(0,False,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ExplicitLayerMaskNothingRejectsEveryObject(0,False,&quot;pass&quot;)" methodname="ExplicitLayerMaskNothingRejectsEveryObject" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1244818112" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000450" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1062" name="ExplicitLayerMaskNothingRejectsEveryObject(1,True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ExplicitLayerMaskNothingRejectsEveryObject(1,True,&quot;pass&quot;)" methodname="ExplicitLayerMaskNothingRejectsEveryObject" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2100710351" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000449" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1063" name="ExplicitLayerMaskNothingRejectsEveryObject(2,True,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ExplicitLayerMaskNothingRejectsEveryObject(2,True,&quot;fail&quot;)" methodname="ExplicitLayerMaskNothingRejectsEveryObject" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1444805658" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000447" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1083" name="FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000106" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1081" name="FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText(True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText(True)" methodname="FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1558108732" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.046819" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1082" name="FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText(False)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText(False)" methodname="FailedFoldoutStyleRemainsRedAndCanMeasureWrappedText" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1727800740" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000593" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1067" name="FieldOnlyObservationCannotEarnExecutionCredit" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.FieldOnlyObservationCannotEarnExecutionCredit" methodname="FieldOnlyObservationCannotEarnExecutionCredit" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="565882453" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001050" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1050" name="IndependentCoverageAccumulatesAcrossSeparateAttempts" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.IndependentCoverageAccumulatesAcrossSeparateAttempts" methodname="IndependentCoverageAccumulatesAcrossSeparateAttempts" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1350411194" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.010126" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1065" name="InProjectSafeguardVerificationDoesNotMutateObjectsOrPersistentEvents" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.InProjectSafeguardVerificationDoesNotMutateObjectsOrPersistentEvents" methodname="InProjectSafeguardVerificationDoesNotMutateObjectsOrPersistentEvents" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="928898431" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.003505" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1044" name="InterruptedApproachCanCompleteOnLaterFreshEntry" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.InterruptedApproachCanCompleteOnLaterFreshEntry" methodname="InterruptedApproachCanCompleteOnLaterFreshEntry" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="708310070" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001038" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1059" name="LaterDirectCallCannotSatisfyAnEarlierNoOpCall" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.LaterDirectCallCannotSatisfyAnEarlierNoOpCall" methodname="LaterDirectCallCannotSatisfyAnEarlierNoOpCall" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="634692440" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.005679" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1052" name="LaterPassDoesNotHideAnEarlierFailedAttempt" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.LaterPassDoesNotHideAnEarlierFailedAttempt" methodname="LaterPassDoesNotHideAnEarlierFailedAttempt" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="781342755" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001115" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1058" name="LaterUnfinishedWindowCannotBorrowAnEarlierPass" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.LaterUnfinishedWindowCannotBorrowAnEarlierPass" methodname="LaterUnfinishedWindowCannotBorrowAnEarlierPass" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2012776684" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000612" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1041" name="LegacyResetEvidenceCanBeRescoredWithoutHidingRealFailure" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.LegacyResetEvidenceCanBeRescoredWithoutHidingRealFailure" methodname="LegacyResetEvidenceCanBeRescoredWithoutHidingRealFailure" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1254666742" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000650" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1097" name="ManualAssessmentCannotOverwriteAnAutomatedFailure" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ManualAssessmentCannotOverwriteAnAutomatedFailure" methodname="ManualAssessmentCannotOverwriteAnAutomatedFailure" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="427054520" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002127" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1080" name="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MethodDiscoveryRequiresAnUnambiguousMutationPrecondition" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000205" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1076" name="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { if (ready) { counter--; } }&quot;,&quot;ready&quot;,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { if (ready) { counter--; } }&quot;,&quot;ready&quot;,True)" methodname="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="689096809" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001160" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1077" name="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { counter--; }&quot;,null,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { counter--; }&quot;,null,True)" methodname="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1275538662" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000348" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1078" name="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { if (counter &gt; 0) { counter--; } }&quot;,null,False)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { if (counter &gt; 0) { counter--; } }&quot;,null,False)" methodname="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="413993142" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000306" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1079" name="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { Receive(); counter--; }&quot;,null,False)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MethodDiscoveryRequiresAnUnambiguousMutationPrecondition(&quot;void ApplyCounterChange() { Receive(); counter--; }&quot;,null,False)" methodname="MethodDiscoveryRequiresAnUnambiguousMutationPrecondition" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="631219856" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000292" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1096" name="MissingNotesCannotCreateManualCoverage" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MissingNotesCannotCreateManualCoverage" methodname="MissingNotesCannotCreateManualCoverage" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1324213903" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000941" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1099" name="MixedCoverageIsExclusiveAndSurvivesReportSerialization" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.MixedCoverageIsExclusiveAndSurvivesReportSerialization" methodname="MixedCoverageIsExclusiveAndSurvivesReportSerialization" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1115486208" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002465" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1091" name="NoCodeReadersProduceAutomatedEvidence" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="6" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000339" total="6" passed="6" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1085" name="NoCodeReadersProduceAutomatedEvidence(BooleanField,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence(BooleanField,True)" methodname="NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1417144689" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000911" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1086" name="NoCodeReadersProduceAutomatedEvidence(IntegerEquals,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence(IntegerEquals,True)" methodname="NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1976048734" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000535" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1087" name="NoCodeReadersProduceAutomatedEvidence(IntegerAtLeast,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence(IntegerAtLeast,True)" methodname="NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="896132643" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002450" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1088" name="NoCodeReadersProduceAutomatedEvidence(IntegerAtMost,False)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence(IntegerAtMost,False)" methodname="NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2018907517" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000539" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1089" name="NoCodeReadersProduceAutomatedEvidence(ComponentEnabled,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence(ComponentEnabled,True)" methodname="NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="784030933" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001100" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1090" name="NoCodeReadersProduceAutomatedEvidence(ObjectActive,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.NoCodeReadersProduceAutomatedEvidence(ObjectActive,True)" methodname="NoCodeReadersProduceAutomatedEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="314177148" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000413" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1042" name="OnlyResetWindowsNeverEstablishCoverage" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.OnlyResetWindowsNeverEstablishCoverage" methodname="OnlyResetWindowsNeverEstablishCoverage" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="376797445" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000607" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1054" name="OrderedTriggersReceiveFullExecutionCredit" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.OrderedTriggersReceiveFullExecutionCredit" methodname="OrderedTriggersReceiveFullExecutionCredit" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2115564806" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000663" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1049" name="PhysicsMembershipUsesActorContactsAndExcludesCarriedRigidbodies" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.PhysicsMembershipUsesActorContactsAndExcludesCarriedRigidbodies" methodname="PhysicsMembershipUsesActorContactsAndExcludesCarriedRigidbodies" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1157971254" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001570" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1051" name="PrerequisitesCannotBeBorrowedFromAnEarlierAttempt" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.PrerequisitesCannotBeBorrowedFromAnEarlierAttempt" methodname="PrerequisitesCannotBeBorrowedFromAnEarlierAttempt" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1006023577" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001139" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1057" name="RepeatedOutcomeRetainsAnyFailure" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.RepeatedOutcomeRetainsAnyFailure" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000115" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1055" name="RepeatedOutcomeRetainsAnyFailure(True,False)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.RepeatedOutcomeRetainsAnyFailure(True,False)" methodname="RepeatedOutcomeRetainsAnyFailure" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="317560927" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000706" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1056" name="RepeatedOutcomeRetainsAnyFailure(False,True)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.RepeatedOutcomeRetainsAnyFailure(False,True)" methodname="RepeatedOutcomeRetainsAnyFailure" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1774355683" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000438" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1040" name="ResetWindowsDoNotOverrideApplicableEvidence" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ResetWindowsDoNotOverrideApplicableEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000160" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1037" name="ResetWindowsDoNotOverrideApplicableEvidence(&quot;pass&quot;,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ResetWindowsDoNotOverrideApplicableEvidence(&quot;pass&quot;,&quot;pass&quot;)" methodname="ResetWindowsDoNotOverrideApplicableEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2090173810" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000949" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1038" name="ResetWindowsDoNotOverrideApplicableEvidence(&quot;fail&quot;,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ResetWindowsDoNotOverrideApplicableEvidence(&quot;fail&quot;,&quot;fail&quot;)" methodname="ResetWindowsDoNotOverrideApplicableEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="110364312" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000396" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1039" name="ResetWindowsDoNotOverrideApplicableEvidence(&quot;untested&quot;,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ResetWindowsDoNotOverrideApplicableEvidence(&quot;untested&quot;,&quot;untested&quot;)" methodname="ResetWindowsDoNotOverrideApplicableEvidence" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="518565544" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000370" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1045" name="ShortEntryDoesNotPassAndAlreadyInsideIsNotAFreshApproach" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.ShortEntryDoesNotPassAndAlreadyInsideIsNotAFreshApproach" methodname="ShortEntryDoesNotPassAndAlreadyInsideIsNotAFreshApproach" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="632644800" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000776" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1095" name="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000152" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1092" name="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(&quot;pass&quot;,1.0f)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(&quot;pass&quot;,1.0f)" methodname="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="46937828" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001357" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1093" name="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(&quot;partial&quot;,0.5f)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(&quot;partial&quot;,0.5f)" methodname="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1267652380" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000994" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1094" name="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(&quot;fail&quot;,0.0f)" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore(&quot;fail&quot;,0.0f)" methodname="TesterAssessmentsAreSeparateFromAutomaticVerdictsAndAffectScore" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="886558803" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000953" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1100" name="TesterPassDoesNotSatisfyAnAutomatedPrerequisite" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TesterPassDoesNotSatisfyAnAutomatedPrerequisite" methodname="TesterPassDoesNotSatisfyAnAutomatedPrerequisite" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="167820748" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000835" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1053" name="TimelineCombinesMethodPairsButPreservesStateChangesAndAttemptBoundaries" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TimelineCombinesMethodPairsButPreservesStateChangesAndAttemptBoundaries" methodname="TimelineCombinesMethodPairsButPreservesStateChangesAndAttemptBoundaries" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1933309323" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000786" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1084" name="TriggeredOutcomeMissingAtDeadlineFails" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.TriggeredOutcomeMissingAtDeadlineFails" methodname="TriggeredOutcomeMissingAtDeadlineFails" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="279283818" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000633" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1043" name="UnexercisedActorApproachIsUntestedNotGameplayFailure" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.UnexercisedActorApproachIsUntestedNotGameplayFailure" methodname="UnexercisedActorApproachIsUntestedNotGameplayFailure" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="228448760" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000869" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1101" name="UnexercisedBranchRetainsUntestedStatusAndReducesExecutionCoverage" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.UnexercisedBranchRetainsUntestedStatusAndReducesExecutionCoverage" methodname="UnexercisedBranchRetainsUntestedStatusAndReducesExecutionCoverage" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1959619764" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000717" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1036" name="UnsupportedCandidateIsNotAConfigurationFailureButRemainsUncovered" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.UnsupportedCandidateIsNotAConfigurationFailureButRemainsUncovered" methodname="UnsupportedCandidateIsNotAConfigurationFailureButRemainsUncovered" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="682363410" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000699" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1098" name="UnsupportedCandidateRemainsVisibleAndUntested" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.UnsupportedCandidateRemainsVisibleAndUntested" methodname="UnsupportedCandidateRemainsVisibleAndUntested" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="1328243389" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000643" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1071" name="WrongContactTagCannotVerifyAnOutcome" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.WrongContactTagCannotVerifyAnOutcome" methodname="WrongContactTagCannotVerifyAnOutcome" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="763856898" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000880" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1046" name="WrongStateDuringApproachFailsImmediately" fullname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests.WrongStateDuringApproachFailsImmediately" methodname="WrongStateDuringApproachFailsImmediately" classname="SimulationFidelity.Tests.GameplayProcedureEvaluatorTests" runstate="Runnable" seed="2097871370" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000766" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1102" name="InteractionEffectTests" fullname="SimulationFidelity.Tests.InteractionEffectTests" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" testcasecount="12" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.002724" total="12" passed="12" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1103" name="AlternativeBindingsShareOneUnresolvedActionButKeepDistinctBindingEvidence" fullname="SimulationFidelity.Tests.InteractionEffectTests.AlternativeBindingsShareOneUnresolvedActionButKeepDistinctBindingEvidence" methodname="AlternativeBindingsShareOneUnresolvedActionButKeepDistinctBindingEvidence" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="91819131" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001201" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1104" name="DisabledReadersAreScopeDiagnosticsNotExecutableRequirements" fullname="SimulationFidelity.Tests.InteractionEffectTests.DisabledReadersAreScopeDiagnosticsNotExecutableRequirements" methodname="DisabledReadersAreScopeDiagnosticsNotExecutableRequirements" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="744348267" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.006834" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1116" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" testcasecount="6" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.001914" total="6" passed="6" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1110" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome(Attachment,True,True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome(Attachment,True,True,&quot;pass&quot;)" methodname="MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="893613268" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.052697" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1111" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome(Attachment,True,False,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome(Attachment,True,False,&quot;fail&quot;)" methodname="MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="1510920305" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000835" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1112" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome(Attachment,False,True,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome(Attachment,False,True,&quot;untested&quot;)" methodname="MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="2049003145" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000466" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1113" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome(EventOutcome,True,True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome(EventOutcome,True,True,&quot;pass&quot;)" methodname="MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="1502497591" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000589" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1114" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome(EventOutcome,True,False,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome(EventOutcome,True,False,&quot;fail&quot;)" methodname="MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="1837331142" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000367" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1115" name="MethodEffectsRequireExactReceiverAndVerifiedOutcome(EventOutcome,False,True,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.MethodEffectsRequireExactReceiverAndVerifiedOutcome(EventOutcome,False,True,&quot;untested&quot;)" methodname="MethodEffectsRequireExactReceiverAndVerifiedOutcome" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="887300876" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000346" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1105" name="PitchEvidenceCannotBeSatisfiedByYaw" fullname="SimulationFidelity.Tests.InteractionEffectTests.PitchEvidenceCannotBeSatisfiedByYaw" methodname="PitchEvidenceCannotBeSatisfiedByYaw" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="581380875" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000985" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1108" name="ReferenceEffectNeedsMatchingInputAndRealStateChange" fullname="SimulationFidelity.Tests.InteractionEffectTests.ReferenceEffectNeedsMatchingInputAndRealStateChange" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000119" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1106" name="ReferenceEffectNeedsMatchingInputAndRealStateChange(True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.ReferenceEffectNeedsMatchingInputAndRealStateChange(True,&quot;pass&quot;)" methodname="ReferenceEffectNeedsMatchingInputAndRealStateChange" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="1641609210" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002036" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1107" name="ReferenceEffectNeedsMatchingInputAndRealStateChange(False,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionEffectTests.ReferenceEffectNeedsMatchingInputAndRealStateChange(False,&quot;untested&quot;)" methodname="ReferenceEffectNeedsMatchingInputAndRealStateChange" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="822092344" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000319" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1109" name="UnresolvedEffectKeepsInteractionScorePending" fullname="SimulationFidelity.Tests.InteractionEffectTests.UnresolvedEffectKeepsInteractionScorePending" methodname="UnresolvedEffectKeepsInteractionScorePending" classname="SimulationFidelity.Tests.InteractionEffectTests" runstate="Runnable" seed="472512181" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001602" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1117" name="InteractionResponseScoreTests" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" testcasecount="7" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000588" total="7" passed="7" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1118" name="InitialActiveAndSameFrameMilestonesCannotProveOrder" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.InitialActiveAndSameFrameMilestonesCannotProveOrder" methodname="InitialActiveAndSameFrameMilestonesCannotProveOrder" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="359182810" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001612" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1125" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" testcasecount="6" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000292" total="6" passed="6" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1119" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,False,0,1,20,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,False,0,1,20,&quot;fail&quot;)" methodname="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="199016042" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000515" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1120" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion(False,False,0,1,20,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion(False,False,0,1,20,&quot;untested&quot;)" methodname="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="41499063" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000096" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1121" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,1,1,20,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,1,1,20,&quot;untested&quot;)" methodname="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="1647788299" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000060" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1122" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,0,1,20,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,0,1,20,&quot;pass&quot;)" methodname="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="140423794" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000050" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1123" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,0,0.5f,20,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,0,0.5f,20,&quot;fail&quot;)" methodname="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="513687934" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000061" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1124" name="ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,0,1,200,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionResponseScoreTests.ResponseRequiresStableBaselineObservedInputAndTimelyMotion(True,True,0,1,200,&quot;fail&quot;)" methodname="ResponseRequiresStableBaselineObservedInputAndTimelyMotion" classname="SimulationFidelity.Tests.InteractionResponseScoreTests" runstate="Runnable" seed="269125644" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000056" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+          </test-suite>
+          <test-suite type="TestFixture" id="1126" name="InteractionRouteAuditTests" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" testcasecount="12" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.004152" total="12" passed="12" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1132" name="AlternativeBindingUsesExistingRequirementsWithoutCertifyingHardware" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.AlternativeBindingUsesExistingRequirementsWithoutCertifyingHardware" methodname="AlternativeBindingUsesExistingRequirementsWithoutCertifyingHardware" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="1044973842" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000942" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1135" name="ModifierDiscoveryRequiresActualUseInMovement" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierDiscoveryRequiresActualUseInMovement" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000101" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1133" name="ModifierDiscoveryRequiresActualUseInMovement(True,True)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierDiscoveryRequiresActualUseInMovement(True,True)" methodname="ModifierDiscoveryRequiresActualUseInMovement" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="791404326" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001835" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1134" name="ModifierDiscoveryRequiresActualUseInMovement(False,False)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierDiscoveryRequiresActualUseInMovement(False,False)" methodname="ModifierDiscoveryRequiresActualUseInMovement" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="1246229725" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000202" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1139" name="ModifierStateAloneCannotProveSprint" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierStateAloneCannotProveSprint" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000151" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1136" name="ModifierStateAloneCannotProveSprint(1.5f,15,True)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierStateAloneCannotProveSprint(1.5f,15,True)" methodname="ModifierStateAloneCannotProveSprint" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="141580417" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000323" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1137" name="ModifierStateAloneCannotProveSprint(1.5f,10,False)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierStateAloneCannotProveSprint(1.5f,10,False)" methodname="ModifierStateAloneCannotProveSprint" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="55085926" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000076" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1138" name="ModifierStateAloneCannotProveSprint(1.0f,15,False)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.ModifierStateAloneCannotProveSprint(1.0f,15,False)" methodname="ModifierStateAloneCannotProveSprint" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="38753772" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000053" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1131" name="QueueAcceptanceRequiresANewEntryOrHandoff" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.QueueAcceptanceRequiresANewEntryOrHandoff" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000188" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1128" name="QueueAcceptanceRequiresANewEntryOrHandoff(True,False,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.QueueAcceptanceRequiresANewEntryOrHandoff(True,False,&quot;pass&quot;)" methodname="QueueAcceptanceRequiresANewEntryOrHandoff" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="576756344" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002960" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1129" name="QueueAcceptanceRequiresANewEntryOrHandoff(True,True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.QueueAcceptanceRequiresANewEntryOrHandoff(True,True,&quot;pass&quot;)" methodname="QueueAcceptanceRequiresANewEntryOrHandoff" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="1068480452" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000528" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1130" name="QueueAcceptanceRequiresANewEntryOrHandoff(False,False,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.QueueAcceptanceRequiresANewEntryOrHandoff(False,False,&quot;untested&quot;)" methodname="QueueAcceptanceRequiresANewEntryOrHandoff" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="2139461182" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000427" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1127" name="QueueDiscoveryFollowsTheEnqueueAndDequeueHandoff" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.QueueDiscoveryFollowsTheEnqueueAndDequeueHandoff" methodname="QueueDiscoveryFollowsTheEnqueueAndDequeueHandoff" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="1958349680" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001448" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1142" name="RuntimeModifierNeedsMeasuredAcceleration" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.RuntimeModifierNeedsMeasuredAcceleration" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000105" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1140" name="RuntimeModifierNeedsMeasuredAcceleration(True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.RuntimeModifierNeedsMeasuredAcceleration(True,&quot;pass&quot;)" methodname="RuntimeModifierNeedsMeasuredAcceleration" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="833803026" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001374" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1141" name="RuntimeModifierNeedsMeasuredAcceleration(False,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionRouteAuditTests.RuntimeModifierNeedsMeasuredAcceleration(False,&quot;fail&quot;)" methodname="RuntimeModifierNeedsMeasuredAcceleration" classname="SimulationFidelity.Tests.InteractionRouteAuditTests" runstate="Runnable" seed="966006723" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000430" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+          </test-suite>
+          <test-suite type="TestFixture" id="1143" name="InteractionTimingTests" fullname="SimulationFidelity.Tests.InteractionTimingTests" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" testcasecount="15" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.001141" total="15" passed="15" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="ParameterizedMethod" id="1152" name="CorrectResponseLosesCreditWithDelay" fullname="SimulationFidelity.Tests.InteractionTimingTests.CorrectResponseLosesCreditWithDelay" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000152" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1149" name="CorrectResponseLosesCreditWithDelay(50,1,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionTimingTests.CorrectResponseLosesCreditWithDelay(50,1,&quot;pass&quot;)" methodname="CorrectResponseLosesCreditWithDelay" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1083549611" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000296" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1150" name="CorrectResponseLosesCreditWithDelay(625,0.5f,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionTimingTests.CorrectResponseLosesCreditWithDelay(625,0.5f,&quot;fail&quot;)" methodname="CorrectResponseLosesCreditWithDelay" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1132766050" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000069" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1151" name="CorrectResponseLosesCreditWithDelay(1000,0,&quot;fail&quot;)" fullname="SimulationFidelity.Tests.InteractionTimingTests.CorrectResponseLosesCreditWithDelay(1000,0,&quot;fail&quot;)" methodname="CorrectResponseLosesCreditWithDelay" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1280842214" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000049" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1144" name="EventClockPreservesPressAndReleaseTimestamps" fullname="SimulationFidelity.Tests.InteractionTimingTests.EventClockPreservesPressAndReleaseTimestamps" methodname="EventClockPreservesPressAndReleaseTimestamps" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="2016717719" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001362" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1147" name="ExtraResponsePhasesDoNotOverweightAnAction" fullname="SimulationFidelity.Tests.InteractionTimingTests.ExtraResponsePhasesDoNotOverweightAnAction" methodname="ExtraResponsePhasesDoNotOverweightAnAction" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="493188122" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001106" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1155" name="InvalidBudgetDoesNotBecomeAPass" fullname="SimulationFidelity.Tests.InteractionTimingTests.InvalidBudgetDoesNotBecomeAPass" methodname="InvalidBudgetDoesNotBecomeAPass" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="672548631" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000162" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1159" name="PassivePhasesObserveReleaseAndIntentionalHold" fullname="SimulationFidelity.Tests.InteractionTimingTests.PassivePhasesObserveReleaseAndIntentionalHold" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000181" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1156" name="PassivePhasesObserveReleaseAndIntentionalHold(Release,True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionTimingTests.PassivePhasesObserveReleaseAndIntentionalHold(Release,True,&quot;pass&quot;)" methodname="PassivePhasesObserveReleaseAndIntentionalHold" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1703525662" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.005869" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1157" name="PassivePhasesObserveReleaseAndIntentionalHold(Hold,True,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.InteractionTimingTests.PassivePhasesObserveReleaseAndIntentionalHold(Hold,True,&quot;pass&quot;)" methodname="PassivePhasesObserveReleaseAndIntentionalHold" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1562340837" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000663" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1158" name="PassivePhasesObserveReleaseAndIntentionalHold(Hold,False,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.InteractionTimingTests.PassivePhasesObserveReleaseAndIntentionalHold(Hold,False,&quot;untested&quot;)" methodname="PassivePhasesObserveReleaseAndIntentionalHold" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="57935330" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000382" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1146" name="PressAndReleaseBetweenPollsDoNotLoseThePressResponse" fullname="SimulationFidelity.Tests.InteractionTimingTests.PressAndReleaseBetweenPollsDoNotLoseThePressResponse" methodname="PressAndReleaseBetweenPollsDoNotLoseThePressResponse" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="772706986" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001299" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1148" name="PressReleaseAndHoldHaveSeparateCoverageIdentities" fullname="SimulationFidelity.Tests.InteractionTimingTests.PressReleaseAndHoldHaveSeparateCoverageIdentities" methodname="PressReleaseAndHoldHaveSeparateCoverageIdentities" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="784595465" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000418" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1145" name="TimingCreditActuallyChangesTheSharedInteractionScore" fullname="SimulationFidelity.Tests.InteractionTimingTests.TimingCreditActuallyChangesTheSharedInteractionScore" methodname="TimingCreditActuallyChangesTheSharedInteractionScore" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="47855745" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000297" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1160" name="TimingEvidenceIsBoundedAndTransportedWithoutLosingAggregatedVerdict" fullname="SimulationFidelity.Tests.InteractionTimingTests.TimingEvidenceIsBoundedAndTransportedWithoutLosingAggregatedVerdict" methodname="TimingEvidenceIsBoundedAndTransportedWithoutLosingAggregatedVerdict" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1107276757" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001801" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1153" name="UncertaintyCrossingFullCreditBoundaryIsInconclusive" fullname="SimulationFidelity.Tests.InteractionTimingTests.UncertaintyCrossingFullCreditBoundaryIsInconclusive" methodname="UncertaintyCrossingFullCreditBoundaryIsInconclusive" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="931054669" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000202" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1154" name="WrongResponseCannotReceiveTimingCredit" fullname="SimulationFidelity.Tests.InteractionTimingTests.WrongResponseCannotReceiveTimingCredit" methodname="WrongResponseCannotReceiveTimingCredit" classname="SimulationFidelity.Tests.InteractionTimingTests" runstate="Runnable" seed="1991657497" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000133" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1161" name="ProcedureCoverageTests" fullname="SimulationFidelity.Tests.ProcedureCoverageTests" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" testcasecount="6" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000424" total="6" passed="6" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1166" name="ActorIdentityAndTriggerEvidenceAreKeptWithoutMutatingReport" fullname="SimulationFidelity.Tests.ProcedureCoverageTests.ActorIdentityAndTriggerEvidenceAreKeptWithoutMutatingReport" methodname="ActorIdentityAndTriggerEvidenceAreKeptWithoutMutatingReport" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" seed="274051068" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000686" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1167" name="DefinitionCountMismatchCannotAssignTheWrongSupportCategory" fullname="SimulationFidelity.Tests.ProcedureCoverageTests.DefinitionCountMismatchCannotAssignTheWrongSupportCategory" methodname="DefinitionCountMismatchCannotAssignTheWrongSupportCategory" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" seed="465583268" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000256" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1163" name="MissingDefinitionsAreUnknownRatherThanAssumedSupported" fullname="SimulationFidelity.Tests.ProcedureCoverageTests.MissingDefinitionsAreUnknownRatherThanAssumedSupported" methodname="MissingDefinitionsAreUnknownRatherThanAssumedSupported" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" seed="1214024796" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000144" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1165" name="RealPassesAndFailuresAreMeasuredAndNotInRemainingGroups" fullname="SimulationFidelity.Tests.ProcedureCoverageTests.RealPassesAndFailuresAreMeasuredAndNotInRemainingGroups" methodname="RealPassesAndFailuresAreMeasuredAndNotInRemainingGroups" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" seed="1929185401" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000242" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1164" name="TesterAssessmentAndIncompleteNoCodeAreNotCalledSupportedAutomatic" fullname="SimulationFidelity.Tests.ProcedureCoverageTests.TesterAssessmentAndIncompleteNoCodeAreNotCalledSupportedAutomatic" methodname="TesterAssessmentAndIncompleteNoCodeAreNotCalledSupportedAutomatic" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" seed="1992506310" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000219" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1162" name="UnsupportedAndConfiguredUntestedAreDifferentAndExhaustive" fullname="SimulationFidelity.Tests.ProcedureCoverageTests.UnsupportedAndConfiguredUntestedAreDifferentAndExhaustive" methodname="UnsupportedAndConfiguredUntestedAreDifferentAndExhaustive" classname="SimulationFidelity.Tests.ProcedureCoverageTests" runstate="Runnable" seed="14970008" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000257" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1168" name="ProcedureProfileSynchronizationTests" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" testcasecount="9" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.002447" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1176" name="AddedSerializedFieldsDoNotCreateFalseUnsavedEditsAfterReload" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.AddedSerializedFieldsDoNotCreateFalseUnsavedEditsAfterReload" methodname="AddedSerializedFieldsDoNotCreateFalseUnsavedEditsAfterReload" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="1711784120" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.004209" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1170" name="CancelKeepsProfileAndUnsavedDraft" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.CancelKeepsProfileAndUnsavedDraft" methodname="CancelKeepsProfileAndUnsavedDraft" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="923429620" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000822" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1177" name="CaptureResolutionCancelRetainsEditsAndDiscardRestoresSavedRules" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.CaptureResolutionCancelRetainsEditsAndDiscardRestoresSavedRules" methodname="CaptureResolutionCancelRetainsEditsAndDiscardRestoresSavedRules" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="1079576428" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000733" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1173" name="CleanDraftFollowsInspectorOrUndoChanges" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.CleanDraftFollowsInspectorOrUndoChanges" methodname="CleanDraftFollowsInspectorOrUndoChanges" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="2039427831" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000641" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1175" name="ClearingProfileClearsChecksAndDoesNotReusePreviousRules" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.ClearingProfileClearsChecksAndDoesNotReusePreviousRules" methodname="ClearingProfileClearsChecksAndDoesNotReusePreviousRules" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="592676647" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000563" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1171" name="DiscardLoadsSelectedProfileAndLeavesOldAssetUnchanged" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.DiscardLoadsSelectedProfileAndLeavesOldAssetUnchanged" methodname="DiscardLoadsSelectedProfileAndLeavesOldAssetUnchanged" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="1809374009" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000774" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1174" name="ExternalChangesCannotSilentlyReplaceUnsavedDraft" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.ExternalChangesCannotSilentlyReplaceUnsavedDraft" methodname="ExternalChangesCannotSilentlyReplaceUnsavedDraft" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="275132455" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000591" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1172" name="SaveBeforeSwitchWritesOnlyPreviousProfile" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.SaveBeforeSwitchWritesOnlyPreviousProfile" methodname="SaveBeforeSwitchWritesOnlyPreviousProfile" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="2135736622" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002487" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1169" name="SelectionLoadsSavedChecksWithoutSharingReferences" fullname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests.SelectionLoadsSavedChecksWithoutSharingReferences" methodname="SelectionLoadsSavedChecksWithoutSharingReferences" classname="SimulationFidelity.Tests.ProcedureProfileSynchronizationTests" runstate="Runnable" seed="1594547600" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000615" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1178" name="ProcedureRepetitionTests" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" testcasecount="15" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.001267" total="15" passed="15" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="ParameterizedMethod" id="1183" name="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.AuthoredThresholdControlsReversalAcrossTwoCompleteCycles" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000160" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1180" name="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(2)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(2)" methodname="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="584505700" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000919" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1181" name="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(3)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(3)" methodname="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="508869468" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000102" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1182" name="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(4)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(4)" methodname="AuthoredThresholdControlsReversalAcrossTwoCompleteCycles" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="336812676" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000068" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1189" name="EarlyReversalAndMissingCompletionCannotBeHiddenByLaterSuccess" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.EarlyReversalAndMissingCompletionCannotBeHiddenByLaterSuccess" methodname="EarlyReversalAndMissingCompletionCannotBeHiddenByLaterSuccess" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="128612062" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000239" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1188" name="IncorrectResetStateOrScaleFails" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.IncorrectResetStateOrScaleFails" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000208" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1184" name="IncorrectResetStateOrScaleFails(0,False,-1)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.IncorrectResetStateOrScaleFails(0,False,-1)" methodname="IncorrectResetStateOrScaleFails" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1072324703" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000278" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1185" name="IncorrectResetStateOrScaleFails(1,False,1)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.IncorrectResetStateOrScaleFails(1,False,1)" methodname="IncorrectResetStateOrScaleFails" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1702039554" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000078" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1186" name="IncorrectResetStateOrScaleFails(0,True,-1)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.IncorrectResetStateOrScaleFails(0,True,-1)" methodname="IncorrectResetStateOrScaleFails" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1604915980" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000057" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1187" name="IncorrectResetStateOrScaleFails(0,False,1)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.IncorrectResetStateOrScaleFails(0,False,1)" methodname="IncorrectResetStateOrScaleFails" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="651135934" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000046" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1191" name="InequalityAndDescendingCountersUseTheConfiguredRule" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.InequalityAndDescendingCountersUseTheConfiguredRule" methodname="InequalityAndDescendingCountersUseTheConfiguredRule" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="2036423823" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000174" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1179" name="OptionalRuleDefaultsToInactiveAfterUnitySerialization" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.OptionalRuleDefaultsToInactiveAfterUnitySerialization" methodname="OptionalRuleDefaultsToInactiveAfterUnitySerialization" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="210914371" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001067" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1190" name="PartialCycleAndMidCycleAttachmentDoNotClaimFullCoverage" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.PartialCycleAndMidCycleAttachmentDoNotClaimFullCoverage" methodname="PartialCycleAndMidCycleAttachmentDoNotClaimFullCoverage" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="807927418" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000226" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1195" name="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000157" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1192" name="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree(2)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree(2)" methodname="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1480262295" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000412" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1193" name="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree(3)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree(3)" methodname="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1558514159" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000126" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1194" name="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree(4)" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree(4)" methodname="SourceAdapterExtractsProjectSpecificThresholdRatherThanAssumingThree" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1179494139" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000092" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1196" name="SourceAdapterRetainsFieldThresholdAndRejectsUnknownExpressionsOrExtraSideEffects" fullname="SimulationFidelity.Tests.ProcedureRepetitionTests.SourceAdapterRetainsFieldThresholdAndRejectsUnknownExpressionsOrExtraSideEffects" methodname="SourceAdapterRetainsFieldThresholdAndRejectsUnknownExpressionsOrExtraSideEffects" classname="SimulationFidelity.Tests.ProcedureRepetitionTests" runstate="Runnable" seed="1432502167" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000584" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1197" name="TesterInteractionCaptureTests" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" testcasecount="8" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000707" total="8" passed="8" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1198" name="AlternativeBindingCountCannotOverweightLogicalRoute" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.AlternativeBindingCountCannotOverweightLogicalRoute" methodname="AlternativeBindingCountCannotOverweightLogicalRoute" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="1442359026" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000286" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1204" name="LegacyPacketRecoversRoutesButDoesNotDropOutstandingRequirements" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.LegacyPacketRecoversRoutesButDoesNotDropOutstandingRequirements" methodname="LegacyPacketRecoversRoutesButDoesNotDropOutstandingRequirements" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="1621533138" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000909" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1206" name="MissingPlatformRouteCannotPassFromMotion" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.MissingPlatformRouteCannotPassFromMotion" methodname="MissingPlatformRouteCannotPassFromMotion" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="573927419" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000198" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1203" name="MissingTesterRoutePreventsFinalScore" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.MissingTesterRoutePreventsFinalScore" methodname="MissingTesterRoutePreventsFinalScore" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="301049961" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000178" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1202" name="PassiveResponseRequiresObservedInput" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.PassiveResponseRequiresObservedInput" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000157" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1199" name="PassiveResponseRequiresObservedInput(True,False,&quot;pass&quot;)" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.PassiveResponseRequiresObservedInput(True,False,&quot;pass&quot;)" methodname="PassiveResponseRequiresObservedInput" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="1403448738" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001316" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1200" name="PassiveResponseRequiresObservedInput(False,False,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.PassiveResponseRequiresObservedInput(False,False,&quot;untested&quot;)" methodname="PassiveResponseRequiresObservedInput" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="1209051292" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000462" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1201" name="PassiveResponseRequiresObservedInput(True,True,&quot;untested&quot;)" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.PassiveResponseRequiresObservedInput(True,True,&quot;untested&quot;)" methodname="PassiveResponseRequiresObservedInput" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="11981967" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000453" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1205" name="PlayerTransportAndEditorUseIdenticalInteractionScores" fullname="SimulationFidelity.Tests.TesterInteractionCaptureTests.PlayerTransportAndEditorUseIdenticalInteractionScores" methodname="PlayerTransportAndEditorUseIdenticalInteractionScores" classname="SimulationFidelity.Tests.TesterInteractionCaptureTests" runstate="Runnable" seed="142558524" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000474" asserts="0">
+              <properties />
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1207" name="VisualOutputScoreTests" fullname="SimulationFidelity.Tests.VisualOutputScoreTests" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" testcasecount="17" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.001195" total="17" passed="17" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1208" name="ApprovedRasterAndGraphicsPass" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.ApprovedRasterAndGraphicsPass" methodname="ApprovedRasterAndGraphicsPass" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="74278530" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.004212" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1219" name="BlankRegressionFailsEvenWhenTheOptionalCameraCannotBeMatched" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.BlankRegressionFailsEvenWhenTheOptionalCameraCannotBeMatched" methodname="BlankRegressionFailsEvenWhenTheOptionalCameraCannotBeMatched" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="827066935" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.003426" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1215" name="EmptyLegacyReferenceCannotCertifyNewlyObservedTextureInputs" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.EmptyLegacyReferenceCannotCertifyNewlyObservedTextureInputs" methodname="EmptyLegacyReferenceCannotCertifyNewlyObservedTextureInputs" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="1189561223" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001354" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1222" name="LightingRegressionUsesTheExistingMatchedImageWeightOnce" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.LightingRegressionUsesTheExistingMatchedImageWeightOnce" methodname="LightingRegressionUsesTheExistingMatchedImageWeightOnce" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="538502324" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.005112" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1214" name="MissingOrTruncatedTextureInventoryIsUntested" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.MissingOrTruncatedTextureInventoryIsUntested" methodname="MissingOrTruncatedTextureInventoryIsUntested" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="635962847" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000307" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1216" name="MissingPerObjectGraphicEvidenceCannotClaimAVisualPass" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.MissingPerObjectGraphicEvidenceCannotClaimAVisualPass" methodname="MissingPerObjectGraphicEvidenceCannotClaimAVisualPass" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="807282742" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000355" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1213" name="MissingReferenceTexturesCannotReceiveFullCredit" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.MissingReferenceTexturesCannotReceiveFullCredit" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000116" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1211" name="MissingReferenceTexturesCannotReceiveFullCredit(True)" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.MissingReferenceTexturesCannotReceiveFullCredit(True)" methodname="MissingReferenceTexturesCannotReceiveFullCredit" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="911139366" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002844" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1212" name="MissingReferenceTexturesCannotReceiveFullCredit(False)" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.MissingReferenceTexturesCannotReceiveFullCredit(False)" methodname="MissingReferenceTexturesCannotReceiveFullCredit" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="1308615215" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000397" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+            <test-case id="1210" name="OnlyPresentGraphicsCannotHideMissingReferencePaths" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.OnlyPresentGraphicsCannotHideMissingReferencePaths" methodname="OnlyPresentGraphicsCannotHideMissingReferencePaths" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="471910543" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002560" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1220" name="ReferenceCannotScoreItself" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.ReferenceCannotScoreItself" methodname="ReferenceCannotScoreItself" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="740814037" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000174" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1209" name="RemovingRequiredGraphicsCannotRemoveTheirWeight" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.RemovingRequiredGraphicsCannotRemoveTheirWeight" methodname="RemovingRequiredGraphicsCannotRemoveTheirWeight" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="606340737" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000225" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1221" name="RequiredFrameComparisonNeedsMatchingAspectAndCamera" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.RequiredFrameComparisonNeedsMatchingAspectAndCamera" methodname="RequiredFrameComparisonNeedsMatchingAspectAndCamera" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="968437582" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001036" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1217" name="SharedRasterFloorDetectsMobileUpscalingEvenWhenReferenceUsesMobileQuality" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.SharedRasterFloorDetectsMobileUpscalingEvenWhenReferenceUsesMobileQuality" methodname="SharedRasterFloorDetectsMobileUpscalingEvenWhenReferenceUsesMobileQuality" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="1513270342" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000279" asserts="0">
+              <properties />
+            </test-case>
+            <test-case id="1218" name="TextureMipReductionAndClippedGraphicsBothContribute" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.TextureMipReductionAndClippedGraphicsBothContribute" methodname="TextureMipReductionAndClippedGraphicsBothContribute" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="2012617959" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000392" asserts="0">
+              <properties />
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1226" name="TimingCreditMatchesItsPassAndZeroBoundaries" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.TimingCreditMatchesItsPassAndZeroBoundaries" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000156" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1223" name="TimingCreditMatchesItsPassAndZeroBoundaries(0.05f,1)" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.TimingCreditMatchesItsPassAndZeroBoundaries(0.05f,1)" methodname="TimingCreditMatchesItsPassAndZeroBoundaries" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="212812486" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000265" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1224" name="TimingCreditMatchesItsPassAndZeroBoundaries(0.125f,0.5f)" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.TimingCreditMatchesItsPassAndZeroBoundaries(0.125f,0.5f)" methodname="TimingCreditMatchesItsPassAndZeroBoundaries" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="149252648" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000067" asserts="0">
+                <properties />
+              </test-case>
+              <test-case id="1225" name="TimingCreditMatchesItsPassAndZeroBoundaries(0.2f,0)" fullname="SimulationFidelity.Tests.VisualOutputScoreTests.TimingCreditMatchesItsPassAndZeroBoundaries(0.2f,0)" methodname="TimingCreditMatchesItsPassAndZeroBoundaries" classname="SimulationFidelity.Tests.VisualOutputScoreTests" runstate="Runnable" seed="2133522447" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000048" asserts="0">
+                <properties />
+              </test-case>
+            </test-suite>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+    <test-suite type="Assembly" id="1253" name="XFAM.Instrumentation.Tests.dll" fullname="D:/Documents/PersonalProjects/SimulationFidelity/qa/UnityEvaluatorTemp/Library/ScriptAssemblies/XFAM.Instrumentation.Tests.dll" runstate="Runnable" testcasecount="15" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.333683" total="15" passed="15" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="12596" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+      </properties>
+      <test-suite type="TestFixture" id="1233" name="MethodObservationIntegrationTests" fullname="MethodObservationIntegrationTests" classname="MethodObservationIntegrationTests" runstate="Runnable" testcasecount="14" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.001144" total="14" passed="14" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-case id="1234" name="ActualMethodEntryExitVerifiesAnIndependentDelta" fullname="MethodObservationIntegrationTests.ActualMethodEntryExitVerifiesAnIndependentDelta" methodname="ActualMethodEntryExitVerifiesAnIndependentDelta" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="949506141" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.002716" asserts="0">
+          <properties />
+        </test-case>
+        <test-case id="1249" name="AnimationHandoffRequiresStartThenCallbackThenFinalAnimation" fullname="MethodObservationIntegrationTests.AnimationHandoffRequiresStartThenCallbackThenFinalAnimation" methodname="AnimationHandoffRequiresStartThenCallbackThenFinalAnimation" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="1690368835" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.098711" asserts="0">
+          <properties />
+        </test-case>
+        <test-case id="1241" name="CoroutineHookWaitsForTheResumedMutationAndPreservesYield" fullname="MethodObservationIntegrationTests.CoroutineHookWaitsForTheResumedMutationAndPreservesYield" methodname="CoroutineHookWaitsForTheResumedMutationAndPreservesYield" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="153318324" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001487" asserts="0">
+          <properties />
+        </test-case>
+        <test-suite type="ParameterizedMethod" id="1248" name="CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing" fullname="MethodObservationIntegrationTests.CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing" classname="MethodObservationIntegrationTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000103" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-case id="1246" name="CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing(False)" fullname="MethodObservationIntegrationTests.CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing(False)" methodname="CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="703048495" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001261" asserts="0">
+            <properties />
+          </test-case>
+          <test-case id="1247" name="CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing(True)" fullname="MethodObservationIntegrationTests.CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing(True)" methodname="CounterDeltaCannotPassWhenItsAnimationOrTerminalHandoffIsMissing" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="1191670826" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000829" asserts="0">
+            <properties />
+          </test-case>
+        </test-suite>
+        <test-case id="1250" name="DisabledCaptureObserverSavesEvidenceAndDetachesMethodHooks" fullname="MethodObservationIntegrationTests.DisabledCaptureObserverSavesEvidenceAndDetachesMethodHooks" methodname="DisabledCaptureObserverSavesEvidenceAndDetachesMethodHooks" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="1472637703" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.003894" asserts="0">
+          <properties />
+        </test-case>
+        <test-case id="1235" name="GuardBlockedMethodRemainsUntestedRatherThanFailing" fullname="MethodObservationIntegrationTests.GuardBlockedMethodRemainsUntestedRatherThanFailing" methodname="GuardBlockedMethodRemainsUntestedRatherThanFailing" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="397682190" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000789" asserts="0">
+          <properties />
+        </test-case>
+        <test-case id="1237" name="GuardedContactReadsTheGuardBeforeGameplayMutatesIt" fullname="MethodObservationIntegrationTests.GuardedContactReadsTheGuardBeforeGameplayMutatesIt" methodname="GuardedContactReadsTheGuardBeforeGameplayMutatesIt" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="1326240223" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000798" asserts="0">
+          <properties />
+        </test-case>
+        <test-suite type="ParameterizedMethod" id="1240" name="GuardedContactRejectsBlockedGuardsAndWrongTags" fullname="MethodObservationIntegrationTests.GuardedContactRejectsBlockedGuardsAndWrongTags" classname="MethodObservationIntegrationTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000106" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-case id="1238" name="GuardedContactRejectsBlockedGuardsAndWrongTags(False,True)" fullname="MethodObservationIntegrationTests.GuardedContactRejectsBlockedGuardsAndWrongTags(False,True)" methodname="GuardedContactRejectsBlockedGuardsAndWrongTags" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="120603734" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000846" asserts="0">
+            <properties />
+          </test-case>
+          <test-case id="1239" name="GuardedContactRejectsBlockedGuardsAndWrongTags(True,False)" fullname="MethodObservationIntegrationTests.GuardedContactRejectsBlockedGuardsAndWrongTags(True,False)" methodname="GuardedContactRejectsBlockedGuardsAndWrongTags" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="1286251693" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000524" asserts="0">
+            <properties />
+          </test-case>
+        </test-suite>
+        <test-suite type="ParameterizedMethod" id="1245" name="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix" fullname="MethodObservationIntegrationTests.GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix" classname="MethodObservationIntegrationTests" runstate="Runnable" testcasecount="3" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.000148" total="3" passed="3" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-case id="1242" name="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix(&quot;if (allowed) { if (other.tag == \&quot;Player\&quot;) { value--; } }&quot;,True)" fullname="MethodObservationIntegrationTests.GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix(&quot;if (allowed) { if (other.tag == \&quot;Player\&quot;) { value--; } }&quot;,True)" methodname="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="1204439154" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.004347" asserts="0">
+            <properties />
+          </test-case>
+          <test-case id="1243" name="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix(&quot;if (value &gt; 0) { if (other.tag == \&quot;Player\&quot;) { value--; } }&quot;,False)" fullname="MethodObservationIntegrationTests.GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix(&quot;if (value &gt; 0) { if (other.tag == \&quot;Player\&quot;) { value--; } }&quot;,False)" methodname="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="970725686" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001078" asserts="0">
+            <properties />
+          </test-case>
+          <test-case id="1244" name="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix(&quot;if (allowed) { Mutate(); if (other.tag == \&quot;Player\&quot;) { value--; } }&quot;,False)" fullname="MethodObservationIntegrationTests.GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix(&quot;if (allowed) { Mutate(); if (other.tag == \&quot;Player\&quot;) { value--; } }&quot;,False)" methodname="GuardedDiscoveryAcceptsOnlyAnUnambiguousBooleanAndTagPrefix" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="768104376" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.000981" asserts="0">
+            <properties />
+          </test-case>
+        </test-suite>
+        <test-case id="1236" name="InstrumentationPreservesEarlyReturnAndThrownException" fullname="MethodObservationIntegrationTests.InstrumentationPreservesEarlyReturnAndThrownException" methodname="InstrumentationPreservesEarlyReturnAndThrownException" classname="MethodObservationIntegrationTests" runstate="Runnable" seed="512592847" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:00Z" duration="0.001029" asserts="0">
+          <properties />
+        </test-case>
+      </test-suite>
+      <test-suite type="TestFixture" id="1251" name="RespawnContinuityIntegrationTests" fullname="RespawnContinuityIntegrationTests" classname="RespawnContinuityIntegrationTests" runstate="Runnable" testcasecount="1" result="Passed" start-time="2026-12-10 21:29:02Z" end-time="2026-12-10 21:29:02Z" duration="0.331843" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-case id="1252" name="PersistentCaptureSurvivesAnActualSceneReload" fullname="RespawnContinuityIntegrationTests.PersistentCaptureSurvivesAnActualSceneReload" methodname="PersistentCaptureSurvivesAnActualSceneReload" classname="RespawnContinuityIntegrationTests" runstate="Runnable" seed="1102298740" result="Passed" start-time="2026-12-10 21:29:00Z" end-time="2026-12-10 21:29:02Z" duration="2.144250" asserts="0">
+          <properties>
+            <property name="_JOINTYPE" value="UnityCombinatorial" />
+          </properties>
+          <output><![CDATA[GfxDevice renderer is null. Unity cannot update the Ambient Probe and Reflection Probes that the SkyManager generates. Run the Editor without the -nographics argument or generate lighting for your scene.
+GfxDevice renderer is null. Unity cannot update the Ambient Probe and Reflection Probes that the SkyManager generates. Run the Editor without the -nographics argument or generate lighting for your scene.
+]]></output>
+        </test-case>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

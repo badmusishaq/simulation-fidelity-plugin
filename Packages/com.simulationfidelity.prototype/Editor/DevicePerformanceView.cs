@@ -33,7 +33,11 @@ namespace SimulationFidelity
                 prepareGameplayProcedures = EditorGUILayout.ToggleLeft("Tester-led gameplay capture", prepareGameplayProcedures);
                 EditorGUILayout.LabelField("Exports the selected profile's gameplay checks and weights. Finish in the player; unsupported checks remain explicit.", EditorStyles.wordWrappedMiniLabel);
                 using (new EditorGUI.DisabledScope(EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64))
-                    if (GUILayout.Button("Build and test desktop gameplay")) RunDesktopGameplayCapture(target);
+                    if (GUILayout.Button("Build and test desktop gameplay"))
+                    {
+                        message="Desktop capture queued; waiting for the current Inspector drawing pass to finish.";
+                        EditorApplication.delayCall+=()=>{if(this!=null)RunDesktopGameplayCapture(target);};
+                    }
                 using (new EditorGUI.DisabledScope(!android || !XfamWeightPresets.IsValid(projectProfile.weights)))
                 {
                     if (GUILayout.Button("Build and test on connected Android phone"))
@@ -258,7 +262,7 @@ namespace SimulationFidelity
             settings.interactionEffects=profile.interactionEffects;
             settings.requiredInteractionRoutes=(profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
                 .Where(replay=>replay!=null && replay.expectation!=ReplayExpectation.InputDelivery).Select(replay=>replay.GameplayRoute)
-                .Concat((profile.interactionEffects??Array.Empty<InteractionEffect>()).Select(effect=>effect.Route)).Distinct(StringComparer.Ordinal).ToArray();
+                .Concat((profile.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>effect.RequiredRoutes)).Distinct(StringComparer.Ordinal).ToArray();
             settings.unverifiedTargetInputRoutes = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
                 .Select(replay => replay.GameplayRoute).Distinct(StringComparer.Ordinal)

@@ -23,7 +23,8 @@ namespace SimulationFidelity
                 .Where(s=>s!=null && s.GetClass()!=null).GroupBy(s=>s.GetClass()).ToDictionary(g=>g.Key,g=>Clean(g.First().text));
             var outcomes=GenerateEventOutcomeChecks().Where(c=>c.animatorParameter || !string.IsNullOrEmpty(c.member)).ToArray();
             var result=new List<InteractionEffect>();
-            var movementBindings=new HashSet<string>(owners.Where(o=>IsMover(o.transform)).SelectMany(o=>ForTarget(o.transform,PathOf(o))).Select(b=>b.input),StringComparer.OrdinalIgnoreCase);
+            var movementChecks=owners.Where(o=>IsMover(o.transform)).SelectMany(o=>ForTarget(o.transform,PathOf(o))).ToArray();
+            var movementBindings=new HashSet<string>(movementChecks.Select(b=>b.input),StringComparer.OrdinalIgnoreCase);
             foreach(var provider in owners)
             {
                 string source=sources[provider];
@@ -40,6 +41,8 @@ namespace SimulationFidelity
                         var signal=new Signal {provider=provider,member=member,binding=Delivery(PathOf(provider),member??"Direct input",input)};
                         if(read.Value.Contains("KeyUp")||read.Value.Contains("ButtonUp"))signal.binding.responsePhase=InteractionResponsePhase.Release;
                         var found=new List<InteractionEffect>();
+                        var aliases=new List<string>();
+                        var consumers=new List<string>();
                         foreach(var consumer in owners)
                         {
                             string text=sources[consumer];
@@ -50,6 +53,28 @@ namespace SimulationFidelity
                             {
                                 string token=member==null ? read.Value : prefix+member;
                                 if(!text.Contains(token))continue;
+                                if(consumer!=provider)consumers.Add(PathOf(consumer)+" · "+consumer.GetType().FullName);
+                                if(!direct&&input.StartsWith("joystick ",StringComparison.OrdinalIgnoreCase)&&IsMover(consumer.transform))
+                                {
+                                    var alternatives=new HashSet<string>(legacyBindings[read.Groups[1].Value].Where(b=>!b.input.StartsWith("joystick ",StringComparison.OrdinalIgnoreCase)).Select(b=>b.input),StringComparer.OrdinalIgnoreCase);
+                                    aliases.AddRange(movementChecks.Where(b=>b.targetPath==PathOf(consumer)&&alternatives.Contains(b.input)).Select(b=>b.GameplayRoute));
+                                }
+                                var modifier=InferSpeedModifier(consumer,text,token);
+                                if(modifier!=null)
+                                {
+                                    var rule=Rule(signal,consumer,InteractionEffectKind.SpeedModifier,consumer.GetType().FullName+"."+modifier.Value.member+" speed modifier");
+                                    rule.member=modifier.Value.member;rule.expectedNumber=modifier.Value.expected;
+                                    rule.evidence+=$" · declared multiplier {rule.expectedNumber} feeds movement; requires steady pre-input speed and measured acceleration";
+                                    found.Add(rule);
+                                }
+                                var queue=InferQueueDispatch(consumer,text,token);
+                                if(queue!=null)
+                                {
+                                    var rule=Rule(signal,consumer,InteractionEffectKind.CollectionDispatch,consumer.GetType().FullName+"."+queue.Value.queue+" accepts "+queue.Value.type);
+                                    rule.member=queue.Value.queue;rule.handoffMember=queue.Value.handoff;rule.expectedType=queue.Value.type;rule.method=queue.Value.method;
+                                    rule.evidence+=" · guarded queue acceptance/handoff only; command completion and each branch are separate procedural requirements";
+                                    found.Add(rule);
+                                }
                                 // Rotation adapter follows actual transform writes in the same method as the input use.
                                 foreach(Match method in Regex.Matches(text,@"\bvoid\s+\w+\s*\([^)]*\)\s*\{"))
                                 {
@@ -101,7 +126,14 @@ namespace SimulationFidelity
                             }
                         }
                         if(found.Count==0 && !movementBindings.Contains(input))
-                        {var unsupported=Rule(signal,provider,InteractionEffectKind.Unsupported,"unresolved "+(member??read.Value));unsupported.reason="No supported input-to-gameplay-effect pattern was established; reading input alone is not a verified interaction.";found.Add(unsupported);}
+                        {
+                            var unsupported=Rule(signal,provider,InteractionEffectKind.Unsupported,"unresolved "+(member??read.Value));
+                            unsupported.representedByRoutes=aliases.Distinct().ToArray();
+                            unsupported.reason=aliases.Count>0?"Alternative physical binding of the same source action. Logical coverage is represented by: "+string.Join(", ",unsupported.representedByRoutes)+". This device binding remains unverified; keyboard evidence does not certify joystick hardware.":
+                                consumers.Count>0?"Active consumer(s): "+string.Join(", ",consumers.Distinct())+". No supported effect adapter proves the guarded/queued outcome; input delivery alone cannot pass.":
+                                "No active statically linked consumer found for this input-provider member. Disabled components and dynamic/reflection consumers are not proof of a working effect. Review whether this binding is intended.";
+                            found.Add(unsupported);
+                        }
                         result.AddRange(found);
                     }
                 }
@@ -110,10 +142,48 @@ namespace SimulationFidelity
             {
                 if(movementBindings.Contains(candidate.input) || result.Any(r=>r.binding.BindingIdentity==candidate.BindingIdentity))continue;
                 result.Add(new InteractionEffect {id=UnresolvedRouteId(candidate),binding=candidate,
-                    kind=InteractionEffectKind.Unsupported,ownerPath=candidate.targetPath,reason="Binding was discovered but its gameplay effect is not supported by the current adapters.",
+                    kind=InteractionEffectKind.Unsupported,ownerPath=candidate.targetPath,reason=FrameworkInputReason(candidate),
                     evidence=candidate.targetPath+" · "+candidate.name+" ← "+candidate.input});
             }
-            return result.GroupBy(r=>r.id+"|"+r.binding.backend+"|"+r.binding.input).Select(g=>g.First()).ToArray();
+            return result.GroupBy(r=>r.id+"|"+r.binding.backend+"|"+r.binding.input+"|"+r.binding.responsePhase).Select(g=>g.First()).ToArray();
+        }
+        internal static (string member,float expected)? InferSpeedModifier(MonoBehaviour owner,string source,string inputToken)
+        {
+            if(!IsMover(owner.transform))return null;
+            var match=Regex.Match(source,@"\b(?<state>\w+)\s*=\s*"+Regex.Escape(inputToken)+@"\s*\?\s*(?<value>\w+)\s*:\s*1(?:\.0+)?f?\s*;");
+            if(!match.Success)return null;
+            string state=match.Groups["state"].Value,value=match.Groups["value"].Value;
+            var field=Fields(owner.GetType()).FirstOrDefault(f=>f.Name==state&&f.FieldType==typeof(float));
+            var parameter=Fields(owner.GetType()).FirstOrDefault(f=>f.Name==value&&f.FieldType==typeof(float));
+            if(field==null||parameter==null||!(parameter.GetValue(owner) is float expected)||expected<=1||float.IsInfinity(expected)||float.IsNaN(expected))return null;
+            if(!Regex.IsMatch(source,@"\b(?:Move|MovePosition|SimpleMove)\s*\([^;]*\*\s*"+Regex.Escape(state)+@"\b"))return null;
+            return(state,expected);
+        }
+        internal static (string queue,string handoff,string type,string method)? InferQueueDispatch(MonoBehaviour owner,string source,string token)
+        {
+            foreach(Match declaration in Regex.Matches(source,@"\bvoid\s+(?<method>\w+)\s*\([^)]*\)\s*\{"))
+            {
+                string body=Body(source,declaration.Index+declaration.Length);
+                if(body==null||!body.Contains(token))continue;
+                foreach(Match enqueue in Regex.Matches(body,@"\b(?<queue>\w+)\.Enqueue\s*\(\s*new\s+\w+\s*\("))
+                {
+                    string name=enqueue.Groups["queue"].Value;
+                    var field=Fields(owner.GetType()).FirstOrDefault(f=>f.Name==name&&f.FieldType.IsGenericType&&f.FieldType.GetGenericTypeDefinition()==typeof(Queue<>));
+                    if(field==null)continue;
+                    var dequeue=Regex.Match(source,@"\b(?<field>\w+)\s*=\s*"+Regex.Escape(name)+@"\.Dequeue\s*\(");
+                    return(name,dequeue.Success?dequeue.Groups["field"].Value:"",field.FieldType.GetGenericArguments()[0].FullName,owner.GetType().FullName+"::"+declaration.Groups["method"].Value);
+                }
+            }
+            return null;
+        }
+        private string FrameworkInputReason(MovementReplay candidate)
+        {
+            var owner=scriptsByType.SelectMany(g=>g).FirstOrDefault(o=>PathOf(o)==candidate.targetPath&&o.GetType().FullName=="UnityEngine.InputSystem.UI.InputSystemUIInputModule");
+            if(owner==null)return "Binding was discovered but no supported input-to-effect adapter establishes its gameplay outcome.";
+            var handlers=scriptsByType.SelectMany(g=>g).Where(o=>o.isActiveAndEnabled && o.GetType().GetInterfaces().Any(i=>i.Namespace=="UnityEngine.EventSystems"&&i.Name!="IEventSystemHandler")).Select(o=>PathOf(o)+" · "+o.GetType().Name).Distinct().ToArray();
+            return "Framework UI transport action, not an inferred gameplay effect. "+(handlers.Length==0?
+                "No active scene UI event-handler component was discovered; runtime-created, inactive or custom receivers remain unknown. Applicability needs review, and this route is not passed or silently removed.":
+                "Scene handler candidates: "+string.Join(", ",handlers)+". A configured binding and handler presence alone do not verify dispatch or its outcome.");
         }
         private static InteractionEffect Rule(Signal signal,MonoBehaviour owner,InteractionEffectKind kind,string effect)=>new InteractionEffect {
             id=PathOf(owner)+" · "+effect,binding=JsonUtility.FromJson<MovementReplay>(JsonUtility.ToJson(signal.binding)),ownerPath=PathOf(owner),component=owner.GetType().FullName,kind=kind,

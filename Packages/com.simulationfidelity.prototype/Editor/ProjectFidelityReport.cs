@@ -755,7 +755,7 @@ namespace SimulationFidelity
                     ProjectTimingProbe.MatchesTarget(check,interactionTarget) && check.HasSupportedInputSyntax).ToArray();
                 run.interactionEffects=projectProfile.interactionEffects;
                 run.testerInteractionRoutes=configured.Where(check=>check!=null && check.expectation!=ReplayExpectation.InputDelivery).Select(check=>check.GameplayRoute)
-                    .Concat((run.interactionEffects??Array.Empty<InteractionEffect>()).Select(effect=>effect.Route)).Distinct().ToArray();
+                    .Concat((run.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>effect.RequiredRoutes)).Distinct().ToArray();
                 run.missingTesterInteractionRoutes=ProjectTimingProbe.MissingTargetInputRoutes(configured,interactionTarget,false);
                 SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
                 {

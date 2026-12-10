@@ -40,7 +40,8 @@ namespace SimulationFidelity.CodeGen
                     method.Body.Instructions.Any(instruction => (instruction.OpCode == OpCodes.Stfld &&
                         instruction.Operand is FieldReference field && (field.FieldType.MetadataType == MetadataType.Int32 || field.FieldType.MetadataType == MetadataType.Boolean || !field.FieldType.IsValueType)) ||
                         (instruction.Operand is MethodReference call && ((call.DeclaringType.FullName == "UnityEngine.Animator" && (call.Name == "Play" || call.Name == "SetBool")) ||
-                        call.Name == "SetParent" || call.Name == "SetActive" || call.Name == "Instantiate" || call.Name == "Invoke" || call.Name == "set_velocity" || call.Name == "set_linearVelocity" || call.Name == "AddForce"))) &&
+                        call.Name == "SetParent" || call.Name == "SetActive" || call.Name == "Instantiate" || call.Name == "Invoke" || call.Name == "set_velocity" || call.Name == "set_linearVelocity" || call.Name == "AddForce" ||
+                        (call.Name == "Enqueue" && call.DeclaringType.FullName.StartsWith("System.Collections.Generic.Queue`1", StringComparison.Ordinal))))) &&
                     method.DebugInformation.SequencePoints.Any(point => point.Document.Url.Replace('\\','/').Contains("/Assets/"))).ToArray();
                 if (methods.Length == 0) return null;
                 if (assembly.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&

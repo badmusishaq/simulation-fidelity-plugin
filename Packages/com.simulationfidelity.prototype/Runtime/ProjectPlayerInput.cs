@@ -182,6 +182,7 @@ namespace SimulationFidelity
     {
         public string label, detail, status, route, actionRoute;
         public int unexercisedAttempts;
+        public int observedInputEdges;
         public InteractionTimingEvidence[] responseTimings = new InteractionTimingEvidence[0];
         public string ReportDetail => (status=="pass" || status=="fail") && (detail??"").StartsWith("Supported but untested",StringComparison.Ordinal)
             ? "A scored verdict was recorded earlier; a later unexercised context overwrote this legacy description. Original measurements are unchanged. Latest context: "+detail : detail + InteractionTimingEvidence.Summary(responseTimings);

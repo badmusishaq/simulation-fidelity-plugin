@@ -37,6 +37,8 @@ namespace SimulationFidelity
             {
                 if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64)
                     throw new InvalidOperationException("Switch to Windows x64 to use this desktop development-player launcher.");
+                if(EditorApplication.isCompiling||EditorApplication.isUpdating)
+                    throw new InvalidOperationException("Unity is still compiling or refreshing scripts. Wait for the Editor reload to finish, then start the desktop capture again.");
                 EditorApplication.LockReloadAssemblies(); locked = true;
                 prepared = PrepareDeviceCapture(target, automatic:true);
                 prepared.testerLedProcedures = true;

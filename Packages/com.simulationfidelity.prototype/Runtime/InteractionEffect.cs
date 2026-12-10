@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
@@ -8,7 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace SimulationFidelity
 {
-    public enum InteractionEffectKind { Unsupported, Rotation, ReferenceType, Attachment, Detachment, SpawnOrActivation, EventOutcome }
+    public enum InteractionEffectKind { Unsupported, Rotation, ReferenceType, Attachment, Detachment, SpawnOrActivation, EventOutcome, SpeedModifier, CollectionDispatch }
     [Serializable] public sealed class InteractionEffect
     {
         public MovementReplay binding;
@@ -17,6 +18,11 @@ namespace SimulationFidelity
         public GameplayProcedureTrace.OutcomeCheck outcome;
         public bool localRotation;
         public Vector3 rotationAxis;
+        public float expectedNumber;
+        public string handoffMember;
+        [Range(.01f,1)] public float minimumSpeedFraction = .9f;
+        public string[] representedByRoutes = Array.Empty<string>();
+        public string[] RequiredRoutes => representedByRoutes!=null&&representedByRoutes.Length>0?representedByRoutes:new[]{Route};
         public string Route => "Effect · "+id+(binding!=null&&binding.responsePhase!=InteractionResponsePhase.Press?" · "+binding.responsePhase:"");
     }
     // Reads effects on real gameplay objects. Never invokes project methods or changes their state.
@@ -42,6 +48,10 @@ namespace SimulationFidelity
             public double inputEarliest,inputLatest;
             public string timingSource;
             public bool holdEligible;
+            public Vector3 previousPosition;
+            public float speed,stableSpeed,stableSeconds,baselineSpeed;
+            public double speedTime;
+            public HashSet<object> queuedBefore;
         }
         private Watch[] watches=Array.Empty<Watch>();
         private string scenePath;
@@ -50,7 +60,8 @@ namespace SimulationFidelity
         {
             scenePath=scene;
             watches=(definitions??Array.Empty<InteractionEffect>()).Where(d=>d?.binding!=null).Select(d=>new Watch {rule=d,result=new PlayerInputObservation {
-                label=d.binding.name+" · "+d.binding.input+" → "+d.id,route=d.Route,actionRoute="Effect · "+d.id,status="untested",detail=d.kind==InteractionEffectKind.Unsupported ? "Unsupported · "+d.reason+" · "+d.evidence : "Supported, not exercised · "+d.evidence }}).ToArray();
+                label=d.binding.name+" · "+d.binding.input+" → "+d.id,route=d.Route,actionRoute="Effect · "+d.id,status="untested",detail=d.kind==InteractionEffectKind.Unsupported ?
+                    (d.representedByRoutes?.Length>0?"Unverified alternative binding · ":"Unsupported · ")+d.reason+" · "+d.evidence : "Supported, not exercised · "+d.evidence }}).ToArray();
             ProcedureMethodEvents.Observed-=Method;ProcedureMethodEvents.Observed+=Method;
             inputClock?.Dispose();inputClock=new InteractionInputClock(watches.Select(w=>w.rule.binding));
         }
@@ -60,7 +71,7 @@ namespace SimulationFidelity
             get
             {
                 var supported=watches.Where(w=>w.rule.kind!=InteractionEffectKind.Unsupported).GroupBy(w=>w.rule.Route).ToArray();
-                return $"Gameplay effects · {supported.Count(group=>group.Any(w=>w.result.status=="pass" || w.result.status=="fail"))}/{supported.Length} responses measured · {watches.Count(w=>w.rule.kind==InteractionEffectKind.Unsupported)} unresolved bindings";
+                return $"Gameplay effects · {supported.Count(group=>group.Any(w=>w.result.status=="pass" || w.result.status=="fail"))}/{supported.Length} responses measured · {watches.Count(w=>w.rule.kind==InteractionEffectKind.Unsupported&&(w.rule.representedByRoutes?.Length??0)==0)} unresolved bindings · {watches.Count(w=>(w.rule.representedByRoutes?.Length??0)>0)} unverified alternative bindings";
             }
         }
         private void OnDestroy(){ProcedureMethodEvents.Observed-=Method;inputClock?.Dispose();}
@@ -73,10 +84,16 @@ namespace SimulationFidelity
                 if(!focused || scene.path!=scenePath) {w.armed=false;w.pressed=true;continue;}
                 var r=w.rule;if(r.kind==InteractionEffectKind.Unsupported)continue;
                 if(w.owner==null)
-                {w.owner=ComponentAt(scene,r.ownerPath,r.component);if(w.owner!=null){w.previousRotation=Rotation(w);w.previousTime=now;w.pressed=TesterInteractionCapture.Read(r.binding,out _);}}
+                {w.owner=ComponentAt(scene,r.ownerPath,r.component);if(w.owner!=null){w.previousRotation=Rotation(w);w.previousPosition=w.owner.transform.position;w.previousTime=w.speedTime=now;w.pressed=TesterInteractionCapture.Read(r.binding,out _);}}
                 bool down=TesterInteractionCapture.Read(r.binding,out bool supported);
                 if(!supported || w.owner==null || !w.owner.gameObject.activeInHierarchy || w.owner is Behaviour behaviour && !behaviour.enabled)
-                {w.armed=false;w.pressed=down;continue;}
+                {
+                    w.armed=false;w.pressed=down;
+                    if(w.attempts==0)w.result.detail="Observation unavailable: "+(!supported?"input control not resolved; ":"")+
+                        (w.owner==null?$"component {r.component} not resolved at {r.ownerPath}; ":!w.owner.gameObject.activeInHierarchy?"target object inactive; ":w.owner is Behaviour disabled&&!disabled.enabled?"target component disabled; ":"")+r.evidence;
+                    continue;
+                }
+                if(w.attempts==0&&w.result.unexercisedAttempts==0)w.result.detail=$"Ready: target/component and input resolved; {w.result.observedInputEdges} input edges observed. "+r.evidence;
                 if(Application.isPlaying && !string.IsNullOrEmpty(r.method) && !ProcedureMethodEvents.IsInstrumented(w.owner.GetType()))
                 {w.armed=false;w.result.detail="Unsupported on this runtime: method observation hooks are unavailable. "+r.evidence;continue;}
                 Quaternion currentRotation=Rotation(w);
@@ -86,12 +103,22 @@ namespace SimulationFidelity
                 edge|=inputClock.HasEdge(r.binding,r.binding.responsePhase!=InteractionResponsePhase.Release,w.previousTime,now);
                 if(edge)
                 {
+                    w.result.observedInputEdges++;
                     inputClock.Bounds(r.binding,r.binding.responsePhase!=InteractionResponsePhase.Release,w.previousTime,now,out w.inputEarliest,out w.inputLatest,out w.timingSource);
                     w.start=w.inputLatest;w.armed=r.kind!=InteractionEffectKind.Rotation || w.quiet>=.12f;w.seen=false;w.before=Member(w.owner,r.member);w.rotation=currentRotation;
                     w.holdEligible=r.binding.responsePhase!=InteractionResponsePhase.Hold;
                     w.eligible=r.kind==InteractionEffectKind.ReferenceType ? w.before?.GetType().FullName!=r.expectedType : true;
+                    if(r.kind==InteractionEffectKind.SpeedModifier)
+                    {
+                        w.baselineSpeed=w.stableSpeed;
+                        w.eligible=w.stableSeconds>=.12f&&w.baselineSpeed>.1f&&w.before is float baseline&&Mathf.Abs(baseline-1)<.01f&&r.expectedNumber>1;
+                        w.armed=w.eligible;
+                        if(!w.eligible){w.result.unexercisedAttempts++;if(w.attempts==0)w.result.detail="Supported but untested: establish steady movement before applying the modifier. "+r.evidence;}
+                    }
                 }
                 w.pressed=down;
+                if(r.kind==InteractionEffectKind.SpeedModifier&&w.armed&&!down)
+                {if(w.seen)Record(w,false,double.PositiveInfinity,"Modifier released before its speed response was verified.");w.armed=false;}
                 w.previousRotation=currentRotation;w.previousTime=now;
                 if(w.armed && r.binding.responsePhase==InteractionResponsePhase.Hold&&!down){w.armed=false;w.result.unexercisedAttempts++;}
                 double intentional=r.binding.responsePhase==InteractionResponsePhase.Hold?r.binding.requiredHoldSeconds:0;
@@ -118,9 +145,31 @@ namespace SimulationFidelity
                 if(w.rule.binding.responsePhase==InteractionResponsePhase.Hold && Time.realtimeSinceStartupAsDouble-w.start<w.rule.binding.requiredHoldSeconds)continue;
                 bool pass=w.rule.kind==InteractionEffectKind.Rotation ? RotationChange(w.rotation,Rotation(w),w.rule.rotationAxis)>=.1f :
                     w.rule.kind==InteractionEffectKind.ReferenceType && w.eligible && !ReferenceEquals(w.before,Member(w.owner,w.rule.member)) && Member(w.owner,w.rule.member)?.GetType().FullName==w.rule.expectedType;
-                if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+w.rule.kind+" on "+w.rule.ownerPath);w.armed=false;}
+                if(w.rule.kind==InteractionEffectKind.SpeedModifier)
+                {
+                    double elapsed=Time.realtimeSinceStartupAsDouble-w.speedTime;
+                    float speed=elapsed>0?Vector3.ProjectOnPlane(w.owner.transform.position-w.previousPosition,Vector3.up).magnitude/(float)elapsed:0;
+                    pass=Member(w.owner,w.rule.member) is float value&&SpeedResponseVerified(value,w.rule.expectedNumber,w.baselineSpeed,speed,w.rule.minimumSpeedFraction);
+                    // A changed modifier without the expected speed response is not a pass.
+                    w.seen=true;
+                }
+                if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+w.rule.kind+" on "+w.rule.ownerPath+
+                    (w.rule.kind==InteractionEffectKind.SpeedModifier?$"; steady baseline {w.baselineSpeed:F2} units/s, expected ×{w.rule.expectedNumber:F2} at {w.rule.minimumSpeedFraction:P0} minimum fraction":""));w.armed=false;}
+            }
+            foreach(var w in watches.Where(w=>w.owner!=null&&w.rule.kind==InteractionEffectKind.SpeedModifier))
+            {
+                double now=Time.realtimeSinceStartupAsDouble,dt=now-w.speedTime;
+                float speed=dt>0?Vector3.ProjectOnPlane(w.owner.transform.position-w.previousPosition,Vector3.up).magnitude/(float)dt:0;
+                if(!w.pressed&&speed>.1f&&Mathf.Abs(speed-w.stableSpeed)<=Mathf.Max(.05f,w.stableSpeed*.1f))w.stableSeconds+=(float)dt;
+                else if(!w.pressed)w.stableSeconds=0;
+                if(!w.pressed)w.stableSpeed=speed;
+                else w.stableSeconds=0;
+                w.previousPosition=w.owner.transform.position;w.speedTime=now;
             }
         }
+        internal static bool SpeedResponseVerified(float state,float multiplier,float baseline,float speed,float fraction)=>
+            !float.IsNaN(speed)&&!float.IsInfinity(speed)&&baseline>.1f&&multiplier>1&&fraction>0&&fraction<=1&&
+            Mathf.Abs(state-multiplier)<.01f&&speed>=baseline*multiplier*fraction;
         private static Quaternion Rotation(Watch w)=>w.rule.localRotation?w.owner.transform.localRotation:w.owner.transform.rotation;
         internal static float RotationChange(Quaternion before,Quaternion after,Vector3 axis)
         {
@@ -134,7 +183,7 @@ namespace SimulationFidelity
             {
                 var r=w.rule;
                 if(r.binding.responsePhase==InteractionResponsePhase.Hold && Time.realtimeSinceStartupAsDouble-w.start<r.binding.requiredHoldSeconds)continue;
-                object expected=string.IsNullOrEmpty(r.receiverPath) ? Member(w.owner,r.member) : ComponentAt(SceneManager.GetActiveScene(),r.receiverPath,method.Split(new[]{"::"},StringSplitOptions.None)[0]);
+                object expected=r.kind==InteractionEffectKind.CollectionDispatch?w.owner:string.IsNullOrEmpty(r.receiverPath) ? Member(w.owner,r.member) : ComponentAt(SceneManager.GetActiveScene(),r.receiverPath,method.Split(new[]{"::"},StringSplitOptions.None)[0]);
                 if(!ReferenceEquals(expected,receiver))continue;
                 if(!string.IsNullOrEmpty(r.receiverPath) && !ReferenceEquals(Member(w.owner,r.member),receiver))continue;
                 if(r.kind==InteractionEffectKind.EventOutcome && !string.IsNullOrEmpty(r.outcome?.eventGuardMember))
@@ -145,12 +194,18 @@ namespace SimulationFidelity
                 if(entering)
                 {
                     w.seen=true;
+                    if(r.kind==InteractionEffectKind.CollectionDispatch)w.queuedBefore=Queued(w);
                     if(receiver is Component c)w.parent=c.transform.parent;
                     if(r.kind==InteractionEffectKind.SpawnOrActivation)w.activeBodies=Bodies();
                     w.before=r.kind==InteractionEffectKind.EventOutcome ? ReadOutcome(r.outcome) : w.before;
                     continue;
                 }
                 bool pass=false;
+                if(r.kind==InteractionEffectKind.CollectionDispatch)
+                {
+                    pass=w.queuedBefore!=null&&Queued(w).Except(w.queuedBefore).Any();
+                    if(!pass)w.seen=false; // A guarded method invocation is not evidence its guarded enqueue ran.
+                }
                 if(receiver is Component item)
                 {
                     if(r.kind==InteractionEffectKind.Attachment)
@@ -162,6 +217,16 @@ namespace SimulationFidelity
                 if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+r.kind+" after "+method);w.armed=false;}
             }
         }
+        private static HashSet<object> Queued(Watch w)
+        {
+            var values=new HashSet<object>();
+            if(Member(w.owner,w.rule.member) is IEnumerable items)
+                foreach(var item in items)if(ExpectedType(item,w.rule.expectedType))values.Add(item);
+            var active=Member(w.owner,w.rule.handoffMember);if(ExpectedType(active,w.rule.expectedType))values.Add(active);
+            return values;
+        }
+        private static bool ExpectedType(object value,string expected)
+        {for(var type=value?.GetType();type!=null;type=type.BaseType)if(type.FullName==expected)return true;return false;}
         private static HashSet<int> Bodies()=>new HashSet<int>(UnityEngine.Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Select(b=>b.GetInstanceID())
             .Concat(UnityEngine.Object.FindObjectsByType<Rigidbody2D>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Select(b=>b.GetInstanceID())));
         private static bool Moving(Rigidbody body)
