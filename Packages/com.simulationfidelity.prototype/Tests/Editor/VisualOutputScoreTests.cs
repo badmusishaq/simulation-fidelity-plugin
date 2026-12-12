@@ -43,6 +43,35 @@ namespace SimulationFidelity.Tests
             var result=VisualOutputScore.Evaluate(reference,actual);
             Assert.That(result.status,Is.EqualTo("fail")); Assert.That(result.score,Is.EqualTo(includeOne ? .875f : .75f));
         }
+        [TestCase("Ground",0,1024)]
+        [TestCase("Ground",1024,0)]
+        [TestCase("Ground",-1,1024)]
+        [TestCase("Ground",1024,-1)]
+        [TestCase("",1024,1024)]
+        [TestCase(null,1024,1024)]
+        [TestCase("   ",1024,1024)]
+        public void MalformedReferenceTextureCannotBecomeAnEmptyRequirementSet(string key,int width,int height)
+        {
+            var reference=Capture();reference.textureInputs=new[]{new VisualOutputCapture.TextureInput{key=key,width=width,height=height}};
+            var result=VisualOutputScore.Evaluate(reference,Capture());
+            Assert.That(result.status,Is.EqualTo("untested"));Assert.That(result.HasScore,Is.False);
+            Assert.That(result.observed,Does.Contain("invalid texture requirements"));
+            Assert.That(Array.Exists(result.observations,row=>row.status=="fail"&&row.text.Contains("Invalid reference texture entry")),Is.True);
+        }
+        [TestCase(true)][TestCase(false)] public void MalformedReferenceEntryCannotHideAmongValidMatches(bool nullEntry)
+        {
+            var good=new VisualOutputCapture.TextureInput{key="Ground",width=1024,height=1024};
+            var reference=Capture();reference.textureInputs=new[]{good,nullEntry?null:new VisualOutputCapture.TextureInput{key="Wall",width=0,height=512}};
+            var actual=Capture();actual.textureInputs=new[]{good};
+            var result=VisualOutputScore.Evaluate(reference,actual);
+            Assert.That(result.status,Is.EqualTo("untested"));Assert.That(result.HasScore,Is.False);
+            Assert.That(result.observations[result.observations.Length-1].text,Does.Contain("entry 2"));
+        }
+        [Test] public void TrulyEmptyReferenceTextureInventoryRemainsValid()
+        {
+            var result=VisualOutputScore.Evaluate(Capture(),Capture());
+            Assert.That(result.status,Is.EqualTo("pass"));Assert.That(result.score,Is.EqualTo(1));
+        }
         [Test] public void MissingOrTruncatedTextureInventoryIsUntested()
         {
             var reference=Capture(); var actual=Capture(); actual.textureInputs=null;

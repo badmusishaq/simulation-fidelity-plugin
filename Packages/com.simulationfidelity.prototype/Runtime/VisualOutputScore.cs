@@ -45,6 +45,20 @@ namespace SimulationFidelity
                 check.observations = rows.ToArray();
                 return check;
             }
+            var invalidTextures = (reference.textureInputs ?? Array.Empty<VisualOutputCapture.TextureInput>())
+                .Select((input, index) => (input, index))
+                .Where(item => item.input == null || string.IsNullOrWhiteSpace(item.input.key) || item.input.width <= 0 || item.input.height <= 0)
+                .ToArray();
+            if (invalidTextures.Length > 0)
+            {
+                check.observed = $"The approved reference contains {invalidTextures.Length} invalid texture requirements. Capture or repair the reference before scoring visual fidelity.";
+                foreach (var item in invalidTextures.Take(8))
+                    rows.Add(new ReportObservation($"Invalid reference texture entry {item.index + 1} · " +
+                        (item.input == null ? "null entry" : string.IsNullOrWhiteSpace(item.input.key) ? "missing texture identity" :
+                            $"{item.input.key} · invalid dimensions {item.input.width} × {item.input.height}"), "fail"));
+                check.observations = rows.ToArray();
+                return check;
+            }
             if (reference.graphicSamples?.Length > 0 && actual.graphicSamples == null)
             {
                 check.observed = "Per-object Canvas evidence is unavailable for the required reference paths. Capture a new observation.";
