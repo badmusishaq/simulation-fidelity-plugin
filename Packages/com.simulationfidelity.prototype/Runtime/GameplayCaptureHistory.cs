@@ -20,11 +20,35 @@ namespace SimulationFidelity
                     GameplayProcedureTrace.Score(evidence, evidence.outcomes.Count);
                     attempt.evidenceJson = JsonUtility.ToJson(evidence);
                 }
-                return Combine(copy.attempts);
+                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined);return combined;
             }
             foreach (var outcome in copy.outcomes) GameplayProcedureTrace.RescoreOccurrenceSummary(outcome);
             GameplayProcedureTrace.Score(copy, copy.outcomes.Count);
             return copy;
+        }
+        // Explicit new configuration observation. Keeps execution evidence; original is archived by the caller.
+        public static GameplayProcedureTrace.Capture WithConfiguration(GameplayProcedureTrace.Capture original,
+            ReportObservation[] configuration,ReportObservation[] objects,string source)
+        {
+            var copy=Recalculate(original);string utc=DateTime.UtcNow.ToString("O");
+            void Apply(GameplayProcedureTrace.Capture capture)
+            {capture.configurationReport=configuration;capture.objectConfigurationReport=objects;capture.configurationRefreshedUtc=utc;capture.configurationSource=source;GameplayProcedureTrace.Score(capture,capture.outcomes.Count);}
+            if(copy.attempts?.Count>0)
+            {
+                foreach(var attempt in copy.attempts)
+                {var evidence=JsonUtility.FromJson<GameplayProcedureTrace.Capture>(attempt.evidenceJson);Apply(evidence);attempt.evidenceJson=JsonUtility.ToJson(evidence);}
+                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined);copy=combined;
+            }
+            Apply(copy);return copy;
+        }
+        private static void CopyInteractionEvidence(GameplayProcedureTrace.Capture source,GameplayProcedureTrace.Capture target)
+        {target.testerInteractionObservations=source.testerInteractionObservations;target.testerInteractionRoutes=source.testerInteractionRoutes;target.missingTesterInteractionRoutes=source.missingTesterInteractionRoutes;}
+        public static GameplayProcedureTrace.Capture RecoverArchivedInteractionEvidence(GameplayProcedureTrace.Capture current,GameplayProcedureTrace.Capture archived)
+        {
+            var copy=JsonUtility.FromJson<GameplayProcedureTrace.Capture>(JsonUtility.ToJson(current));
+            if((copy.testerInteractionObservations?.Length??0)>0||(copy.testerInteractionRoutes?.Length??0)>0||(archived?.testerInteractionObservations?.Length??0)==0||string.IsNullOrEmpty(copy.capturedUtc)||
+                copy.capturedUtc!=archived.capturedUtc||copy.scene!=archived.scene||copy.editorTarget!=archived.editorTarget||copy.procedureDefinition!=archived.procedureDefinition)return copy;
+            var source=JsonUtility.FromJson<GameplayProcedureTrace.Capture>(JsonUtility.ToJson(archived));CopyInteractionEvidence(source,copy);return copy;
         }
         // Outcomes are evaluated within fresh traces. Aggregation never executes prerequisites.
         public static GameplayProcedureTrace.Capture Combine(IEnumerable<GameplayProcedureTrace.AttemptRecord> history)
@@ -39,6 +63,7 @@ namespace SimulationFidelity
                 throw new ArgumentException("Attempts must use the same scene, target and outcome definitions.");
             result.scene = first.scene; result.capturedUtc = first.capturedUtc;
             result.editorTarget = first.editorTarget; result.procedureDefinition = first.procedureDefinition;
+            result.configurationRefreshedUtc=first.configurationRefreshedUtc;result.configurationSource=first.configurationSource;
             result.replayStatus = first.replayStatus; result.replayDetail = first.replayDetail;
             result.plannedInteractions = first.plannedInteractions; result.completedReplaySteps = first.completedReplaySteps;
             result.configurationReport = WorstByIndex(reports.Select(report => report.configurationReport));

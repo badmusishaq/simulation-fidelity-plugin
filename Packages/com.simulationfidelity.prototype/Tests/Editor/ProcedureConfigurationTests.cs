@@ -77,6 +77,20 @@ namespace SimulationFidelity.Tests
             if(twoD)UnityEngine.Object.DestroyImmediate(a.GetComponent<Rigidbody2D>());else UnityEngine.Object.DestroyImmediate(a.GetComponent<Rigidbody>());
             Assert.That(Issues(),Is.Not.Empty);
         }
+        [TestCase("void OnCollisionEnter(Collision c) {}",ProcedureCollisionMode.Contact)]
+        [TestCase("void OnTriggerEnter(Collider c) {}",ProcedureCollisionMode.Trigger)]
+        public void CollisionDiscoveryUsesAuthoredCallbackType(string source,ProcedureCollisionMode expected)
+        {Assert.That(ProcedureConfigurationDiscovery.InferCollisionMode(source,ProcedurePhysicsDimension.ThreeD),Is.EqualTo(expected));}
+        [Test] public void AmbiguousOrCommentedCallbacksDoNotInventCollisionRequirements()
+        {
+            Assert.That(ProcedureConfigurationDiscovery.InferCollisionMode("// void OnTriggerEnter(Collider c) {}",ProcedurePhysicsDimension.ThreeD),Is.Null);
+            Assert.That(ProcedureConfigurationDiscovery.InferCollisionMode("void OnTriggerEnter(Collider c) {} void OnCollisionEnter(Collision c) {}",ProcedurePhysicsDimension.ThreeD),Is.Null);
+        }
+        [Test] public void InactiveStartupParticipantIsNotAutomaticallyMisconfigured()
+        {
+            Pair(false);b.SetActive(false);Assert.That(Issues(),Is.Empty);
+            participant.collisions[0].requireActiveObjects=true;Assert.That(Issues(),Is.Not.Empty);
+        }
         [Test] public void Required2DBodyAndColliderRejectNonSimulatedBody()
         {
             a.AddComponent<BoxCollider2D>();var body=a.AddComponent<Rigidbody2D>();body.simulated=false;
@@ -142,6 +156,58 @@ namespace SimulationFidelity.Tests
             Assert.That(result.objectConfigurationReport.Count(r=>r.status=="fail"),Is.EqualTo(1));
             Assert.That(result.outcomes.Single().status,Is.EqualTo("pass"));
             Assert.That(result.procedural.score,Is.LessThan(1));
+        }
+        [Test] public void UnsupportedCandidateCannotAddFalseObjectFailuresOrLowerConfiguration()
+        {
+            var supported=Check();var unsupported=Check();unsupported.tracking=TrackingMode.NeedsReview;
+            unsupported.participants=new[]{new GameplayProcedureTrace.Participant {path="Review candidate · Missing fake path",requiredComponents="Absent"}};
+            var result=Evaluate(new[]{supported,unsupported});
+            Assert.That(result.objectConfigurationReport.Length,Is.EqualTo(1));Assert.That(result.configurationReport[1].status,Is.EqualTo("untested"));
+            Assert.That(result.procedural.observed,Does.Contain("Configuration 100"));
+        }
+        [Test] public void CharacterControllerTriggerPairDoesNotRequireRigidbody()
+        {
+            var controller=a.AddComponent<CharacterController>();b.AddComponent<BoxCollider>().isTrigger=true;
+            participant.collisions=new[]{new ProcedureCollisionRequirement {otherPath=b.name,mode=ProcedureCollisionMode.Trigger}};
+            Assert.That(Issues(),Is.Empty);controller.detectCollisions=false;Assert.That(Issues(),Is.Not.Empty);
+        }
+        [Test] public void CompoundActorUsesExplicitChildColliderScope()
+        {
+            var child=new GameObject("Compound collider");child.transform.SetParent(a.transform);child.AddComponent<CharacterController>();
+            b.AddComponent<BoxCollider>().isTrigger=true;
+            participant.requiredComponents="Collider";participant.collisions=new[]{new ProcedureCollisionRequirement {otherPath=b.name,mode=ProcedureCollisionMode.Trigger}};
+            Assert.That(Issues(),Is.Not.Empty);
+            participant.includeChildComponents=true;participant.collisions[0].includeChildren=true;Assert.That(Issues(),Is.Empty);
+            Assert.That(Evaluate(new[]{Check()}).objectConfigurationReport.Single().status,Is.EqualTo("pass"));
+        }
+        [Test] public void ConfigurationRefreshPreservesExecutionAndOriginalEvidence()
+        {
+            Reference();var original=Evaluate(new[]{Check()});string before=JsonUtility.ToJson(original);
+            owner.requiredTarget=b;var validation=GameplayProcedureTrace.InspectConfiguration(Scene,new[]{Check()},"StandaloneWindows64");
+            var updated=GameplayCaptureHistory.WithConfiguration(original,validation.configurationReport,validation.objectConfigurationReport,"Explicit current-scene validation");
+            Assert.That(updated.objectConfigurationReport.Single().status,Is.EqualTo("pass"));
+            Assert.That(original.objectConfigurationReport.Single().status,Is.EqualTo("fail"));
+            Assert.That(updated.outcomes.Single().status,Is.EqualTo(original.outcomes.Single().status));
+            Assert.That(JsonUtility.ToJson(original),Is.EqualTo(before));Assert.That(updated.configurationSource,Does.Contain("current-scene"));
+        }
+        [Test] public void RecalculationAndConfigurationRefreshRetainSessionInputEvidenceOutsideAttemptPackets()
+        {
+            var original=Evaluate(new[]{Check()});
+            original.attempts.Add(new GameplayProcedureTrace.AttemptRecord {number=1,evidenceJson=JsonUtility.ToJson(original)});
+            original.testerInteractionRoutes=new[]{"move","jump"};original.testerInteractionObservations=new[]{new PlayerInputObservation {route="move",status="pass",score=1}};
+            var recalculated=GameplayCaptureHistory.Recalculate(original);
+            var updated=GameplayCaptureHistory.WithConfiguration(recalculated,original.configurationReport,original.objectConfigurationReport,"Current configuration");
+            Assert.That(updated.testerInteractionRoutes,Is.EqualTo(original.testerInteractionRoutes));
+            Assert.That(TesterInteractionCapture.Score(updated.testerInteractionObservations,updated.testerInteractionRoutes).score,Is.EqualTo(.5f));
+            Assert.That(GameplayCaptureHistory.Recalculate(updated).testerInteractionObservations.Length,Is.EqualTo(1));
+        }
+        [Test] public void ArchivedInputRecoveryRequiresTheExactSameCapture()
+        {
+            var current=Evaluate(new[]{Check()});current.capturedUtc="2026-12-13T01:00:00Z";
+            var archived=JsonUtility.FromJson<GameplayProcedureTrace.Capture>(JsonUtility.ToJson(current));
+            archived.testerInteractionRoutes=new[]{"move"};archived.testerInteractionObservations=new[]{new PlayerInputObservation {route="move",status="pass",score=1}};
+            Assert.That(GameplayCaptureHistory.RecoverArchivedInteractionEvidence(current,archived).testerInteractionObservations.Length,Is.EqualTo(1));
+            archived.capturedUtc="2026-12-13T01:00:01Z";Assert.That(GameplayCaptureHistory.RecoverArchivedInteractionEvidence(current,archived).testerInteractionObservations,Is.Null.Or.Empty);
         }
         [Serializable] private sealed class ConfigurationPacket {public GameplayProcedureTrace.OutcomeCheck[] checks;}
         private GameplayProcedureTrace.OutcomeCheck Check()=>new GameplayProcedureTrace.OutcomeCheck {

@@ -39,6 +39,7 @@ namespace SimulationFidelity
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;
             public ScoredCheck procedural;
             public int proceduralScoringVersion;
+            public string configurationRefreshedUtc,configurationSource;
             public int orderViolations, timeouts, runtimeErrors;
             public string[] plannedInteractions;
             public int completedReplaySteps;
@@ -115,6 +116,7 @@ namespace SimulationFidelity
             public int expectedLayer = -1;
             public int allowedLayers;
             public bool requireLayerMask;
+            public bool includeChildComponents;
             public string alternativeGroup;
             public ProcedureCollisionRequirement[] collisions=Array.Empty<ProcedureCollisionRequirement>();
             public ProcedureReferenceRequirement[] references=Array.Empty<ProcedureReferenceRequirement>();
@@ -335,6 +337,8 @@ namespace SimulationFidelity
             using var trace = new GameplayProcedureTrace(scene, checks, observe: false);
             return trace.CheckConfiguration(checks);
         }
+        public static Capture InspectConfiguration(Scene scene,OutcomeCheck[] checks,string target)
+        {using var trace=new GameplayProcedureTrace(scene,checks,observe:false);trace.StartEvaluation(target);return trace.report;}
 
         private ReportObservation[] CheckConfiguration(OutcomeCheck[] definitions)
         {
@@ -347,7 +351,9 @@ namespace SimulationFidelity
                     results.Add(new ReportObservation("Missing outcome definition.", "fail"));
                     continue;
                 }
-                if (check.tracking == TrackingMode.NeedsReview || check.tracking == TrackingMode.Tester)
+                if(!ConfigurationSupported(check))
+                {results.Add(new ReportObservation($"{Describe(check)} · Unsupported candidate; configuration not evaluated and excluded from score.","untested"));continue;}
+                if (check.tracking == TrackingMode.Tester)
                 {
                     var issuesForReview = (check.participants ?? Array.Empty<Participant>()).SelectMany(ParticipantIssues).ToList();
                     results.Add(new ReportObservation($"{Describe(check)} · " + (issuesForReview.Count > 0 ? string.Join(". ", issuesForReview) :
@@ -433,7 +439,7 @@ namespace SimulationFidelity
                     if (participant.expectedLayer >= 0 && item.layer != participant.expectedLayer)
                         issues.Add($"{participant.path} has layer {item.layer}; expected {participant.expectedLayer}");
                     foreach (string required in (participant.requiredComponents ?? "").Split(',').Select(name => name.Trim()).Where(name => name.Length > 0))
-                        if (!item.GetComponents<Component>().Any(component => MatchesComponent(component, required) && ComponentEnabled(component)))
+                        if (!(participant.includeChildComponents?item.GetComponentsInChildren<Component>(true):item.GetComponents<Component>()).Any(component => MatchesComponent(component, required) && ComponentEnabled(component)))
                             issues.Add($"{participant.path} requires an enabled {required} (missing or disabled)");
 
             issues.AddRange(ProcedureConfigurationRules.Validate(scene,item,participant));
@@ -541,7 +547,7 @@ namespace SimulationFidelity
             graph = ValidatePrerequisites(checks);
             report.configurationReport = configuration;
             var objectFindings = new List<ReportObservation>();
-            var unique = checks.SelectMany(check => check.participants ?? Array.Empty<Participant>())
+            var unique = checks.Where(ConfigurationSupported).SelectMany(check => check.participants ?? Array.Empty<Participant>())
                 .GroupBy(item => JsonUtility.ToJson(item), StringComparer.Ordinal);
             foreach (var group in unique)
             {
@@ -567,6 +573,8 @@ namespace SimulationFidelity
                 report.runtimeErrors++;
         }
 
+        private static bool ConfigurationSupported(OutcomeCheck c)=>c!=null&&c.tracking!=TrackingMode.NeedsReview&&
+            !(c.tracking==TrackingMode.Automatic&&c.observedDirection!=0&&!c.expectationReviewed&&string.IsNullOrEmpty(c.methodTrigger)&&string.IsNullOrEmpty(c.contactTag)&&c.repetition?.enabled!=true);
         internal void FinishEvaluation() { RefreshOutcomeSummaries(); Score(report, checks.Length); }
 
         private void RefreshOutcomeSummaries()

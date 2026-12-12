@@ -54,7 +54,7 @@ namespace SimulationFidelity.Tests
                 representedByRoutes=new[]{"move left","move right"},binding=new MovementReplay{input="joystick axis 1",backend=ReplayBackend.Unavailable}};
             CollectionAssert.AreEqual(new[]{"move left","move right"},rule.RequiredRoutes);
             Assert.That(rule.kind,Is.EqualTo(InteractionEffectKind.Unsupported));
-            Assert.That(TesterInteractionCapture.Score(new PlayerInputObservation[0],rule.RequiredRoutes).HasScore,Is.False);
+            var score=TesterInteractionCapture.Score(new PlayerInputObservation[0],rule.RequiredRoutes);Assert.That(score.HasScore,Is.True);Assert.That(score.score,Is.Zero);
         }
         [TestCase(true,true)][TestCase(false,false)]
         public void ModifierDiscoveryRequiresActualUseInMovement(bool used,bool expected)

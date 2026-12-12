@@ -417,7 +417,7 @@ namespace SimulationFidelity
                 interaction.observations = (interaction.observations ?? Array.Empty<ReportObservation>()).Concat(
                     report.unverifiedTargetInputRoutes.Select(route =>
                         new ReportObservation($"Needs a compatible runnable gameplay replay · {route}", "untested"))).ToArray();
-            if(targetMatches && report.testerLedInteractions)
+            if(targetMatches && (report.testerLedInteractions || report.requiredInteractionRoutes?.Length>0))
                 interaction=TesterInteractionCapture.ScorePlayer(report);
             var weights = report.xfamWeights?.Length == 4 ? new Vector4(report.xfamWeights[0],report.xfamWeights[1],report.xfamWeights[2],report.xfamWeights[3]) : projectProfile.weights;
             DrawPlayerXfam(weights, report, visual, interaction, procedure, performance, dimension =>

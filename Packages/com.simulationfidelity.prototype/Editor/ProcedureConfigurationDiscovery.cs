@@ -19,7 +19,9 @@ namespace SimulationFidelity
                 if(!string.IsNullOrEmpty(check.approachActorPath)&&!string.IsNullOrEmpty(check.approachTriggerPath))
                 {
                     var actor=Ensure(check,check.approachActorPath,"Collider");Ensure(check,check.approachTriggerPath,"Collider");
+                    actor.includeChildComponents=true;
                     AddCollision(actor,check.approachTriggerPath,ProcedurePhysicsDimension.ThreeD,"Discovered approach actor/trigger relationship");
+                    foreach(var pair in actor.collisions.Where(r=>r.otherPath==check.approachTriggerPath))pair.includeChildren=true;
                 }
                 if(!string.IsNullOrEmpty(check.contactTag)&&VisualOutputCapture.FindUnique(scene,check.targetPath)?.GetComponent<Collider2D>()!=null)
                 {
@@ -51,11 +53,22 @@ namespace SimulationFidelity
             p.requiredComponents=string.Join(", ",(p.requiredComponents??"").Split(',').Concat(components.Split(',')).Select(s=>s.Trim()).Where(s=>s.Length>0).Distinct());
             return p;
         }
-        internal static void AddCollision(GameplayProcedureTrace.Participant p,string other,ProcedurePhysicsDimension dimension,string evidence)
+        internal static ProcedureCollisionMode? InferCollisionMode(string source,ProcedurePhysicsDimension dimension)
         {
-            if(!(p.collisions??Array.Empty<ProcedureCollisionRequirement>()).Any(r=>r!=null&&r.otherPath==other&&r.dimension==dimension))
+            source=InteractionDiscovery.MaskCommentsAndStrings(source??"");
+            string suffix=dimension==ProcedurePhysicsDimension.TwoD?"2D":"";
+            bool contact=Regex.IsMatch(source,@"\bvoid\s+OnCollision(?:Enter|Stay|Exit)"+suffix+@"\s*\(");
+            bool trigger=Regex.IsMatch(source,@"\bvoid\s+OnTrigger(?:Enter|Stay|Exit)"+suffix+@"\s*\(");
+            return contact==trigger?null:contact?ProcedureCollisionMode.Contact:ProcedureCollisionMode.Trigger;
+        }
+        internal static void AddCollision(GameplayProcedureTrace.Participant p,string other,ProcedurePhysicsDimension dimension,string evidence,ProcedureCollisionMode mode=ProcedureCollisionMode.Trigger)
+        {
+            var existing=(p.collisions??Array.Empty<ProcedureCollisionRequirement>()).FirstOrDefault(r=>r!=null&&r.otherPath==other&&r.dimension==dimension);
+            if(existing==null)
                 p.collisions=(p.collisions??Array.Empty<ProcedureCollisionRequirement>()).Concat(new[]{new ProcedureCollisionRequirement {
-                    otherPath=other,dimension=dimension,mode=ProcedureCollisionMode.Trigger,evidence=evidence}}).ToArray();
+                    otherPath=other,dimension=dimension,mode=mode,evidence=evidence}}).ToArray();
+            else if(existing.evidence==evidence||existing.evidence=="Discovered carry placement/removal trigger relationship")
+            {existing.mode=mode;existing.evidence=evidence;}
         }
         internal static IEnumerable<ProcedureReferenceRequirement> RequiredReferences(MonoBehaviour owner,string methodTrigger)
         {

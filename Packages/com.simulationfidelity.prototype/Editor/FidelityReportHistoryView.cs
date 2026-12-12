@@ -58,7 +58,7 @@ namespace SimulationFidelity
                     catch (Exception exception) { historyError = exception.Message; }
             }
             if (!string.IsNullOrEmpty(historyError)) DrawReportText("Report history: " + historyError, true);
-            if (GUILayout.Button(new GUIContent("Recalculate procedural score from saved evidence",
+            if (GUILayout.Button(new GUIContent("Recalculate scores from saved evidence",
                 "Apply current scoring to recorded outcomes. Keeps reset windows, untested coverage and real failures. Does not run gameplay.")))
                 WithErrorHandling(() =>
                 {
@@ -69,8 +69,38 @@ namespace SimulationFidelity
                     SessionState.SetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, JsonUtility.ToJson(updated));
                     FidelityReportPersistence.SaveSession(ProcedureProfileId);
                     selectedReportHistoryId = "";
-                    message = "Procedural score recalculated from saved evidence. No new gameplay observations were made.";
+                    message = "Scores recalculated from saved evidence. Unverified interaction routes receive zero; coverage labels are unchanged. No new gameplay observations were made.";
                     RefreshReportHistory();
+                });
+            using(new EditorGUI.DisabledScope(EditorApplication.isPlaying))
+            if(GUILayout.Button(new GUIContent("Revalidate configuration and recalculate scores (Edit Mode)",
+                "Read the current scene configuration. Archive the original report and retain gameplay evidence. Configuration is explicitly timestamped as a new Edit Mode observation.")))
+                WithErrorHandling(()=>
+                {
+                    var original=ReadGameplayProcedureCapture();if(original==null)throw new InvalidOperationException("No gameplay capture is saved.");
+                    original=GameplayCaptureHistory.RecoverArchivedInteractionEvidence(original,ReadGameplayProcedureCapture(previous:true));
+                    foreach(var entry in reportHistory.Where(entry=>entry.capturedUtc==original.capturedUtc))
+                    {
+                        if((original.testerInteractionObservations?.Length??0)>0||(original.testerInteractionRoutes?.Length??0)>0)break;
+                        original=GameplayCaptureHistory.RecoverArchivedInteractionEvidence(original,HistorySelection(entry.id,null,null).capture);
+                    }
+                    var definition=JsonUtility.FromJson<GameplayOutcomeConfiguration>(original.procedureDefinition);
+                    if(definition?.checks==null)throw new InvalidOperationException("Saved capture lacks configuration definitions; run a new capture.");
+                    var scene=UnityEngine.SceneManagement.SceneManager.GetSceneByPath(original.scene);
+                    bool temporary=!scene.IsValid()||!scene.isLoaded;
+                    if(temporary)scene=UnityEditor.SceneManagement.EditorSceneManager.OpenScene(original.scene,UnityEditor.SceneManagement.OpenSceneMode.Additive);
+                    try
+                    {
+                        ProcedureConfigurationDiscovery.Populate(scene,definition.checks);
+                        var validation=GameplayProcedureTrace.InspectConfiguration(scene,definition.checks,original.editorTarget);
+                        var updated=GameplayCaptureHistory.WithConfiguration(original,validation.configurationReport,validation.objectConfigurationReport,
+                            "Current scene revalidated in Edit Mode; gameplay observations retained from the original capture, not replayed.");
+                        SessionState.SetString(GameplayProcedureTrace.PreviousReportKey+ProcedureProfileId,JsonUtility.ToJson(original));
+                        SessionState.SetString(GameplayProcedureTrace.ReportKey+ProcedureProfileId,JsonUtility.ToJson(updated));
+                        FidelityReportPersistence.SaveSession(ProcedureProfileId);selectedReportHistoryId="";
+                        message="Configuration revalidated without scene edits. Original report retained; gameplay evidence unchanged.";RefreshReportHistory();
+                    }
+                    finally{if(temporary)UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene,true);}
                 });
         }
         private HistoryView HistorySelection(string id, ProjectTimingProbe.ProjectRun currentRun, GameplayProcedureTrace.Capture currentCapture)

@@ -263,6 +263,7 @@ namespace SimulationFidelity
             report.milestonesInOrder = milestonesInOrder;
             report.missingTargetInputRoutes = settings.missingTargetInputRoutes;
             report.unverifiedTargetInputRoutes = settings.unverifiedTargetInputRoutes;
+            report.requiredInteractionRoutes=settings.requiredInteractionRoutes;
             report.visualOutput = visualOutput;
             report.sweepAttempt = sweepAttempt;
             report.requestedRasterPercent = requestedRasterPercent;

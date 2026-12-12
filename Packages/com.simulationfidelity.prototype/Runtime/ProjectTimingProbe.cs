@@ -626,9 +626,6 @@ namespace SimulationFidelity
             var observations = new List<ReportObservation>();
             var inputEvidence = new List<ReportObservation>();
             var behaviourResults = new List<(MovementReplay replay, ScoredCheck evidence)>();
-            float points = 0;
-            int behaviourChecks = 0;
-            bool allPassed = true, complete = true;
             for (int i = 0; i < replays.Length; i++)
             {
                 var replay = replays[i];
@@ -643,22 +640,14 @@ namespace SimulationFidelity
                     inputEvidence.Add(new ReportObservation(line, evidence.status));
                     continue;
                 }
-                behaviourChecks++;
                 behaviourResults.Add((replay, evidence));
                 observations.Add(new ReportObservation(line, evidence.status));
-                complete &= evidence.HasScore;
-                allPassed &= evidence.status == "pass";
-                points += evidence.score;
                 yield return null;
             }
-            string summary = $"{behaviourChecks} gameplay-response checks recorded.";
-            if (complete && behaviourChecks > 0)
-                run.result.interaction.Record(allPassed, points / behaviourChecks, summary);
-            else
-                run.result.interaction.observed = behaviourChecks > 0 ? summary : "No gameplay-response checks configured.";
+            run.result.interaction=TesterInteractionCapture.Score(ReplayResponseRows(behaviourResults),behaviourResults.Select(item=>item.replay.GameplayRoute).ToArray());
             if (run.interactionTarget != InteractionTargetKind.Default)
                 ApplyTargetInteraction(run.result.interaction, run.interactionTarget, run.touchCandidate, behaviourResults, observations);
-            run.result.interaction.observations = observations.ToArray();
+            run.result.interaction.observations = (run.result.interaction.observations??Array.Empty<ReportObservation>()).Concat(observations).ToArray();
             run.inputObservations = inputEvidence.ToArray();
         }
 
@@ -694,9 +683,7 @@ namespace SimulationFidelity
             string required = target == InteractionTargetKind.Touch ? "touch" :
                 target == InteractionTargetKind.TouchOrController ? "touch or controller" :
                 target == InteractionTargetKind.XRController ? "XR controller" : "controller";
-            bool blocked = false, pending = checks.Count == 0, failed = false;
-            float score = 0;
-            int count = 0;
+            bool blocked = false;
             foreach (var group in checks.GroupBy(item => item.replay.GameplayRoute, StringComparer.Ordinal))
             {
                 var matching = group.Where(item => MatchesTarget(item.replay, target)).ToArray();
@@ -707,31 +694,27 @@ namespace SimulationFidelity
                         item.replay.IsController || item.replay.IsXRController || item.replay.IsTouch);
                     bool missing = knownIncompatible && !(requiresTouch && touchCandidate);
                     blocked |= missing;
-                    pending |= !missing;
                     coverage.Add(new ReportObservation(missing
                         ? $"{name} lacks a configured {required} route. Existing replay bindings are incompatible with this target requirement."
                         : $"{name} needs a {required} gameplay-response check. Discovery alone cannot verify the route.", missing ? "fail" : "untested"));
                     continue;
                 }
 
-                pending |= matching.Any(item => !item.evidence.HasScore);
-                failed |= matching.Any(item => item.evidence.status == "fail");
-                score += matching.Sum(item => item.evidence.score);
-                count += matching.Length;
             }
             if (blocked)
                 check.Record(false, 0, $"Required {required} input coverage is missing.");
-            else if (pending || count == 0)
-            {
-                check.status = "untested";
-                check.score = 0;
-                check.observed = $"Required {required} gameplay responses are unverified.";
-            }
             else
-                check.Record(!failed, score / count, $"Scored {count} compatible {required} gameplay-response checks using simulated controls in the Editor.");
+            {
+                var scored=TesterInteractionCapture.Score(ReplayResponseRows(checks.Where(item=>MatchesTarget(item.replay,target))),checks.Select(item=>item.replay.GameplayRoute).ToArray());
+                if(scored.HasScore)check.Record(scored.status=="pass",scored.score,scored.observed);
+                else {check.status="untested";check.score=0;check.observed=scored.observed;}
+                check.observations=scored.observations;
+            }
             check.expected = $"The selected target has a working {required} input route for each configured gameplay response.";
             observations.InsertRange(0, coverage);
         }
+        private static PlayerInputObservation[] ReplayResponseRows(IEnumerable<(MovementReplay replay,ScoredCheck evidence)> checks)=>checks.Select(item=>new PlayerInputObservation {
+            route=item.replay.GameplayRoute,actionRoute=item.replay.ActionRoute,label=item.replay.name,status=item.evidence.status,score=item.evidence.score,detail=item.evidence.observed}).ToArray();
 
         public static string[] MissingTargetInputRoutes(IEnumerable<MovementReplay> checks, InteractionTargetKind target, bool touchCandidate)
         {

@@ -21,6 +21,8 @@ namespace SimulationFidelity
                     r.otherPath=EditorGUILayout.TextField("Collision partner path",r.otherPath);
                     r.dimension=(ProcedurePhysicsDimension)EditorGUILayout.EnumPopup("Physics",r.dimension);
                     r.mode=(ProcedureCollisionMode)EditorGUILayout.EnumPopup("Required collision mode",r.mode);
+                    r.requireActiveObjects=EditorGUILayout.Toggle("Require active objects now",r.requireActiveObjects);
+                    r.includeChildren=EditorGUILayout.Toggle("Include child colliders",r.includeChildren);
                     if(!string.IsNullOrEmpty(r.evidence))EditorGUILayout.LabelField(r.evidence,EditorStyles.wordWrappedMiniLabel);
                     if(GUILayout.Button("Remove collision requirement")){p.collisions=p.collisions.Where(x=>x!=r).ToArray();break;}
                 }

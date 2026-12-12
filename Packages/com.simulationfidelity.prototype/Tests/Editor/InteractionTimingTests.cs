@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -36,7 +37,7 @@ namespace SimulationFidelity.Tests
             var row=new PlayerInputObservation{route="action",status=e.status,score=e.score,responseTimings=new[]{e}};
             var report=TesterInteractionCapture.Score(new[]{row},new[]{"action"});
             Assert.That(report.score,Is.EqualTo(.5f));Assert.That(report.status,Is.EqualTo("fail"));
-            Assert.That(report.observations[0].text,Does.Contain("625.0"));
+            Assert.That(report.observations.Any(row=>row.text.Contains("625.0")),Is.True);
         }
         [Test] public void PressAndReleaseBetweenPollsDoNotLoseThePressResponse()
         {

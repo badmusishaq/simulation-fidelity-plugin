@@ -230,25 +230,25 @@ namespace SimulationFidelity
         public static ScoredCheck Score(PlayerInputObservation[] rows,string[] requiredRoutes,string[] missingRoutes=null)
         {
             var result=new ScoredCheck("Observed tester input produces the configured gameplay response within its response budget.");
-            rows=rows ?? Array.Empty<PlayerInputObservation>();requiredRoutes=(requiredRoutes ?? Array.Empty<string>()).Distinct().ToArray();
-            if(missingRoutes?.Length>0)result.Record(false,0,"Required target input routes are missing.");
-            else if(requiredRoutes.Length==0 || requiredRoutes.Any(route=>!rows.Any(r=>r.route==route && (r.status=="pass" || r.status=="fail"))))
-                result.observed=$"Incomplete interaction coverage: {requiredRoutes.Count(route=>rows.Any(r=>r.route==route && (r.status=="pass" || r.status=="fail")))}/{requiredRoutes.Length} routes measured. "+
-                    $"{rows.Count(r=>r.status=="untested" && (r.detail??"").StartsWith("Unsupported",StringComparison.Ordinal))} unsupported binding observations; other unmeasured bindings remain untested. See each observation for source evidence; no final interaction score is claimed.";
-            else
+            rows=(rows??Array.Empty<PlayerInputObservation>()).Where(r=>r!=null).ToArray();
+            requiredRoutes=(requiredRoutes??Array.Empty<string>()).Where(r=>!string.IsNullOrWhiteSpace(r)).Distinct().ToArray();
+            var routes=requiredRoutes.Select(route=>
             {
-                var measured=rows.Where(r=>requiredRoutes.Contains(r.route) && (r.status=="pass" || r.status=="fail")).ToArray();
-                float routeAverage=MeasuredMean(measured);
-                result.Record(measured.All(r=>r.status=="pass"),routeAverage,"Same tester-led response evaluator in Editor and player; logical actions have equal weight, response phases share their action's weight, alternative bindings retain separate evidence, and failed attempts remain visible.");
-            }
-            if(!result.HasScore)
-            {
-                var measured=rows.Where(r=>requiredRoutes.Contains(r.route)&&(r.status=="pass"||r.status=="fail")).GroupBy(r=>r.route).ToArray();
-                if(measured.Length>0)result.observed+=$" Measured subset mean {MeasuredMean(measured.SelectMany(g=>g).ToArray())*100:F2}/100; excludes unmeasured routes and is not the complete Interaction Fidelity score.";
-            }
-            result.observations=rows.Select(r=>new ReportObservation(r.label+" · "+r.ReportDetail,r.status)).ToArray();return result;
+                var evidence=rows.Where(r=>r.route==route).ToArray();
+                var measured=evidence.Where(r=>r.status=="pass"||r.status=="fail").ToArray();
+                string action=evidence.Select(r=>r.actionRoute).FirstOrDefault(a=>!string.IsNullOrEmpty(a))??route;
+                if(action==route)foreach(string suffix in new[]{" · Release"," · Hold"})if(action.EndsWith(suffix,StringComparison.Ordinal))action=action.Substring(0,action.Length-suffix.Length);
+                float credit=measured.Length==0?0:measured.Average(r=>InteractionTimingEvidence.Finite(r.score)?Mathf.Clamp01(r.score):0);
+                return (route,action,credit,verified:measured.Length>0,pass:measured.Length>0&&measured.All(r=>r.status=="pass"));
+            }).ToArray();
+            int unverified=routes.Count(r=>!r.verified);
+            if(missingRoutes?.Length>0)result.Record(false,0,"Required target input routes are missing; target compatibility fails.");
+            else if(routes.Length>0)
+                result.Record(routes.All(r=>r.pass),routes.GroupBy(r=>r.action).Average(action=>action.Average(r=>r.credit)),
+                    $"Interaction coverage {routes.Length-unverified}/{routes.Length} verified routes; {unverified} unverified routes contribute zero. Unverified is missing evidence, not an observed gameplay failure. Logical actions have equal weight; phases share their action's weight and alternative bindings retain separate evidence. Same scoring in Editor and player.");
+            else result.observed="No required interaction routes configured; score unavailable.";
+            result.observations=routes.Select(r=>new ReportObservation($"{r.route} · {(r.verified?$"Verified contribution {r.credit:P1}":"Unverified — 0% contribution (no scored response evidence)")}",r.verified?(r.pass?"pass":"fail"):"unverified"))
+                .Concat(rows.Select(r=>new ReportObservation(r.label+" · "+r.ReportDetail,r.status))).ToArray();return result;
         }
-        private static float MeasuredMean(PlayerInputObservation[] rows)=>rows.GroupBy(row=>string.IsNullOrEmpty(row.actionRoute)?row.route:row.actionRoute)
-            .Average(action=>action.GroupBy(row=>row.route).Average(phase=>phase.Average(row=>row.score)));
     }
 }

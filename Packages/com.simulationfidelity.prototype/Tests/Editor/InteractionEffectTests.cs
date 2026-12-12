@@ -76,7 +76,7 @@ namespace SimulationFidelity.Tests
         {
             var effect=new InteractionEffect {id="unknown",kind=InteractionEffectKind.Unsupported};
             var result=TesterInteractionCapture.Score(new[]{new PlayerInputObservation {route=effect.Route,status="untested",detail="unsupported"}},new[]{effect.Route});
-            Assert.That(result.HasScore,Is.False);
+            Assert.That(result.HasScore,Is.True);Assert.That(result.score,Is.Zero);Assert.That(result.observations[0].status,Is.EqualTo("unverified"));
         }
         [TestCase(InteractionEffectKind.Attachment,true,true,"pass")]
         [TestCase(InteractionEffectKind.Attachment,true,false,"fail")]

@@ -15,6 +15,8 @@ namespace SimulationFidelity
         public string otherPath,evidence;
         public ProcedurePhysicsDimension dimension;
         public ProcedureCollisionMode mode;
+        public bool requireActiveObjects;
+        public bool includeChildren;
     }
     [Serializable] public sealed class ProcedureReferenceRequirement
     {
@@ -27,7 +29,6 @@ namespace SimulationFidelity
         {
             var issues=new List<string>();
             if(item==null||participant==null)return new[]{"Required configuration target is missing"};
-            if((participant.collisions?.Length??0)>0&&!item.activeInHierarchy)issues.Add(item.name+" is inactive; required collision participant cannot execute");
             if((participant.requiredComponents??"").Split(',').Any(s=>s.Trim()=="Rigidbody2D"||s.Trim()==typeof(Rigidbody2D).FullName)&&
                 item.TryGetComponent<Rigidbody2D>(out var body)&&!body.simulated)issues.Add(item.name+" requires Rigidbody2D.simulated = true");
             foreach(var c in (participant.requiredComponents??"").Split(',').Select(s=>s.Trim()))
@@ -38,25 +39,26 @@ namespace SimulationFidelity
             foreach(var r in participant.collisions??Array.Empty<ProcedureCollisionRequirement>())
             {
                 var other=r==null?null:VisualOutputCapture.FindUnique(scene,r.otherPath);
-                if(other==null||!other.activeInHierarchy||other==item)
+                if(other==null||other==item||r.requireActiveObjects&&(!item.activeInHierarchy||!other.activeInHierarchy))
                 {issues.Add(item.name+" collision partner is missing, inactive, ambiguous or identical: "+r?.otherPath);continue;}
-                bool compatible=r.dimension==ProcedurePhysicsDimension.TwoD?Compatible2D(item,other,r.mode):
-                    r.dimension==ProcedurePhysicsDimension.ThreeD&&Compatible3D(item,other,r.mode);
+                bool compatible=r.dimension==ProcedurePhysicsDimension.TwoD?Compatible2D(item,other,r.mode,r.includeChildren):
+                    r.dimension==ProcedurePhysicsDimension.ThreeD&&Compatible3D(item,other,r.mode,r.includeChildren);
                 if(!compatible)issues.Add($"{participant.path} ↔ {r.otherPath}: no compatible {r.dimension} {r.mode} collider pair (check enabled colliders, bodies/simulation, trigger mode, layer matrix and ignored pairs)");
             }
             return issues.ToArray();
         }
         private static bool Mode(bool trigger,ProcedureCollisionMode mode)=>mode==ProcedureCollisionMode.Any||
             mode==ProcedureCollisionMode.Trigger&&trigger||mode==ProcedureCollisionMode.Contact&&!trigger;
-        private static bool Compatible3D(GameObject a,GameObject b,ProcedureCollisionMode mode)=>
-            a.GetComponents<Collider>().Where(Shape3D).Any(x=>b.GetComponents<Collider>().Where(Shape3D).Any(y=>
+        private static bool Compatible3D(GameObject a,GameObject b,ProcedureCollisionMode mode,bool children)=>
+            Colliders<Collider>(a,children).Where(Shape3D).Any(x=>Colliders<Collider>(b,children).Where(Shape3D).Any(y=>
                 Mode(x.isTrigger||y.isTrigger,mode)&&!Physics.GetIgnoreLayerCollision(x.gameObject.layer,y.gameObject.layer)&&!Physics.GetIgnoreCollision(x,y)&&
                 (x.attachedRigidbody==null||x.attachedRigidbody.detectCollisions)&&(y.attachedRigidbody==null||y.attachedRigidbody.detectCollisions)&&
-                (x.attachedRigidbody!=null||y.attachedRigidbody!=null)&&
+                (x.attachedRigidbody!=null||y.attachedRigidbody!=null||(x.isTrigger||y.isTrigger)&&(x is CharacterController||y is CharacterController))&&
                 (x.attachedRigidbody==null||x.attachedRigidbody!=y.attachedRigidbody)&&
                 (x.isTrigger||y.isTrigger||x.attachedRigidbody!=null&&!x.attachedRigidbody.isKinematic||y.attachedRigidbody!=null&&!y.attachedRigidbody.isKinematic)));
-        private static bool Compatible2D(GameObject a,GameObject b,ProcedureCollisionMode mode)=>
-            a.GetComponents<Collider2D>().Where(c=>c.enabled).Any(x=>b.GetComponents<Collider2D>().Where(c=>c.enabled).Any(y=>
+        private static T[] Colliders<T>(GameObject item,bool children) where T:Component=>children?item.GetComponentsInChildren<T>(true):item.GetComponents<T>();
+        private static bool Compatible2D(GameObject a,GameObject b,ProcedureCollisionMode mode,bool children)=>
+            Colliders<Collider2D>(a,children).Where(c=>c.enabled).Any(x=>Colliders<Collider2D>(b,children).Where(c=>c.enabled).Any(y=>
                 Mode(x.isTrigger||y.isTrigger,mode)&&!Physics2D.GetIgnoreLayerCollision(x.gameObject.layer,y.gameObject.layer)&&!Physics2D.GetIgnoreCollision(x,y)&&
                 (x.attachedRigidbody==null||x.attachedRigidbody.simulated)&&(y.attachedRigidbody==null||y.attachedRigidbody.simulated)&&
                 (x.attachedRigidbody==null||x.attachedRigidbody!=y.attachedRigidbody)&&
@@ -65,7 +67,7 @@ namespace SimulationFidelity
                     Kinematic(x.attachedRigidbody)&&x.attachedRigidbody.useFullKinematicContacts||Kinematic(y.attachedRigidbody)&&y.attachedRigidbody.useFullKinematicContacts)));
         private static bool Dynamic(Rigidbody2D b)=>b!=null&&b.bodyType==RigidbodyType2D.Dynamic;
         private static bool Kinematic(Rigidbody2D b)=>b!=null&&b.bodyType==RigidbodyType2D.Kinematic;
-        private static bool Shape3D(Collider c)=>c.enabled&&(!(c is MeshCollider mesh)||mesh.sharedMesh!=null&&
+        private static bool Shape3D(Collider c)=>c.enabled&&(!(c is CharacterController controller)||controller.detectCollisions)&&(!(c is MeshCollider mesh)||mesh.sharedMesh!=null&&
             (!mesh.isTrigger||mesh.convex)&&(mesh.attachedRigidbody==null||mesh.attachedRigidbody.isKinematic||mesh.convex));
         private static void ValidateReference(Scene scene,GameObject item,ProcedureReferenceRequirement r,List<string> issues)
         {

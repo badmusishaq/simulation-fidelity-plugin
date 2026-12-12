@@ -144,7 +144,7 @@ namespace SimulationFidelity
                     return;
                 if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
                     run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
-                    gameplay.procedureDefinition == JsonUtility.ToJson(CurrentOutcomeConfiguration()))
+                    SameProcedureDefinition(gameplay.procedureDefinition,JsonUtility.ToJson(CurrentOutcomeConfiguration())))
                 {
                     run.result.procedural = gameplay.procedural;
                     if(gameplay.testerInteractionObservations!=null)
@@ -624,6 +624,7 @@ namespace SimulationFidelity
                 int matched = 0;
                 foreach (var check in gameplayOutcomes)
                 {
+                    if(check.tracking==TrackingMode.NeedsReview)continue;
                     int separator = check.trigger?.LastIndexOf(" · ", StringComparison.Ordinal) ?? -1;
                     if (separator >= 0)
                     {
@@ -645,8 +646,11 @@ namespace SimulationFidelity
                             var participant = check.participants.First(item => item.path == candidate.item);
                             participant.alternativeGroup = group.Key;
                             string ownerPath = group.Key.Substring(0, group.Key.LastIndexOf(" · ", StringComparison.Ordinal));
-                            ProcedureConfigurationDiscovery.AddCollision(participant,ownerPath,ProcedurePhysicsDimension.ThreeD,"Discovered carry placement/removal trigger relationship");
                             var owner = VisualOutputCapture.FindUnique(scene, ownerPath);
+                            string collisionSource=string.Join("\n",owner.GetComponents<MonoBehaviour>().Where(script=>script!=null).Select(script=>MonoScript.FromMonoBehaviour(script)?.text));
+                            var collisionMode=ProcedureConfigurationDiscovery.InferCollisionMode(collisionSource,ProcedurePhysicsDimension.ThreeD);
+                            if(collisionMode.HasValue)ProcedureConfigurationDiscovery.AddCollision(participant,ownerPath,ProcedurePhysicsDimension.ThreeD,
+                                "Discovered carry placement/removal collision relationship",collisionMode.Value);
                             foreach (var script in owner.GetComponents<MonoBehaviour>().Where(script => script != null))
                             {
                                 string source = MonoScript.FromMonoBehaviour(script)?.text ?? "";
@@ -704,6 +708,7 @@ namespace SimulationFidelity
                 var item = items[i] ?? (items[i] = new GameplayProcedureTrace.Participant());
                 item.path = EditorGUILayout.TextField("Scene path", item.path);
                 item.requiredComponents = EditorGUILayout.TextField("Required components", item.requiredComponents);
+                item.includeChildComponents=EditorGUILayout.Toggle("Include child components",item.includeChildComponents);
                 item.alternativeGroup = EditorGUILayout.TextField("Alternative group (optional)", item.alternativeGroup);
                 item.expectedTag = EditorGUILayout.TextField("Expected tag (optional)", item.expectedTag);
                 item.expectedLayer = EditorGUILayout.IntField("Expected layer (-1 ignores)", item.expectedLayer);
@@ -809,7 +814,8 @@ namespace SimulationFidelity
             var coverage = GameplayProcedureTrace.Coverage(capture);
             int verified = coverage.automated + coverage.manual;
             string total = "Pending";
-            if (compatible && TryWeightedScore(run.result.visual, run.result.interaction, score, run.result.performance,
+            var interaction=capture.testerInteractionObservations!=null?TesterInteractionCapture.Score(capture.testerInteractionObservations,capture.testerInteractionRoutes,capture.missingTesterInteractionRoutes):run?.result?.interaction;
+            if (compatible && TryWeightedScore(run.result.visual, interaction, score, run.result.performance,
                 run.weights, out float weighted))
                 total = $"{weighted * 100:F2}/100";
             var configuration = (capture.configurationReport ?? Array.Empty<ReportObservation>())
@@ -824,6 +830,7 @@ namespace SimulationFidelity
                 reportTextWidth = Mathf.Max(40, (position.width - 72) / 2);
                 DrawReportText(title, false, heading: true);
                 DrawReportText(FormatLocalReportTime(capture.capturedUtc), false);
+                if(!string.IsNullOrEmpty(capture.configurationSource))DrawReportText($"Configuration refreshed {FormatLocalReportTime(capture.configurationRefreshedUtc)} · {capture.configurationSource}",false);
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
                 DrawEvidenceCoverage(capture);
                 DrawReportText($"Configuration {validConfig}/{configuration.Length}", validConfig < configuration.Length);
@@ -833,7 +840,7 @@ namespace SimulationFidelity
                     DrawReportText($"Procedural {(score?.HasScore == true ? $"{score.score * 100:F2}/100" : "Pending")}", IsFailure(score?.status));
                 if (includeMeasurements)
                 {
-                    var measurements = new[]{run?.result?.visual, run?.result?.interaction, score, run?.result?.performance};
+                    var measurements = new[]{run?.result?.visual, interaction, score, run?.result?.performance};
                     for (int i = 0; i < measurements.Length; i++)
                     {
                         var check = measurements[i];
@@ -847,6 +854,12 @@ namespace SimulationFidelity
             }
         }
 
+        private static bool SameProcedureDefinition(string a,string b)
+        {
+            if(a==b)return true;if(string.IsNullOrEmpty(a)||string.IsNullOrEmpty(b))return false;
+            try{return JsonUtility.ToJson(JsonUtility.FromJson<GameplayOutcomeConfiguration>(a))==JsonUtility.ToJson(JsonUtility.FromJson<GameplayOutcomeConfiguration>(b));}
+            catch{return false;}
+        }
         private void DrawGameplayProcedureCapture(GameplayProcedureTrace.Capture capture, bool readOnly = false)
         {
             if (capture == null)

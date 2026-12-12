@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -41,17 +42,18 @@ namespace SimulationFidelity.Tests
             }
             finally { InputSystem.RemoveDevice(keyboard);Object.DestroyImmediate(target); }
         }
-        [Test] public void MissingTesterRoutePreventsFinalScore()
+        [Test] public void MissingTesterRouteReceivesZeroWithoutClaimingObservedFailure()
         {
             var rows=new[]{new PlayerInputObservation {route="forward",status="pass",score=1}};
-            Assert.That(TesterInteractionCapture.Score(rows,new[]{"forward","jump"}).HasScore,Is.False);
+            var result=TesterInteractionCapture.Score(rows,new[]{"forward","jump"});Assert.That(result.HasScore,Is.True);Assert.That(result.score,Is.EqualTo(.5f));
+            Assert.That(result.observations[1].status,Is.EqualTo("unverified"));Assert.That(result.observations[1].text,Does.Contain("0%"));
         }
         [Test] public void LegacyPacketRecoversRoutesButDoesNotDropOutstandingRequirements()
         {
             var packet=new DevicePerformanceCapture.Report {inputObservations=new[]{new PlayerInputObservation {route="forward",status="pass",score=1}}};
             Assert.That(TesterInteractionCapture.ScorePlayer(packet).score,Is.EqualTo(1));
             packet.unverifiedTargetInputRoutes=new[]{"jump"};
-            Assert.That(TesterInteractionCapture.ScorePlayer(packet).HasScore,Is.False);
+            Assert.That(TesterInteractionCapture.ScorePlayer(packet).score,Is.EqualTo(.5f));
         }
         [Test] public void PlayerTransportAndEditorUseIdenticalInteractionScores()
         {
@@ -65,6 +67,24 @@ namespace SimulationFidelity.Tests
         [Test] public void MissingPlatformRouteCannotPassFromMotion()
         {
             Assert.That(TesterInteractionCapture.Score(new[]{new PlayerInputObservation {route="forward",status="pass",score=1}},new[]{"forward"},new[]{"touch forward"}).score,Is.Zero);
+        }
+        [Test] public void AllUnverifiedRoutesHaveNumericZeroAndKeepCoverageLabels()
+        {
+            var row=new PlayerInputObservation {route="use",status="untested",detail="Unsupported adapter"};
+            var score=TesterInteractionCapture.Score(new[]{row},new[]{"use","jump"});
+            Assert.That(score.HasScore,Is.True);Assert.That(score.score,Is.Zero);Assert.That(row.status,Is.EqualTo("untested"));
+            Assert.That(score.observations.Count(r=>r.status=="unverified"),Is.EqualTo(2));
+            var packet=JsonUtility.FromJson<DevicePerformanceCapture.Report>(JsonUtility.ToJson(new DevicePerformanceCapture.Report {
+                inputObservations=new[]{row},requiredInteractionRoutes=new[]{"use","jump"}}));
+            Assert.That(TesterInteractionCapture.ScorePlayer(packet).score,Is.EqualTo(score.score));
+        }
+        [Test] public void UnverifiedPhasesShareActionWeightAndAlternativesDoNotMultiplyCredit()
+        {
+            var rows=new[]{new PlayerInputObservation {route="move",actionRoute="move",status="pass",score=1},
+                new PlayerInputObservation {route="move",actionRoute="move",status="untested"},
+                new PlayerInputObservation {route="jump",actionRoute="jump",status="pass",score=1}};
+            var score=TesterInteractionCapture.Score(rows,new[]{"move","move · Release","jump","jump"});
+            Assert.That(score.score,Is.EqualTo(.75f));Assert.That(score.observed,Does.Contain("1 unverified"));
         }
     }
 }

@@ -196,7 +196,7 @@ namespace SimulationFidelity
             focused??=()=>Application.isFocused;
             var result = new PlayerInputObservation
             {
-                label = $"{replay.name} · {replay.targetPath} · {replay.input}", status = "untested"
+                label = $"{replay.name} · {replay.targetPath} · {replay.input}",route=replay.GameplayRoute,actionRoute=replay.ActionRoute,status = "untested"
             };
             if(replay.responsePhase!=InteractionResponsePhase.Press)
             {result.detail="Release and hold response checks require tester-led observation; input replay alone does not verify these phases.";completed(result);yield break;}
