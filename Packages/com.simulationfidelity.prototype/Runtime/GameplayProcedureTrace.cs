@@ -116,6 +116,8 @@ namespace SimulationFidelity
             public int allowedLayers;
             public bool requireLayerMask;
             public string alternativeGroup;
+            public ProcedureCollisionRequirement[] collisions=Array.Empty<ProcedureCollisionRequirement>();
+            public ProcedureReferenceRequirement[] references=Array.Empty<ProcedureReferenceRequirement>();
         }
 
         [Serializable]
@@ -434,11 +436,15 @@ namespace SimulationFidelity
                         if (!item.GetComponents<Component>().Any(component => MatchesComponent(component, required) && ComponentEnabled(component)))
                             issues.Add($"{participant.path} requires an enabled {required} (missing or disabled)");
 
+            issues.AddRange(ProcedureConfigurationRules.Validate(scene,item,participant));
+
             return issues;
         }
 
         private static bool ComponentEnabled(Component component) => component switch
         {
+            Rigidbody2D body => body.simulated,
+            Rigidbody body => body.detectCollisions,
             Collider collider => collider.enabled,
             Collider2D collider => collider.enabled,
             Renderer renderer => renderer.enabled,
@@ -543,7 +549,7 @@ namespace SimulationFidelity
                 var issues = ParticipantIssues(participant);
                 bool valid = issues.Count == 0;
                 objectFindings.Add(new ReportObservation(
-                    $"{participant?.path ?? "Missing participant"} · {(valid ? "Configuration valid" : "Configuration failed - " + string.Join(". ", issues))}",
+                    $"{participant?.path ?? "Missing participant"} · {(valid ? "Configuration valid (configured requirements only)" : "Configuration failed - " + string.Join(". ", issues))}",
                     valid ? "pass" : "fail"));
             }
             report.objectConfigurationReport = objectFindings.ToArray();

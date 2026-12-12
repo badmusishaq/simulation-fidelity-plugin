@@ -645,6 +645,7 @@ namespace SimulationFidelity
                             var participant = check.participants.First(item => item.path == candidate.item);
                             participant.alternativeGroup = group.Key;
                             string ownerPath = group.Key.Substring(0, group.Key.LastIndexOf(" · ", StringComparison.Ordinal));
+                            ProcedureConfigurationDiscovery.AddCollision(participant,ownerPath,ProcedurePhysicsDimension.ThreeD,"Discovered carry placement/removal trigger relationship");
                             var owner = VisualOutputCapture.FindUnique(scene, ownerPath);
                             foreach (var script in owner.GetComponents<MonoBehaviour>().Where(script => script != null))
                             {
@@ -669,7 +670,8 @@ namespace SimulationFidelity
                         }
                     }
                 }
-                message = $"Discovered required objects for {matched} outcome checks.";
+                ProcedureConfigurationDiscovery.Populate(scene,gameplayOutcomes);
+                message = $"Discovered required objects for {matched} carry outcome checks; refreshed supported configuration relationships.";
             }
             finally
             {
@@ -709,6 +711,7 @@ namespace SimulationFidelity
                 if (item.requireLayerMask)
                     item.allowedLayers = EditorGUILayout.IntField("Allowed layers (0 = Nothing)", item.allowedLayers);
                 else item.allowedLayers = 0;
+                ProcedureConfigurationRequirementsView.Draw(item);
                 if (GUILayout.Button("Remove required object"))
                 {
                     check.participants = items.Where((entry, index) => index != i).ToArray();

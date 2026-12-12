@@ -108,8 +108,9 @@ namespace SimulationFidelity.Tests
             {
                 check.backend=ReplayBackend.InputSystem;check.input="<Keyboard>/w";check.measure=MovementAxis.Forward;
                 capture.Configure(SceneManager.GetActiveScene().path,new[]{check});
+                double clockBase=Time.realtimeSinceStartupAsDouble+10000;
                 Action<double> sample=now=>typeof(TesterInteractionCapture).GetMethod("Sample",BindingFlags.NonPublic|BindingFlags.Instance)
-                    .Invoke(capture,new object[]{SceneManager.GetActiveScene(),now,true});
+                    .Invoke(capture,new object[]{SceneManager.GetActiveScene(),clockBase+now,true});
                 InputSystem.QueueStateEvent(keyboard,new UnityEngine.InputSystem.LowLevel.KeyboardState());InputSystem.Update();sample(1);sample(1.2);
                 InputSystem.QueueStateEvent(keyboard,new UnityEngine.InputSystem.LowLevel.KeyboardState(Key.W));InputSystem.Update();
                 item.transform.position=Vector3.forward*.5f;owner.responding=transition;sample(1.3);

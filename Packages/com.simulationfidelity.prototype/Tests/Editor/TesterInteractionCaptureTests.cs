@@ -27,7 +27,9 @@ namespace SimulationFidelity.Tests
             try
             {
                 var capture=target.AddComponent<TesterInteractionCapture>();var scene=SceneManager.GetActiveScene();
-                System.Action<double> sample=time=>typeof(TesterInteractionCapture).GetMethod("Sample",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(capture,new object[]{scene,time,true});
+                // Keep this poll-only fixture's synthetic clock disjoint from real Input System event timestamps.
+                double clockBase=Time.realtimeSinceStartupAsDouble+10000;
+                System.Action<double> sample=time=>typeof(TesterInteractionCapture).GetMethod("Sample",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(capture,new object[]{scene,clockBase+time,true});
                 capture.Configure(scene.path,new[]{new MovementReplay {targetPath=target.name,input="<Keyboard>/w",backend=ReplayBackend.InputSystem,measure=MovementAxis.Forward}});
                 InputSystem.QueueStateEvent(keyboard,new KeyboardState());InputSystem.Update();
                 sample(1);sample(1.2);

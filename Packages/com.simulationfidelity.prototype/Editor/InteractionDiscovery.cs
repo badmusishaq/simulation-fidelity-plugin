@@ -366,7 +366,7 @@ namespace SimulationFidelity
                 "Source call-site candidates (not runtime proof): " + string.Join(", ", sites);
         }
 
-        private static string MaskCommentsAndStrings(string source) => Regex.Replace(source,
+        internal static string MaskCommentsAndStrings(string source) => Regex.Replace(source,
             @"@""(?:""""|[^""])*""|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|/\*[\s\S]*?\*/|//[^\r\n]*",
             match => new string(' ', match.Length));
 

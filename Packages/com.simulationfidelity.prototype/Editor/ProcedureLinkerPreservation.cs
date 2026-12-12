@@ -21,7 +21,8 @@ namespace SimulationFidelity
             var xml=new StringBuilder("<linker><assembly fullname=\"SimulationFidelity.Runtime\" preserve=\"all\"/>");
             // Preserve reflected state/method metadata only in explicitly armed Development Builds.
             var names=(settings.procedureChecks??Array.Empty<GameplayProcedureTrace.OutcomeCheck>()).SelectMany(check=>
-                new[]{check.component,check.eventGuardComponent}.Concat((check.participants??Array.Empty<GameplayProcedureTrace.Participant>()).SelectMany(item=>(item.requiredComponents??"").Split(','))))
+                new[]{check.component,check.eventGuardComponent}.Concat((check.participants??Array.Empty<GameplayProcedureTrace.Participant>()).Where(item=>item!=null).SelectMany(item=>
+                    (item.requiredComponents??"").Split(',').Concat((item.references??Array.Empty<ProcedureReferenceRequirement>()).Where(r=>r!=null).Select(r=>r.component)))))
                 .Concat((settings.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>new[]{effect.component,effect.expectedType,effect.method?.Split(new[]{"::"},StringSplitOptions.None)[0],effect.outcome?.component}))
                 .Concat((settings.playerInteractions??Array.Empty<MovementReplay>()).Where(check=>check!=null)
                     .SelectMany(check=>check.responseStates??Array.Empty<InteractionStateRequirement>()).Where(state=>state!=null)
