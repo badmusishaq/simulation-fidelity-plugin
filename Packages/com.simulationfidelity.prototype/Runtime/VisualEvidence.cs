@@ -55,6 +55,7 @@ namespace SimulationFidelity
             _ => throw new ArgumentOutOfRangeException(nameof(metric))
         };
 
+        // Inventory diagnostic ranges, never visual-score weights or perceptual geometry verdicts.
         public VisualReferenceCheck[] CreateBaselineReferences(bool includeGeometry = true)
         {
             var metrics = includeGeometry

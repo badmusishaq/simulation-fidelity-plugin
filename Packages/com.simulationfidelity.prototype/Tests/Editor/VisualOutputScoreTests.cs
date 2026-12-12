@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 
@@ -12,6 +14,68 @@ namespace SimulationFidelity.Tests
             scenePath = "Assets/Reference.unity", graphicCount = 2, graphicsVisible = 2,
             textureInputs = Array.Empty<VisualOutputCapture.TextureInput>()
         };
+
+        [Test] public void FullAutomatedCreditDoesNotClaimPerceptualCoverage()
+        {
+            var check=VisualOutputScore.Evaluate(Capture(),Capture());
+            Assert.That(check.score,Is.EqualTo(1));Assert.That(check.expected,Does.Contain("Automated visual checks"));
+            Assert.That(check.visualCoverage.needsAssessment.Length,Is.EqualTo(6));
+            Assert.That(check.visualCoverage.needsAssessment.All(item=>item.status=="untested"),Is.True);
+            Assert.That(check.visualCoverage.automated.Single(item=>item.property.Contains("RGB")).status,Is.EqualTo("not_enabled"));
+            Assert.That(check.visualCoverage.automated.Single(item=>item.property.Contains("legacy")).detail,Does.Contain("aggregate counts"));
+        }
+        [TestCase(false,"untested")][TestCase(true,"fail")]
+        public void UnavailableTextureEvidenceIsNotLabelledAutomaticallyVerified(bool reduceMips,string expected)
+        {
+            var actual=Capture();actual.textureInputs=null;actual.mipLimit=reduceMips?1:0;
+            var check=VisualOutputScore.Evaluate(Capture(),actual);
+            Assert.That(check.visualCoverage.automated.Single(item=>item.property.StartsWith("Texture")).status,Is.EqualTo(expected));
+        }
+        [Test] public void CoverageSnapshotSurvivesSavedReportSerialization()
+        {
+            var check=VisualOutputScore.Evaluate(Capture(),Capture());
+            var restored=JsonUtility.FromJson<ScoredCheck>(JsonUtility.ToJson(check));
+            Assert.That(restored.visualCoverage.needsAssessment.Length,Is.EqualTo(6));
+            Assert.That(restored.visualCoverage.needsAssessment.All(item=>item.status=="untested"),Is.True);
+            Assert.That(restored.score,Is.EqualTo(check.score));
+        }
+        [Test] public void MissingCaptureStillDisclosesAssessmentNeeds()
+        {
+            var check=VisualOutputScore.Evaluate(null,null);
+            Assert.That(check.status,Is.EqualTo("untested"));
+            Assert.That(check.visualCoverage.automated.All(item=>item.status=="untested"||item.status=="not_enabled"),Is.True);
+            Assert.That(check.visualCoverage.needsAssessment.All(item=>item.status=="untested"),Is.True);
+        }
+        [Test] public void LegacyGeometryFlagMigratesAsInventoryOnly()
+        {
+            var run=JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>("{\"scoreVisualGeometry\":true}");
+            Assert.That(run.includeLegacyGeometryInventory,Is.True);
+            var profile=ScriptableObject.CreateInstance<ProjectFidelityProfile>();
+            string path="Assets/XFAM-LegacyVisualGeometry-"+Guid.NewGuid().ToString("N")+".asset";
+            var serialization=UnityEditor.EditorSettings.serializationMode;
+            try
+            {
+                // Exercise actual profile-asset migration, not EditorJsonUtility's different overwrite semantics.
+                UnityEditor.EditorSettings.serializationMode=UnityEditor.SerializationMode.ForceText;
+                UnityEditor.AssetDatabase.CreateAsset(profile,path);UnityEditor.AssetDatabase.SaveAssets();
+                string yaml=System.IO.File.ReadAllText(path);
+                Assert.That(yaml,Does.Contain("includeLegacyGeometryInventory: 0"));
+                System.IO.File.WriteAllText(path,yaml.Replace("includeLegacyGeometryInventory: 0","scoreVisualGeometry: 1"));
+                UnityEditor.AssetDatabase.ImportAsset(path,UnityEditor.ImportAssetOptions.ForceUpdate|UnityEditor.ImportAssetOptions.ForceSynchronousImport);
+                Assert.That(UnityEditor.AssetDatabase.LoadAssetAtPath<ProjectFidelityProfile>(path).includeLegacyGeometryInventory,Is.True);
+            }
+            finally {UnityEditor.AssetDatabase.DeleteAsset(path);UnityEditor.EditorSettings.serializationMode=serialization;if(profile!=null)UnityEngine.Object.DestroyImmediate(profile);}
+        }
+        [Test] public void OutOfRangeGeometryInventoryCannotChangeAppearanceScore()
+        {
+            var run=new ProjectTimingProbe.ProjectRun {approvedOutput=Capture(),renderedOutput=Capture(),result=new ScoredFidelityReport(),
+                includeLegacyGeometryInventory=true,visualEvidence=new VisualEvidence{triangles=10000},
+                visualReferences=new[]{new VisualReferenceCheck{metric=VisualMetric.DrawnTriangles,referenceMinimum=1,referenceMaximum=10}}};
+            typeof(ProjectTimingProbe).GetMethod("MeasureVisual",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{run});
+            Assert.That(run.result.visual.score,Is.EqualTo(1));
+            Assert.That(run.result.visual.observations.Any(row=>row.text.Contains("Diagnostic inventory (unscored)")),Is.True);
+            Assert.That(run.result.visual.visualCoverage.needsAssessment.Any(item=>item.property.Contains("Geometry")&&item.status=="untested"),Is.True);
+        }
 
         [Test]
         public void ApprovedRasterAndGraphicsPass()
@@ -122,6 +186,8 @@ namespace SimulationFidelity.Tests
             var result = VisualOutputScore.Evaluate(Capture(), blank, requireMatchedFrame: true);
             Assert.That(result.status, Is.EqualTo("fail"));
             Assert.That(result.score, Is.Zero);
+            var coverage=result.visualCoverage.automated.Single(item=>item.property.Contains("uniform"));
+            Assert.That(coverage.status,Is.EqualTo("fail"));Assert.That(coverage.detail,Does.Contain("Every captured frame"));
         }
 
         [Test]
@@ -173,6 +239,8 @@ namespace SimulationFidelity.Tests
             var scored = VisualOutputScore.Evaluate(approved, observed, requireMatchedFrame: true);
             Assert.That(scored.status, Is.EqualTo("fail"));
             Assert.That(scored.score, Is.EqualTo(.75f));
+            Assert.That(scored.visualCoverage.automated.Single(item=>item.property.Contains("RGB")).status,Is.EqualTo("fail"));
+            Assert.That(scored.visualCoverage.needsAssessment.Single(item=>item.property=="Lighting correctness").status,Is.EqualTo("untested"));
         }
 
         [TestCase(.05f, 1)]

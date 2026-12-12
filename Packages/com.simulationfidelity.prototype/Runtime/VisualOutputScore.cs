@@ -11,7 +11,41 @@ namespace SimulationFidelity
         public static ScoredCheck Evaluate(VisualOutputCapture reference, VisualOutputCapture actual,
             bool requireMatchedFrame = false, float rasterFloor = 0)
         {
-            var check = new ScoredCheck("Rendered output meets the approved raster, texture and required graphic reference.");
+            var check=EvaluateMeasurements(reference,actual,requireMatchedFrame,rasterFloor);
+            var rows=check.observations??Array.Empty<ReportObservation>();
+            VisualCoverageItem FromRow(string property,string prefix,string meaning)
+            {
+                var row=rows.FirstOrDefault(item=>item!=null&&item.text.StartsWith(prefix,StringComparison.Ordinal));
+                return new VisualCoverageItem(property,row?.status??"untested",meaning+(row==null?" Evidence unavailable in this capture.":" "+row.text));
+            }
+            var texture=FromRow("Texture resolution and mip policy","Global texture mip limit","Checks required reference texture identities/dimensions and global mip policy; not material appearance.");
+            bool inventoryValid=reference?.textureInputs!=null&&actual?.textureInputs!=null&&!reference.textureInventoryIncomplete&&!actual.textureInventoryIncomplete&&
+                reference.textureInputs.All(item=>item!=null&&!string.IsNullOrWhiteSpace(item.key)&&item.width>0&&item.height>0);
+            if(texture.status!="fail"&&(!inventoryValid || reference.textureInputs.Length==0&&actual.textureInputs.Any(item=>item!=null)))texture.status="untested";
+            else if(rows.Any(row=>row!=null&&row.text.StartsWith("Reduced texture input",StringComparison.Ordinal)&&row.status=="fail"))texture.status="fail";
+            var canvas=FromRow("Required Canvas viewport coverage","Required Canvas graphics","Checks configured/reference UI paths intersecting the viewport; not text comprehension or legibility.");
+            if(reference!=null&&actual!=null&&(reference.graphicCount+actual.graphicCount)==0&&(reference.graphicSamples?.Length??0)==0&&(actual.graphicSamples?.Length??0)==0)
+                canvas=new VisualCoverageItem("Required Canvas viewport coverage","not_applicable","No Canvas requirements in the reference/current configuration; this does not establish that the experience needs no UI.");
+            else if(reference!=null&&reference.graphicCount>0&&(reference.graphicSamples?.Length??0)==0)
+            {canvas.property="Canvas aggregate visibility (legacy)";canvas.detail+=" Individual reference paths were not recorded; aggregate counts do not prove object-level coverage.";}
+            check.visualCoverage=new VisualCoverageReport {automated=new[]
+            {
+                FromRow("Internal raster density","Internal scene raster scale","Checks render scale relative to the reference/floor, not overall sharpness."),
+                texture,canvas,
+                FromRow("Persistent nearly uniform output heuristic","Persistent nearly uniform","Blank-output regression heuristic; not semantic scene completeness."),
+                requireMatchedFrame?FromRow("Matched-frame RGB similarity proxy","Matched output mean RGB difference","Requires a comparable viewport/camera; image similarity is not perceptual correctness."):
+                    new VisualCoverageItem("Matched-frame RGB similarity proxy","not_enabled","Not enabled; lighting changes remain diagnostic and do not automatically reduce the visual score.")
+            }};
+            // The blank-regression row uses a different message when the heuristic fails.
+            var blankFailure=rows.FirstOrDefault(row=>row!=null&&row.text.StartsWith("Every captured frame was nearly uniform",StringComparison.Ordinal));
+            if(blankFailure!=null){check.visualCoverage.automated[3].status="fail";check.visualCoverage.automated[3].detail=blankFailure.text+" Blank-output heuristic, not semantic completeness.";}
+            return check;
+        }
+
+        private static ScoredCheck EvaluateMeasurements(VisualOutputCapture reference, VisualOutputCapture actual,
+            bool requireMatchedFrame,float rasterFloor)
+        {
+            var check = new ScoredCheck("Automated visual checks meet the approved raster, texture-resolution/mip-policy and required Canvas-coverage reference. Perceptual assessment is separate.");
             var rows = new List<ReportObservation>();
             if (actual == null || actual.frames != VisualOutputCapture.ExpectedFrames)
             {
@@ -117,7 +151,7 @@ namespace SimulationFidelity
             }
             check.Record(!persistentBlank && passed,
                 persistentBlank ? 0 : normalized,
-                "Raster, texture detail and Canvas coverage use relative weights of 50:25:25. An enabled matched-image comparison adds 25% of the total. A persistent blank regression scores zero.");
+                "Automated visual subset: raster density, texture resolution/mip policy and Canvas coverage use relative weights of 50:25:25. An enabled matched-image proxy adds 25% of the total. A persistent blank regression scores zero. Perceptual assessment is not included.");
             return check;
         }
 

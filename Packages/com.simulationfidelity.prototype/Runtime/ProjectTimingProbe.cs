@@ -14,7 +14,7 @@ namespace SimulationFidelity
         public const string ProgressKey = "SimulationFidelity.ProjectProgress";
 
         [Serializable]
-        public sealed class ProjectRun
+        public sealed class ProjectRun : ISerializationCallbackReceiver
         {
             public string scene, scenePath, profileId, editorTarget, procedureDefinition;
             public float warmup, frameBudget, passingMissRate, zeroScoreMissRate;
@@ -38,7 +38,10 @@ namespace SimulationFidelity
             public InteractionEffect[] interactionEffects;
             public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
             public ProcedureStep[] procedureSteps;
-            public bool scoreVisualGeometry;
+            public bool includeLegacyGeometryInventory;
+            [SerializeField] private bool scoreVisualGeometry;
+            public void OnAfterDeserialize(){includeLegacyGeometryInventory|=scoreVisualGeometry;scoreVisualGeometry=false;}
+            public void OnBeforeSerialize(){scoreVisualGeometry=false;}
             public bool requiresPlayerCapture;
             public bool requireMatchedFrame;
             public float visualCaptureDelaySeconds, visualUiTimeoutSeconds;
@@ -128,7 +131,7 @@ namespace SimulationFidelity
             try { run.visualEvidence = VisualEvidence.Collect(); }
             catch (Exception e) { Debug.LogWarning("Simulation Fidelity visual inventory could not be collected: " + e.Message); }
             if (run.generateBaseline && run.visualEvidence != null)
-                run.visualReferences = run.visualEvidence.CreateBaselineReferences(run.scoreVisualGeometry);
+                run.visualReferences = run.visualEvidence.CreateBaselineReferences(run.includeLegacyGeometryInventory);
             MeasureVisual(run);
             if (run.requiresPlayerCapture)
                 run.result.performance.observed = "Target frame timing requires a player capture on the selected platform.";
@@ -793,7 +796,7 @@ namespace SimulationFidelity
                 foreach (var reference in run.visualReferences)
                 {
                     float value = run.visualEvidence.Value(reference.metric);
-                    rows.Add(new ReportObservation($"Editor inventory · {reference.metric}: {value:N0}, reference {reference.referenceMinimum:N0}–{reference.referenceMaximum:N0}", null));
+                    rows.Add(new ReportObservation($"Diagnostic inventory (unscored) · {reference.metric}: {value:N0}, reference {reference.referenceMinimum:N0}–{reference.referenceMaximum:N0}. Geometry workload contributes to Performance; inventory matching does not establish appearance.", null));
                 }
             }
             if (run.generateBaseline || run.requiresPlayerCapture)

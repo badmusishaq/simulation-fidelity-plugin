@@ -17,7 +17,9 @@ namespace SimulationFidelity
         [HideInInspector] public VisualOutputCapture renderedVisualReference;
         [SerializeField, HideInInspector] internal LightingEvidence discoveredLighting;
         [HideInInspector] public PlatformVisualReference[] platformVisualReferences;
-        [HideInInspector] public bool scoreVisualGeometry;
+        [UnityEngine.Serialization.FormerlySerializedAs("scoreVisualGeometry")]
+        [Tooltip("Legacy geometry inventory diagnostics only. Does not affect Visual Fidelity or its weights.")]
+        [HideInInspector] public bool includeLegacyGeometryInventory;
         [Tooltip("Score a pixel comparison as well. Use a deterministic checkpoint with the same camera pose, aspect ratio and scene state.")]
         public bool requireMatchedVisualFrame;
         [Range(0, 120), Tooltip("Extra real-time delay after the startup checkpoint, or after pressing Capture in a player.")]

@@ -60,9 +60,11 @@ namespace SimulationFidelity
             bool failed = checks.Any(check => IsFailure(check.status));
             DrawObservation(failed ? "Checks · Needs attention" : pending ? "Checks · Evidence pending" : "Checks · All passed", failed);
             EditorGUILayout.LabelField("XFAM score", weights == null || pending ? "Pending" : $"{total * 100:F2} / 100");
+            DrawReportText("XFAM covers the recorded checks. This total does not certify unassessed visual properties.", false);
             for (int i = 0; i < checks.Length; i++)
             {
-                string label = weights == null ? Dimensions[i] : $"{Dimensions[i]} ({weights[i]:P1} weight)";
+                string name=i==0&&checks[i]?.visualCoverage!=null?"Visual · automated checks":Dimensions[i];
+                string label = weights == null ? name : $"{name} ({weights[i]:P1} weight)";
                 if (checks[i].HasScore)
                 {
                     label += $" · {checks[i].score * 100:F2}/100";
@@ -77,6 +79,9 @@ namespace SimulationFidelity
         private void DrawReportDetails(string report, string dimension, string heading, CheckResult check, Action drawEvidence = null)
         {
             DrawReportText($"{heading} — {ObjectNames.NicifyVariableName(check.status)}", IsFailure(check.status), heading: true);
+            bool visual=dimension.StartsWith("Visual",StringComparison.Ordinal);
+            if(visual)DrawReportText((check as ScoredCheck)?.visualCoverage!=null?VisualCoverageReport.ScopeNotice:
+                "Visual scope is limited to the checks recorded in this saved/legacy report; structured coverage was not recorded. Its number does not certify unassessed properties.",false);
 
             var key = (report, dimension);
             if (!DrawReportFoldout(expandedReportDetails.Contains(key), $"{dimension} report details", IsFailure(check.status)))
@@ -88,6 +93,7 @@ namespace SimulationFidelity
             expandedReportDetails.Add(key);
             using (new EditorGUI.IndentLevelScope())
             {
+                if(visual)DrawVisualCoverage(report,(check as ScoredCheck)?.visualCoverage);
                 EditorGUILayout.LabelField("Expected", EditorStyles.miniBoldLabel);
                 EditorGUILayout.LabelField(check.expected, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.LabelField("Observed", EditorStyles.miniBoldLabel);
@@ -102,6 +108,24 @@ namespace SimulationFidelity
                     DrawLegacyObservations(check.observed, IsFailure(check.status));
                 drawEvidence?.Invoke();
             }
+        }
+
+        private void DrawVisualCoverage(string report,VisualCoverageReport coverage)
+        {
+            if(coverage==null)
+                DrawReportText("This saved/legacy report has no structured visual coverage snapshot. Do not infer perceptual coverage from its number; run a fresh capture for coverage metadata.",false);
+            var automatic=coverage?.automated??Array.Empty<VisualCoverageItem>();
+            var required=coverage?.needsAssessment?.Length>0?coverage.needsAssessment:VisualCoverageReport.AssessmentNeeds();
+            void Group(string key,string label,VisualCoverageItem[] items)
+            {
+                var id=(report,key);
+                bool open=DrawReportFoldout(expandedReportDetails.Contains(id),label,items.Any(item=>IsFailure(item.status)));
+                if(!open){expandedReportDetails.Remove(id);return;}
+                expandedReportDetails.Add(id);
+                foreach(var item in items)DrawReportText($"{item.property} · {ObjectNames.NicifyVariableName(item.status)} · {item.detail}",IsFailure(item.status));
+            }
+            Group("Visual automated coverage",$"Automatically evaluated properties · {automatic.Count(item=>item.status=="pass"||item.status=="fail")}/{automatic.Count(item=>item.status!="not_applicable"&&item.status!="not_enabled")} with verdicts",automatic);
+            Group("Visual assessment needs",$"Needs tester assessment · {required.Count(item=>item.status=="untested")} unassessed · not included in score",required);
         }
 
         private void DrawLegacyObservations(string text, bool failed = false)

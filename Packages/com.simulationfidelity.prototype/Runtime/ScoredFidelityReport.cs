@@ -28,6 +28,7 @@ namespace SimulationFidelity
     {
         public float score;
         public ReportObservation[] observations;
+        public VisualCoverageReport visualCoverage;
         public bool HasScore => status == "pass" || status == "fail";
 
         public ScoredCheck(string expected) : base("untested", expected, "Evidence unavailable.") { }

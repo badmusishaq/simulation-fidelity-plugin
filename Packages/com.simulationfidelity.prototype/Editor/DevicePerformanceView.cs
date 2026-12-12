@@ -540,12 +540,14 @@ namespace SimulationFidelity
             bool complete = Mathf.Abs(covered - 100) < .0001f && !report.emulatorDetected;
             EditorGUILayout.LabelField(report.emulatorDetected ? "Emulator evidence" : "Target device XFAM",
                 complete ? $"{earned:F2}/100" : $"Pending · {earned:F2} earned of {covered:F2} verified weight points");
+            DrawReportText("XFAM includes the automated visual subset; perceptual visual assessment is outside this numeric total.",false);
             for (int i = 0; i < checks.Length; i++)
             {
                 var check = checks[i];
                 string value = check.HasScore ? $"{check.score * 100:F2}/100 · {weights[i] * check.score:F2}/{weights[i]:F2} points" : "Pending";
                 int dimension = i;
-                DrawReportDetails($"Player {report.timestamp}", Dimensions[i], $"{Dimensions[i]} ({weights[i]:F1}% weight) · {value}", check,
+                string name=i==0?"Visual · automated checks":Dimensions[i];
+                DrawReportDetails($"Player {report.timestamp}", Dimensions[i], $"{name} ({weights[i]:F1}% weight) · {value}", check,
                     () => drawEvidence(dimension));
             }
         }

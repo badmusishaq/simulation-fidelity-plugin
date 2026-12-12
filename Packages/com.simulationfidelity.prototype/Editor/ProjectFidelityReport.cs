@@ -839,6 +839,7 @@ namespace SimulationFidelity
                     }
                 }
                 DrawReportText($"Total XFAM {total}", IsFailure(score?.status) && total != "Pending");
+                DrawReportText("Includes automated visual checks only; perceptual visual assessment is not part of this total.",false);
                 reportTextWidth = 0;
             }
         }
@@ -1107,7 +1108,7 @@ namespace SimulationFidelity
             var p = projectProfile;
             var references = generateBaseline ? Array.Empty<VisualReferenceCheck>()
                 : p.visualReferences ?? Array.Empty<VisualReferenceCheck>();
-            if (!p.scoreVisualGeometry)
+            if (!p.includeLegacyGeometryInventory)
                 references = references.Where(reference => reference == null ||
                     (reference.metric != VisualMetric.DrawnTriangles && reference.metric != VisualMetric.DrawnVertices)).ToArray();
             float[] weights = { p.weights.x, p.weights.y, p.weights.z, p.weights.w };
@@ -1140,7 +1141,7 @@ namespace SimulationFidelity
                 requestedReferenceQuality = generateBaseline && referenceQualityChoice > 0 &&
                     referenceQualityChoice <= QualitySettings.names.Length ? QualitySettings.names[referenceQualityChoice - 1] : null,
                 rasterFloor = p.sharedVisualRasterFloor,
-                scoreVisualGeometry = p.scoreVisualGeometry,
+                includeLegacyGeometryInventory = p.includeLegacyGeometryInventory,
                 approvedOutput = p.renderedVisualReference,
                 requireMatchedFrame = p.requireMatchedVisualFrame,
                 visualCaptureDelaySeconds = p.visualCaptureDelaySeconds,
