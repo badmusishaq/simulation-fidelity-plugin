@@ -16,12 +16,16 @@ namespace SimulationFidelity
         public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
         {
             var settings=AssetDatabase.LoadAssetAtPath<DevicePerformanceSettings>("Assets/Resources/"+DevicePerformanceSettings.ResourceName+".asset");
-            if((report.summary.options & BuildOptions.Development)==0 || settings==null || !settings.armed || !settings.testerLedProcedures)return null;
+            if((report.summary.options & BuildOptions.Development)==0 || settings==null || !settings.armed ||
+                !settings.testerLedProcedures&&!(settings.playerInteractions??Array.Empty<MovementReplay>()).Any(check=>(check?.responseStates?.Length??0)>0))return null;
             var xml=new StringBuilder("<linker><assembly fullname=\"SimulationFidelity.Runtime\" preserve=\"all\"/>");
             // Preserve reflected state/method metadata only in explicitly armed Development Builds.
             var names=(settings.procedureChecks??Array.Empty<GameplayProcedureTrace.OutcomeCheck>()).SelectMany(check=>
                 new[]{check.component,check.eventGuardComponent}.Concat((check.participants??Array.Empty<GameplayProcedureTrace.Participant>()).SelectMany(item=>(item.requiredComponents??"").Split(','))))
                 .Concat((settings.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>new[]{effect.component,effect.expectedType,effect.method?.Split(new[]{"::"},StringSplitOptions.None)[0],effect.outcome?.component}))
+                .Concat((settings.playerInteractions??Array.Empty<MovementReplay>()).Where(check=>check!=null)
+                    .SelectMany(check=>check.responseStates??Array.Empty<InteractionStateRequirement>()).Where(state=>state!=null)
+                    .SelectMany(state=>new[]{state.component,state.expectedType}))
                 .Select(name=>name?.Trim()).Where(name=>!string.IsNullOrEmpty(name)).Distinct().ToArray();
             foreach(var assembly in AppDomain.CurrentDomain.GetAssemblies())
             {

@@ -44,7 +44,7 @@ namespace SimulationFidelity
             var e=values[values.Length-1];
             return $" · {e.phase} responsiveness: {e.minimumMilliseconds:F1}–{e.maximumMilliseconds:F1} ms; full credit ≤ {e.goodMilliseconds:F0} ms, zero at {e.deadlineMilliseconds:F0} ms; correctness {e.correctness:P0} × timing {e.responsiveness:P0} = {e.score:P1}. {e.source}"+
                 (e.phase==InteractionResponsePhase.Hold?$"; intentional hold {e.intentionalHoldSeconds:F2}s excluded":"")+
-                $". Latest timing {e.status}; {values.Length} recent episodes retained (maximum 128). Engine-observed, not physical input-to-display latency.";
+                $". Latest timing {e.status}; {values.Length} recent episodes retained (maximum 128). Engine-observed, frame-sampled response estimate; not physical input-to-display latency.";
         }
     }
 }

@@ -11,6 +11,29 @@ namespace SimulationFidelity
     internal sealed partial class InteractionDiscovery
     {
         private sealed class Signal { public MonoBehaviour provider; public string member; public MovementReplay binding; }
+        internal static void AttachDiscoveredResponseStates(IEnumerable<MovementReplay> checks,InteractionEffect[] effects)
+        {
+            foreach(var check in checks.Where(c=>c!=null&&c.expectation!=ReplayExpectation.InputDelivery))
+            {
+                var states=(check.responseStates??Array.Empty<InteractionStateRequirement>()).Where(s=>s!=null&&!s.discovered).ToList();
+                if(check.responsePhase==InteractionResponsePhase.Press)
+                foreach(var effect in effects??Array.Empty<InteractionEffect>())
+                {
+                    if(effect?.binding==null||effect.ownerPath!=check.targetPath||effect.binding.responsePhase!=check.responsePhase||
+                        !string.Equals(TesterInteractionCapture.ControlPath(effect.binding),TesterInteractionCapture.ControlPath(check),StringComparison.OrdinalIgnoreCase)||
+                        TesterInteractionCapture.ControlPath(check)==null||effect.binding.controlValue!=check.controlValue)continue;
+                    InteractionStateRequirement state=null;
+                    if(effect.kind==InteractionEffectKind.ReferenceType)
+                        state=new InteractionStateRequirement {kind=InteractionStateKind.ReferenceType,expectedType=effect.expectedType};
+                    if(effect.kind==InteractionEffectKind.SpeedModifier)
+                        state=new InteractionStateRequirement {kind=InteractionStateKind.Number,expectedNumber=effect.expectedNumber};
+                    if(state==null||string.IsNullOrEmpty(effect.member))continue;
+                    state.targetPath=effect.ownerPath;state.component=effect.component;state.member=effect.member;state.evidence=effect.evidence;state.discovered=true;
+                    if(!states.Any(s=>s.targetPath==state.targetPath&&s.component==state.component&&s.member==state.member))states.Add(state);
+                }
+                check.responseStates=states.ToArray();
+            }
+        }
         private static string Clean(string source)=>Regex.Replace(source,@"/\*[\s\S]*?\*/|//[^\r\n]*",m=>new string(' ',m.Length));
         private static string PathOf(Component c)=>AnimationUtility.CalculateTransformPath(c.transform,null);
         private static IEnumerable<FieldInfo> Fields(Type type)

@@ -44,6 +44,7 @@ namespace SimulationFidelity
                     .Select(check => check.BindingIdentity), StringComparer.Ordinal);
                 var additions = generatedChecks.Where(check => known.Add(check.BindingIdentity) && existing.Add(check.BindingIdentity)).ToArray();
                 profile.checklist.interactionChecks = profile.checklist.interactionChecks.Concat(additions).ToArray();
+                InteractionDiscovery.AttachDiscoveredResponseStates(profile.checklist.interactionChecks,profile.interactionEffects);
                 profile.previouslyGeneratedInteractions = known.OrderBy(value => value, StringComparer.Ordinal).ToArray();
                 if (!profile.generated)
                 {

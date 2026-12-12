@@ -861,6 +861,7 @@ namespace SimulationFidelity
                 { result.observed = $"Target changed without input ({baseline:F3}); replay cannot establish an attributable response."; yield break; }
                 origin = item.transform.position; rotation = item.transform.rotation;
             }
+            var attribution=new InteractionStateEvidence(UnityEngine.SceneManagement.SceneManager.GetActiveScene(),replay);
             start = Time.realtimeSinceStartupAsDouble;
             if (!Press(replay, out string problem))
             {
@@ -891,17 +892,18 @@ namespace SimulationFidelity
                     {
                         if (observedKey)
                         {
-                            result.Record(true, 1, $"Unity observed the input after {elapsed * 1000:F1} ms.");
+                            result.Record(true, 1, $"Unity observed input delivery after an engine-observed, frame-sampled estimate of {elapsed * 1000:F1} ms; not gameplay-response or physical input-to-display latency.");
                             yield break;
                         }
                         continue;
                     }
+                    attribution.Sample();
                     float change = replay.expectation == ReplayExpectation.Rotation ? Quaternion.Angle(rotation, item.transform.rotation) :
                         replay.Displacement(item.transform.position - origin, rotation);
                     distance = Mathf.Max(distance, Mathf.Max(0, change - baseline));
                     if (observedKey && distance >= Mathf.Min(.005f, replay.minimumDistance) && double.IsPositiveInfinity(latency))
                         latency = elapsed * 1000;
-                    if (observedKey && distance >= replay.minimumDistance)
+                    if (observedKey && distance >= replay.minimumDistance && attribution.Verified)
                         break;
                 } while (Time.realtimeSinceStartupAsDouble - start < replay.holdSeconds);
             }
@@ -915,12 +917,14 @@ namespace SimulationFidelity
                     result.observed = "The active input backend does not expose delivery evidence for this control.";
                 yield break;
             }
+            latency=attribution.ResponseLatency(start,latency);
             string status = InteractionResponseScore.Evaluate(replay, sampledKey, observedKey, baseline, distance, latency, out float score);
-            string response = double.IsPositiveInfinity(latency) ? "no motion response" : $"first motion after {latency:F1} ms";
+            string response = double.IsPositiveInfinity(latency) ? "no verified required response" : $"engine-observed, frame-sampled required response onset estimate {latency:F1} ms; not physical input-to-display latency";
             string delivery = sampledKey ? (observedKey ? " Unity observed the input." : " Unity did not observe the input.") : "";
             string measurement = replay.expectation == ReplayExpectation.Rotation ? $"{distance:F3}° rotation" : $"{distance:F3} m {replay.measure} displacement";
             string detail = $"No-input baseline {baseline:F3}. Peak {measurement}, {response}.{delivery}";
-            if (status == "untested") result.observed = "Input delivery could not be verified. " + detail;
+            detail+=" "+attribution.Apply(ref status,ref score);
+            if (status == "untested") result.observed = "Response evidence incomplete. " + detail;
             else result.Record(status == "pass", score, detail);
         }
 

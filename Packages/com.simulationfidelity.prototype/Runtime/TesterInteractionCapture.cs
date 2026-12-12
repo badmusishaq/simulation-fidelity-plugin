@@ -24,6 +24,7 @@ namespace SimulationFidelity
             public bool pressed, running, blocked;
             public int attempts;
             public PlayerInputObservation result;
+            public InteractionStateEvidence attribution;
         }
         private Window[] windows = Array.Empty<Window>();
         private string scenePath;
@@ -52,7 +53,7 @@ namespace SimulationFidelity
                 if(w.target==null)
                 {
                     var item=VisualOutputCapture.FindUnique(scene,c.targetPath);
-                    if(item!=null) { w.target=item.transform; w.previous=w.target.position;w.previousRotation=w.target.rotation;w.previousTime=now; }
+                    if(item!=null) { w.target=item.transform; w.previous=w.target.position;w.previousRotation=w.target.rotation;w.previousTime=now;w.attribution=new InteractionStateEvidence(scene,c,now); }
                 }
                 if(w.target==null || !w.target.gameObject.activeInHierarchy || states[i]<0)
                 { Reset(w); if(w.attempts==0)w.result.detail="Target inactive/missing or input control unavailable; no verdict inferred.";continue; }
@@ -75,12 +76,15 @@ namespace SimulationFidelity
                 }
                 if(w.running)
                 {
+                    w.attribution?.Sample(now);
                     w.peak=Mathf.Max(w.peak,Mathf.Max(0,Change(w,w.origin,w.rotation)-w.baseline));
                     if(w.peak>=Mathf.Min(.005f,c.minimumDistance) && double.IsPositiveInfinity(w.latency))
                     {w.latency=Math.Max(.001,(now-w.started)*1000);w.responseEarliest=w.previousTime;w.responseLatest=now;}
                     if(!down || now-w.started>=Mathf.Max(.05f,c.holdSeconds))
                     {
                         bool responded=!double.IsPositiveInfinity(w.latency);
+                        if(w.attribution!=null&&w.attribution.HasRequirements&&w.attribution.Verified)
+                        {w.responseEarliest=Math.Max(w.responseEarliest,w.attribution.ConfirmedEarliest);w.responseLatest=Math.Max(w.responseLatest,w.attribution.ConfirmedLatest);}
                         var timing=InteractionTimingEvidence.Evaluate(c,w.inputEarliest,w.inputLatest,responded?w.responseEarliest:now,responded?w.responseLatest:now,
                             responded?Mathf.Clamp01(w.peak/c.minimumDistance):0,w.timingSource);
                         RecordTiming(w,timing,$"Response {w.peak:F3}/{c.minimumDistance:F3}. Input/response correlation is not proof of script-level causation.");
@@ -89,6 +93,7 @@ namespace SimulationFidelity
                 }
                 if(!down && !overlap)
                 {
+                    w.attribution=new InteractionStateEvidence(scene,c,now);
                     if(Mathf.Abs(frameChange)<Mathf.Min(.001f,c.minimumDistance*.05f)*Mathf.Max(0,(float)(now-w.previousTime))) { w.quiet+=(float)(now-w.previousTime);w.baseline=Mathf.Max(w.baseline,Mathf.Abs(frameChange)); }
                     else { w.quiet=0;w.baseline=0; }
                     w.blocked=false;
@@ -148,6 +153,14 @@ namespace SimulationFidelity
         }
         private static void RecordTiming(Window w,InteractionTimingEvidence timing,string detail)
         {
+            if(w.check.responsePhase==InteractionResponsePhase.Press)
+            {
+                w.attribution?.Sample();
+                if(w.attribution!=null)
+                {detail+=" "+w.attribution.Apply(ref timing.status,ref timing.score);if(!w.attribution.Verified)timing.correctness=0;}
+            }
+            else if((w.check.responseStates?.Length??0)>0)
+            {timing.status="untested";timing.score=0;detail+=" State attribution for release/hold is not supported; no state-verification credit inferred.";}
             InteractionTimingEvidence.Append(w.result,timing);
             if(timing.status=="untested"){w.result.unexercisedAttempts++;if(w.attempts==0)w.result.detail="Timing inconclusive: uncertainty or invalid configuration. "+detail;return;}
             w.result.score=(w.result.score*w.attempts+timing.score)/(w.attempts+1);w.attempts++;
@@ -177,7 +190,7 @@ namespace SimulationFidelity
             catch(ArgumentException) { supported=false; }
             return false;
         }
-        internal static string ControlPath(MovementReplay replay)
+        public static string ControlPath(MovementReplay replay)
         {
             string path=replay.input;
             if(replay.backend==ReplayBackend.WindowsKeyboard)

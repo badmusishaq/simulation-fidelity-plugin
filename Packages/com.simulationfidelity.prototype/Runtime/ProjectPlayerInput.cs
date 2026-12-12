@@ -35,6 +35,8 @@ namespace SimulationFidelity
         [Min(0.001f)] public float minimumDistance = 0.25f;
         [Min(1)] public float maximumResponseMilliseconds = 250;
         public InteractionResponsePhase responsePhase;
+        [Tooltip("Discovered or editable state changes required in addition to motion. Missing evidence cannot receive response credit.")]
+        public InteractionStateRequirement[] responseStates=Array.Empty<InteractionStateRequirement>();
         [Tooltip("Provisional reject deadline, in milliseconds. Must exceed the full-credit response budget.")]
         [Min(1)] public float responseDeadlineMilliseconds = 1000;
         [Tooltip("Intentional held duration before observing the continuing response; excluded from response delay.")]
@@ -189,8 +191,9 @@ namespace SimulationFidelity
         public float score;
 
         internal static IEnumerator Measure(UnityEngine.SceneManagement.Scene scene, MovementReplay replay,
-            Action<PlayerInputObservation> completed)
+            Action<PlayerInputObservation> completed,Func<bool> focused=null)
         {
+            focused??=()=>Application.isFocused;
             var result = new PlayerInputObservation
             {
                 label = $"{replay.name} · {replay.targetPath} · {replay.input}", status = "untested"
@@ -215,7 +218,7 @@ namespace SimulationFidelity
             do
             {
                 yield return null;
-                if (item == null || !Application.isFocused)
+                if (item == null || !focused())
                 {
                     result.detail = "The target disappeared or the player lost focus.";
                     completed(result);
@@ -231,22 +234,21 @@ namespace SimulationFidelity
                 yield break;
             }
             using var device = new ProjectReplayDevice();
+            var attribution=new InteractionStateEvidence(scene,replay);
+            origin=item.transform.position;rotation=item.transform.rotation;start=Time.realtimeSinceStartupAsDouble;
             if (!device.TryPress(replay.input, replay.controlValue, replay.touchPosition, out string reason))
             {
                 result.detail = reason;
                 completed(result);
                 yield break;
             }
-            origin = item.transform.position;
-            rotation = item.transform.rotation;
-            start = Time.realtimeSinceStartupAsDouble;
             float peak = 0;
             double latency = double.PositiveInfinity;
             bool delivered = false, released = false;
             do
             {
                 yield return null;
-                if (item == null || !Application.isFocused)
+                if (item == null || !focused())
                 {
                     result.detail = "The target disappeared or the player lost focus.";
                     completed(result);
@@ -254,6 +256,7 @@ namespace SimulationFidelity
                 }
                 double elapsed = Time.realtimeSinceStartupAsDouble - start;
                 delivered |= device.Observe();
+                attribution.Sample();
                 float change = Mathf.Max(0, ObserveChange(item.transform, replay, origin, rotation) - baseline);
                 peak = Mathf.Max(peak, change);
                 if (delivered && change >= Mathf.Min(.005f, replay.minimumDistance) && double.IsPositiveInfinity(latency))
@@ -264,18 +267,15 @@ namespace SimulationFidelity
                     released = true;
                     continue;
                 }
-                if (delivered && peak >= replay.minimumDistance && (!replay.IsTouch || released))
+                if (delivered && peak >= replay.minimumDistance && attribution.Verified && (!replay.IsTouch || released))
                     break;
             } while (Time.realtimeSinceStartupAsDouble - start < Mathf.Max(replay.holdSeconds, replay.IsTouch ? .12f : 0));
 
-            if (delivered)
-            {
-                result.status = InteractionResponseScore.Evaluate(replay, true, delivered, baseline, peak, latency, out result.score);
-                result.detail = $"Observed input. Peak response {peak:F3}/{replay.minimumDistance:F3}; " +
-                    (double.IsInfinity(latency) ? "no attributable response onset." : $"response onset {latency:F1} ms.");
-            }
-            else
-                result.detail = "The runtime input backend did not observe the injected control.";
+            latency=attribution.ResponseLatency(start,latency);
+            result.status = InteractionResponseScore.Evaluate(replay, true, delivered, baseline, peak, latency, out result.score);
+            result.detail = $"Unity {(delivered?"observed":"did not observe")} input. Peak response {peak:F3}/{replay.minimumDistance:F3}; " +
+                    (double.IsInfinity(latency) ? "no verified required response onset." : $"engine-observed, frame-sampled required response onset estimate {latency:F1} ms; not physical input-to-display latency.");
+            result.detail+=" "+attribution.Apply(ref result.status,ref result.score);
             completed(result);
         }
 
