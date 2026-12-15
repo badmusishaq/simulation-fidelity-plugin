@@ -34,12 +34,12 @@ namespace SimulationFidelity
         {
             public PlayerInputObservation[] testerInteractionObservations;
             public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
-            public string scene, capturedUtc;
+            public string scene, capturedUtc, sceneDependencyHash;
             public string interruption;
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;
             public ScoredCheck procedural;
             public int proceduralScoringVersion;
-            public string configurationRefreshedUtc,configurationSource;
+            public string configurationRefreshedUtc,configurationSource,revisionOf,revisionReason;
             public int orderViolations, timeouts, runtimeErrors;
             public string[] plannedInteractions;
             public int completedReplaySteps;

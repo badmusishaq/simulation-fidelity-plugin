@@ -144,7 +144,8 @@ namespace SimulationFidelity
                     return;
                 if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
                     run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
-                    SameProcedureDefinition(gameplay.procedureDefinition,JsonUtility.ToJson(CurrentOutcomeConfiguration())))
+                    SameProcedureDefinition(gameplay.procedureDefinition,JsonUtility.ToJson(CurrentOutcomeConfiguration())) &&
+                    CompatibleRevisions(run, gameplay))
                 {
                     run.result.procedural = gameplay.procedural;
                     if(gameplay.testerInteractionObservations!=null)
@@ -752,6 +753,7 @@ namespace SimulationFidelity
                     throw new InvalidOperationException("Complete each gameplay outcome check before capturing.");
                 var run = new ProjectTimingProbe.ProjectRun
                 {
+                    sceneDependencyHash = AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(projectProfile.scene)).ToString(),
                     captureGameplayProcedure = true, profileId = ProcedureProfileId, scenePath = AssetDatabase.GetAssetPath(projectProfile.scene),
                     gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = steps,
                     editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
@@ -809,7 +811,7 @@ namespace SimulationFidelity
         private void DrawProcedureComparisonColumn(string title, ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture, bool includeMeasurements = false)
         {
             bool compatible = run?.result != null && !run.requiresPlayerCapture && run.editorTarget == capture.editorTarget &&
-                run.scenePath == capture.scene;
+                run.scenePath == capture.scene && CompatibleRevisions(run, capture);
             var score = capture.procedural;
             var coverage = GameplayProcedureTrace.Coverage(capture);
             int verified = coverage.automated + coverage.manual;
@@ -853,6 +855,10 @@ namespace SimulationFidelity
                 reportTextWidth = 0;
             }
         }
+
+        private static bool CompatibleRevisions(ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture) =>
+            string.IsNullOrEmpty(run.sceneDependencyHash) || string.IsNullOrEmpty(capture.sceneDependencyHash) ||
+            run.sceneDependencyHash == capture.sceneDependencyHash;
 
         private static bool SameProcedureDefinition(string a,string b)
         {
@@ -1149,6 +1155,7 @@ namespace SimulationFidelity
             float budget = 1000 / p.targetHz;
             var run = new ProjectTimingProbe.ProjectRun
             {
+                sceneDependencyHash = AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(projectProfile.scene)).ToString(),
                 scene = p.scene.name,
                 scenePath = AssetDatabase.GetAssetPath(p.scene),
                 editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),

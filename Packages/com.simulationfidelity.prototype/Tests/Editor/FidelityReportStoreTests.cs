@@ -20,6 +20,38 @@ namespace SimulationFidelity.Tests
             if (root != null && root.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase) &&
                 Path.GetFileName(root).StartsWith("XFAM-report-store-", StringComparison.Ordinal) && Directory.Exists(root)) Directory.Delete(root, true);
         }
+        [Test]
+        public void UnifiedHistoryKeepsDeviceAndSweepSnapshotsAlongsideEditorReports()
+        {
+            var editor = Snapshot();
+            store.Save(editor);
+            var manifest = new MeasurementManifest
+            {
+                measurementUtc = DateTime.UtcNow.ToString("O"), target = "Android",
+                referenceHash = "capture-reference", weights = new[] { .1f, .2f, .3f, .4f },
+                scoringModel = MeasurementManifest.CurrentScoringModel
+            };
+            foreach (string kind in new[] { "Device", "Render scale" })
+            {
+                var visual = new ScoredCheck("Visual");
+                visual.Record(true, .82f, "Original evidence");
+                store.Save(new StoredFidelityReports
+                {
+                    profileId = editor.profileId, reportKind = kind, evidenceJson = "{}",
+                    manifest = manifest, savedScores = new ScoredFidelityReport { visual = visual }
+                }, archiveOnly: true);
+            }
+            manifest.weights[0] = .9f;
+            var entries = store.ListHistory(editor.profileId, out _);
+            Assert.That(entries.Select(entry => entry.kind), Does.Contain("Editor"));
+            var device = store.LoadHistory(editor.profileId, entries.Single(entry => entry.kind == "Device"));
+            Assert.That(device.manifest.weights[0], Is.EqualTo(.1f));
+            Assert.That(device.manifest.referenceHash, Is.EqualTo("capture-reference"));
+            Assert.That(device.savedScores.visual.score, Is.EqualTo(.82f));
+            Assert.That(entries.Count(entry => entry.kind == "Render scale"), Is.EqualTo(1));
+            Assert.That(store.Load(editor.profileId, out _).currentCaptureJson, Is.EqualTo(editor.currentCaptureJson));
+        }
+
         private StoredFidelityReports Snapshot(string profile = "profile-one")
         {
             var capture = new GameplayProcedureTrace.Capture { scene = "Assets/Gameplay.unity", capturedUtc = DateTime.UtcNow.ToString("O"), editorTarget = "StandaloneWindows64",

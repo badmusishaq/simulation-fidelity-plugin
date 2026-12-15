@@ -49,6 +49,44 @@ namespace SimulationFidelity
             string session = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
             return MatchesProfile(session, profileId) ? session : loaded.TryGetValue(profileId, out var stored) ? stored.projectResultJson : null;
         }
+        private static void UpdateMeasurementSnapshot(StoredFidelityReports stored)
+        {
+            var run = string.IsNullOrEmpty(stored.projectResultJson) ? null :
+                JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(stored.projectResultJson);
+            var capture = string.IsNullOrEmpty(stored.currentCaptureJson) ? null :
+                JsonUtility.FromJson<GameplayProcedureTrace.Capture>(stored.currentCaptureJson);
+            string reference = run?.approvedOutput == null ? null : JsonUtility.ToJson(run.approvedOutput);
+            stored.manifest = new MeasurementManifest
+            {
+                measurementUtc = run?.result?.capturedUtc ?? capture?.capturedUtc,
+                gameplayUtc = capture?.capturedUtc, configurationUtc = capture?.configurationRefreshedUtc,
+                savedUtc = stored.savedUtc, scene = run?.scenePath ?? capture?.scene,
+                target = run?.editorTarget ?? capture?.editorTarget, unity = run?.result?.unity,
+                sceneDependencyHash = run?.sceneDependencyHash ?? capture?.sceneDependencyHash,
+                gameplaySceneDependencyHash = capture?.sceneDependencyHash,
+                scoringModel = MeasurementManifest.CurrentScoringModel, weights = run?.weights,
+                referenceJson = reference, referenceHash = reference == null ? null : FidelityReportStore.Hash(reference),
+                revisionOf = capture?.revisionOf, revisionReason = capture?.revisionReason,
+                settingsJson = run == null ? null : JsonUtility.ToJson(new ProjectTimingProbe.ProjectRun
+                {
+                    frameBudget = run.frameBudget, frameSamples = run.frameSamples, warmup = run.warmup,
+                    timingToleranceMs = run.timingToleranceMs, passingMissRate = run.passingMissRate,
+                    zeroScoreMissRate = run.zeroScoreMissRate, geometryWeight = run.geometryWeight,
+                    renderedTriangleBudget = run.renderedTriangleBudget, renderedVertexBudget = run.renderedVertexBudget,
+                    rasterFloor = run.rasterFloor, requireMatchedFrame = run.requireMatchedFrame, checklist = run.checklist
+                })
+            };
+            stored.savedScores = run?.result;
+            bool compatible = run?.result != null && capture != null && !run.requiresPlayerCapture &&
+                run.scenePath == capture.scene && run.editorTarget == capture.editorTarget &&
+                (string.IsNullOrEmpty(run.sceneDependencyHash) || string.IsNullOrEmpty(capture.sceneDependencyHash) ||
+                 run.sceneDependencyHash == capture.sceneDependencyHash);
+            if (!compatible) return;
+            stored.savedScores.procedural = capture.procedural;
+            if ((capture.testerInteractionRoutes?.Length ?? 0) > 0)
+                stored.savedScores.interaction = TesterInteractionCapture.Score(capture.testerInteractionObservations,
+                    capture.testerInteractionRoutes, capture.missingTesterInteractionRoutes);
+        }
         public static void SaveSession(string profileId)
         {
             if (string.IsNullOrWhiteSpace(profileId)) return;
@@ -70,6 +108,7 @@ namespace SimulationFidelity
             stored.savedUtc = DateTime.UtcNow.ToString("O");
             try
             {
+                UpdateMeasurementSnapshot(stored);
                 new FidelityReportStore(StorageDirectory).Save(stored); lastContents[profileId] = contents;
                 if (!statuses.TryGetValue(profileId, out var status) || !status.StartsWith("Restored", StringComparison.Ordinal))
                     statuses[profileId] = "Report history saved locally · UserSettings/XFAM/Reports";

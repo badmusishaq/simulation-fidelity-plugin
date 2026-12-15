@@ -20,7 +20,7 @@ namespace SimulationFidelity
                     GameplayProcedureTrace.Score(evidence, evidence.outcomes.Count);
                     attempt.evidenceJson = JsonUtility.ToJson(evidence);
                 }
-                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined);return combined;
+                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined); combined.revisionOf = copy.revisionOf; combined.revisionReason = copy.revisionReason; return combined;
             }
             foreach (var outcome in copy.outcomes) GameplayProcedureTrace.RescoreOccurrenceSummary(outcome);
             GameplayProcedureTrace.Score(copy, copy.outcomes.Count);
@@ -61,6 +61,7 @@ namespace SimulationFidelity
             if (reports.Any(report => report.scene != first.scene || report.editorTarget != first.editorTarget ||
                 report.procedureDefinition != first.procedureDefinition || report.outcomes.Count != first.outcomes.Count))
                 throw new ArgumentException("Attempts must use the same scene, target and outcome definitions.");
+            result.sceneDependencyHash = first.sceneDependencyHash;
             result.scene = first.scene; result.capturedUtc = first.capturedUtc;
             result.editorTarget = first.editorTarget; result.procedureDefinition = first.procedureDefinition;
             result.configurationRefreshedUtc=first.configurationRefreshedUtc;result.configurationSource=first.configurationSource;

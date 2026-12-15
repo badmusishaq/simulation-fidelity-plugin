@@ -28,5 +28,6 @@ namespace SimulationFidelity
         public string procedureDefinition;
         public GameplayProcedureTrace.OutcomeCheck[] procedureChecks;
         public float[] xfamWeights;
+        public MeasurementManifest measurementManifest;
     }
 }

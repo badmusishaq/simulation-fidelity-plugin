@@ -257,6 +257,15 @@ namespace SimulationFidelity
             if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) throw new OperationCanceledException("Device capture preparation cancelled.");
             settings.procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration());
             settings.procedureChecks = JsonUtility.FromJson<GameplayOutcomeConfiguration>(settings.procedureDefinition).checks;
+            settings.measurementManifest = CreateManifest(scene: settings.scenePath, target: settings.intendedPlatform,
+                timestamp: null, reference: profile.ResolveVisualReference(settings.intendedPlatform),
+                weights: new[]{profile.weights.x, profile.weights.y, profile.weights.z, profile.weights.w},
+                settings: JsonUtility.ToJson(new DeviceScoringSettings
+                {
+                    matchedFrame = profile.requireMatchedVisualFrame,
+                    rasterFloor = profile.ResolveVisualRasterFloor(settings.intendedPlatform)
+                }));
+            settings.measurementManifest.sceneDependencyHash = AssetDatabase.GetAssetDependencyHash(settings.scenePath).ToString();
             settings.xfamWeights = new[] { profile.weights.x,profile.weights.y,profile.weights.z,profile.weights.w };
             settings.testerLedProcedures = prepareGameplayProcedures;
             settings.interactionEffects=profile.interactionEffects;
@@ -326,6 +335,7 @@ namespace SimulationFidelity
                 SessionState.SetString(key + "/Previous", previousData);
             else if (previous == null || previous.timestamp != report.timestamp)
                 SessionState.EraseString(key + "/Previous");
+            ReadOrArchiveDevice(profile, report, data);
             SessionState.SetString(key, data);
             string directory = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures");
             Directory.CreateDirectory(directory);
@@ -333,31 +343,8 @@ namespace SimulationFidelity
             projectScroll = Vector2.zero;
         }
 
-        private void DrawDeviceReport()
+        private ScoredFidelityReport EvaluateDevice(ProjectFidelityProfile profile, DevicePerformanceCapture.Report report)
         {
-            string data = SessionState.GetString(DeviceCaptureKey, "");
-            if (string.IsNullOrEmpty(data))
-            {
-                string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
-                string path = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures", guid + ".json");
-                if (File.Exists(path))
-                {
-                    try { data = File.ReadAllText(path); }
-                    catch (IOException) { return; }
-                    SessionState.SetString(DeviceCaptureKey, data);
-                }
-            }
-            if (string.IsNullOrEmpty(data))
-                return;
-            var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
-            if (report == null)
-                return;
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField($"{report.intendedPlatform} player capture", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField($"{report.platform} · {report.device} · {report.cpu} · {report.gpu} · {report.graphicsApi}",
-                EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField($"{report.width} × {report.height} · {report.quality} · Unity {report.unity} · {FormatLocalReportTime(report.timestamp)} (local time)",
-                EditorStyles.wordWrappedLabel);
             int overPacingBudget = report.timingToleranceMs > 0 ? report.overPacingBudget : report.overBudget;
             float missed = (float)overPacingBudget / report.frames;
             float timing = FrameTimingProbe.ScoreMissRate(missed, report.passingMissRate, report.zeroScoreMissRate);
@@ -369,8 +356,13 @@ namespace SimulationFidelity
             bool geometryReady = report.geometryWeight == 0 || (measuredGeometry &&
                 (report.renderedTriangleBudget <= 0 || report.renderedGeometry.triangleSamples > 0) &&
                 (report.renderedVertexBudget <= 0 || report.renderedGeometry.vertexSamples > 0));
-            var visual = VisualOutputScore.Evaluate(projectProfile.ResolveVisualReference(report.intendedPlatform),
-                report.visualOutput, projectProfile.requireMatchedVisualFrame, projectProfile.ResolveVisualRasterFloor(report.intendedPlatform));
+            var manifest = report.measurementManifest;
+            var settings = manifest == null ? null : JsonUtility.FromJson<DeviceScoringSettings>(manifest.settingsJson);
+            var reference = manifest == null ? profile.ResolveVisualReference(report.intendedPlatform) :
+                string.IsNullOrEmpty(manifest.referenceJson) ? null : JsonUtility.FromJson<VisualOutputCapture>(manifest.referenceJson);
+            var visual = VisualOutputScore.Evaluate(reference, report.visualOutput,
+                settings?.matchedFrame ?? profile.requireMatchedVisualFrame,
+                settings?.rasterFloor ?? profile.ResolveVisualRasterFloor(report.intendedPlatform));
             if (!targetMatches)
             {
                 visual.status = "untested";
@@ -419,8 +411,45 @@ namespace SimulationFidelity
                         new ReportObservation($"Needs a compatible runnable gameplay replay · {route}", "untested"))).ToArray();
             if(targetMatches && (report.testerLedInteractions || report.requiredInteractionRoutes?.Length>0))
                 interaction=TesterInteractionCapture.ScorePlayer(report);
-            var weights = report.xfamWeights?.Length == 4 ? new Vector4(report.xfamWeights[0],report.xfamWeights[1],report.xfamWeights[2],report.xfamWeights[3]) : projectProfile.weights;
-            DrawPlayerXfam(weights, report, visual, interaction, procedure, performance, dimension =>
+            return new ScoredFidelityReport { visual = visual, interaction = interaction, procedural = procedure,
+                performance = performance, capturedUtc = report.timestamp, target = report.platform, unity = report.unity, graphics = report.graphicsApi };
+        }
+
+        private void DrawDeviceReport()
+        {
+            string data = SessionState.GetString(DeviceCaptureKey, "");
+            if (string.IsNullOrEmpty(data))
+            {
+                string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
+                string path = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures", guid + ".json");
+                if (File.Exists(path))
+                {
+                    try { data = File.ReadAllText(path); }
+                    catch (IOException) { return; }
+                    SessionState.SetString(DeviceCaptureKey, data);
+                }
+            }
+            if (string.IsNullOrEmpty(data))
+                return;
+            var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
+            if (report == null)
+                return;
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField($"{report.intendedPlatform} player capture", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField($"{report.platform} · {report.device} · {report.cpu} · {report.gpu} · {report.graphicsApi}",
+                EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField($"{report.width} × {report.height} · {report.quality} · Unity {report.unity} · {FormatLocalReportTime(report.timestamp)} (local time)",
+                EditorStyles.wordWrappedLabel);
+            bool targetMatches = MatchesDevicePlatform(report.intendedPlatform, report.platform);
+            var record = ReadOrArchiveDevice(projectProfile, report, data);
+            var scores = record.savedScores;
+            var weights = record.manifest.weights;
+            var visual = scores.visual;
+            var interaction = scores.interaction;
+            var procedure = scores.procedural;
+            var performance = scores.performance;
+            var renderedGeometry = RenderedGeometry.Score(report.renderedGeometry, report.renderedTriangleBudget, report.renderedVertexBudget);
+            DrawPlayerXfam(new Vector4(weights[0], weights[1], weights[2], weights[3]), report, visual, interaction, procedure, performance, dimension =>
             {
                 if (dimension == 0)
                 {

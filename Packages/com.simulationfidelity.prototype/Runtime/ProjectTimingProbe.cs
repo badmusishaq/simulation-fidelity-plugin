@@ -16,7 +16,7 @@ namespace SimulationFidelity
         [Serializable]
         public sealed class ProjectRun : ISerializationCallbackReceiver
         {
-            public string scene, scenePath, profileId, editorTarget, procedureDefinition;
+            public string scene, scenePath, profileId, editorTarget, procedureDefinition, sceneDependencyHash;
             public float warmup, frameBudget, passingMissRate, zeroScoreMissRate;
             public float timingToleranceMs;
             public int frameSamples;
@@ -218,6 +218,7 @@ namespace SimulationFidelity
             gameplayAttemptStarted = Time.realtimeSinceStartupAsDouble - gameplaySessionStarted;
             activeGameplayTrace = new GameplayProcedureTrace(scene, activeGameplayRun.gameplayOutcomes);
             activeGameplayTrace.StartEvaluation(activeGameplayRun.editorTarget);
+            activeGameplayTrace.report.sceneDependencyHash = activeGameplayRun.sceneDependencyHash;
             activeGameplayTrace.report.procedureDefinition = activeGameplayRun.procedureDefinition;
             SetProgress($"Tester-led capture · attempt {gameplayAttempts.Count + 1} · {activeGameplayTrace.report.connections.Count} connections. Respawns continue capture; finish in XFAM.");
         }

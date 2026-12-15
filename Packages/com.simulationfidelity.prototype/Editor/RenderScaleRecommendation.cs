@@ -16,6 +16,7 @@ namespace SimulationFidelity
         {
             public string device, graphicsApi, quality, scene, timestamp;
             public string pipelineAssetGuid, scenePath;
+            public MeasurementManifest manifest;
             public float targetFps, minimumVisual, maximumMissPercent;
             public int recommendation;
             public bool complete;
@@ -29,11 +30,12 @@ namespace SimulationFidelity
             public float actualScale, visual, misses;
             public double fps, p95;
             public bool passes;
-            public string reason;
+            public string reason, evidenceJson;
         }
 
         private string RenderScaleKey => DeviceCaptureKey + "/RenderScale";
         private bool showFailedScaleTrials;
+        private string archivedSweepKey;
         [SerializeField] private bool showRenderScaleReport;
         private int selectedScalePercent;
         private string selectedSweep;
@@ -73,6 +75,10 @@ namespace SimulationFidelity
                 targetFps = profile.targetHz, minimumVisual = 75,
                 maximumMissPercent = profile.maximumMissPercent, timestamp = DateTime.UtcNow.ToString("O")
             };
+            var weights = profile.weights;
+            result.manifest = CreateManifest(result.scenePath, "Android", result.timestamp, reference,
+                new[]{weights.x, weights.y, weights.z, weights.w}, JsonUtility.ToJson(new DeviceScoringSettings
+                { matchedFrame = requireImage, rasterFloor = rasterFloor }));
             Save();
             var capture = await Task.Run(() => tool.Deploy(serial, apk, identifier, token, true));
             int attempt = 0;
@@ -86,6 +92,13 @@ namespace SimulationFidelity
             }
             result.complete = true;
             Save();
+            string profileId = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(profile));
+            new FidelityReportStore(FidelityReportPersistence.StorageDirectory).Save(new StoredFidelityReports
+            {
+                profileId = profileId, reportKind = "Render scale", savedUtc = DateTime.UtcNow.ToString("O"),
+                manifest = result.manifest, evidenceJson = JsonUtility.ToJson(result)
+            }, archiveOnly: true);
+            historyProfile = null;
             message = result.recommendation > 0 ? $"Recommended render scale: {result.recommendation / 100f:F2}." :
                 "No tested render scale met both requirements on repeat.";
 
@@ -112,6 +125,8 @@ namespace SimulationFidelity
                 if (result.device != null && (result.device != report.device || result.graphicsApi != report.graphicsApi ||
                     result.quality != report.quality))
                     throw new IOException("The device, graphics API, or quality changed during the sweep.");
+                result.manifest.buildGuid = report.buildGuid;
+                result.manifest.sceneDependencyHash = report.measurementManifest?.sceneDependencyHash;
                 result.device = report.device;
                 result.graphicsApi = report.graphicsApi;
                 result.quality = report.quality;
@@ -128,7 +143,7 @@ namespace SimulationFidelity
                          row.text.StartsWith("Matched output", StringComparison.Ordinal))));
                 bool timingPass = misses <= result.maximumMissPercent && report.averageFps >= result.targetFps * .99;
                 result.trials.Add(new RenderScaleTrial { percent = percent, actualScale = scale, visual = evaluated.score * 100,
-                    misses = misses, fps = report.averageFps, p95 = report.frameP95Ms, passes = visualPass && timingPass,
+                    evidenceJson = json, misses = misses, fps = report.averageFps, p95 = report.frameP95Ms, passes = visualPass && timingPass,
                     reason = visualPass ? timingPass ? "Pass" : "Frame-time requirement" : timingPass ? "Visual requirement" : "Visual and frame-time requirements" });
                 Save();
                 return visualPass && timingPass;
@@ -147,6 +162,22 @@ namespace SimulationFidelity
             if (string.IsNullOrEmpty(json))
                 return;
             var run = JsonUtility.FromJson<RenderScaleRun>(json);
+            string archiveKey = ProcedureProfileId + FidelityReportStore.Hash(json);
+            if (run.complete && run.manifest == null && archivedSweepKey != archiveKey)
+            {
+                var legacy = CreateManifest(run.scenePath, "Android", run.timestamp, null, null, null);
+                legacy.scoringModel = "Unknown (legacy sweep)";
+                legacy.revisionReason = "Imported legacy sweep with its recorded trial scores.";
+                var store = new FidelityReportStore(FidelityReportPersistence.StorageDirectory);
+                if (!store.ListHistory(ProcedureProfileId, out _).Where(entry => entry.kind == "Render scale" && entry.capturedUtc == run.timestamp)
+                    .Any(entry => store.LoadHistory(ProcedureProfileId, entry).evidenceJson == json))
+                {
+                    store.Save(new StoredFidelityReports { profileId = ProcedureProfileId, reportKind = "Render scale",
+                        savedUtc = legacy.savedUtc, manifest = legacy, evidenceJson = json }, archiveOnly: true);
+                    historyProfile = null;
+                }
+                archivedSweepKey = archiveKey;
+            }
             bool noQualifyingScale = run.complete && run.recommendation <= 0;
             showRenderScaleReport = DrawReportFoldout(showRenderScaleReport, "Render scale recommendation report", noQualifyingScale);
             if (!showRenderScaleReport)

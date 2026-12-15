@@ -11,6 +11,9 @@ namespace SimulationFidelity
     public sealed class StoredFidelityReports
     {
         public string profileId, savedUtc, currentCaptureJson, previousCaptureJson, projectResultJson;
+        public MeasurementManifest manifest;
+        public string reportKind, evidenceJson;
+        public ScoredFidelityReport savedScores;
     }
 
     // Files contain observations only. Loading never invokes project code or applies scene/profile settings.
@@ -24,7 +27,7 @@ namespace SimulationFidelity
         private readonly string root;
         public FidelityReportStore(string root) => this.root = Path.GetFullPath(root);
         public string ProfileDirectory(string profileId) => Path.Combine(root, Hash(profileId ?? throw new ArgumentNullException(nameof(profileId))));
-        private static string Hash(string value)
+        public static string Hash(string value)
         {
             using var sha = SHA256.Create();
             return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "").ToLowerInvariant();
@@ -33,6 +36,11 @@ namespace SimulationFidelity
         {
             if (reports == null || reports.profileId != profileId || string.IsNullOrWhiteSpace(profileId))
                 throw new InvalidDataException("Stored XFAM profile identity does not match.");
+            if (reports.reportKind == "Device" || reports.reportKind == "Render scale")
+            {
+                if (reports.manifest == null || string.IsNullOrEmpty(reports.evidenceJson)) throw new InvalidDataException("Incomplete measurement record.");
+                return;
+            }
             if (string.IsNullOrEmpty(reports.currentCaptureJson) && string.IsNullOrEmpty(reports.projectResultJson))
                 throw new InvalidDataException("Stored XFAM report contains no capture or project measurements.");
             foreach (string json in new[]{reports.currentCaptureJson, reports.previousCaptureJson})
@@ -76,7 +84,7 @@ namespace SimulationFidelity
             using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             byte[] bytes = Encoding.UTF8.GetBytes(json); stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
         }
-        public void Save(StoredFidelityReports reports)
+        public void Save(StoredFidelityReports reports, bool archiveOnly = false)
         {
             Validate(reports, reports?.profileId);
             string payload = JsonUtility.ToJson(reports);
@@ -85,6 +93,7 @@ namespace SimulationFidelity
             Directory.CreateDirectory(directory); Directory.CreateDirectory(Path.Combine(directory, "history"));
             string archive = Path.Combine(directory, "history", document.checksum + ".json");
             if (!File.Exists(archive)) WriteNew(archive, json);
+            if (archiveOnly) return;
             string path = Path.Combine(directory, "latest.json"), temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {

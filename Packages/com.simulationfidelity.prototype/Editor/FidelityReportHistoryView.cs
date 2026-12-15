@@ -19,6 +19,7 @@ namespace SimulationFidelity
             internal GameplayProcedureTrace.Capture capture;
             internal ProjectTimingProbe.ProjectRun run;
             internal string savedUtc;
+            internal StoredFidelityReports record;
         }
         private void RefreshReportHistory()
         {
@@ -32,7 +33,7 @@ namespace SimulationFidelity
             catch (Exception exception) { reportHistory = Array.Empty<FidelityReportHistoryEntry>(); historyError = exception.Message; selectedReportHistoryId = ""; }
         }
         private string HistoryLabel(FidelityReportHistoryEntry entry) =>
-            $"{FormatLocalReportTime(entry.capturedUtc).Replace('/', '-')} · {Path.GetFileNameWithoutExtension(entry.scene)} · A{entry.automated} M{entry.manual} U{entry.untested}";
+            $"{entry.kind ?? "Editor"} · {FormatLocalReportTime(entry.capturedUtc).Replace('/', '-')} · {Path.GetFileNameWithoutExtension(entry.scene)} · A{entry.automated} M{entry.manual} U{entry.untested}";
         private void DrawReportHistoryControls()
         {
             if (historyProfile != ProcedureProfileId || historyRevision != FidelityReportPersistence.Revision(ProcedureProfileId)) RefreshReportHistory();
@@ -65,6 +66,7 @@ namespace SimulationFidelity
                     var original = ReadGameplayProcedureCapture();
                     if (original == null) throw new InvalidOperationException("No gameplay capture is saved for this profile.");
                     var updated = GameplayCaptureHistory.Recalculate(original);
+                    RecordRevision(updated, original, "Recalculated from saved gameplay evidence");
                     SessionState.SetString(GameplayProcedureTrace.PreviousReportKey + ProcedureProfileId, JsonUtility.ToJson(original));
                     SessionState.SetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, JsonUtility.ToJson(updated));
                     FidelityReportPersistence.SaveSession(ProcedureProfileId);
@@ -95,6 +97,7 @@ namespace SimulationFidelity
                         var validation=GameplayProcedureTrace.InspectConfiguration(scene,definition.checks,original.editorTarget);
                         var updated=GameplayCaptureHistory.WithConfiguration(original,validation.configurationReport,validation.objectConfigurationReport,
                             "Current scene revalidated in Edit Mode; gameplay observations retained from the original capture, not replayed.");
+                        RecordRevision(updated, original, "Revalidated configuration in Edit Mode");
                         SessionState.SetString(GameplayProcedureTrace.PreviousReportKey+ProcedureProfileId,JsonUtility.ToJson(original));
                         SessionState.SetString(GameplayProcedureTrace.ReportKey+ProcedureProfileId,JsonUtility.ToJson(updated));
                         FidelityReportPersistence.SaveSession(ProcedureProfileId);selectedReportHistoryId="";
@@ -103,18 +106,44 @@ namespace SimulationFidelity
                     finally{if(temporary)UnityEditor.SceneManagement.EditorSceneManager.CloseScene(scene,true);}
                 });
         }
+        private static void RecordRevision(GameplayProcedureTrace.Capture updated, GameplayProcedureTrace.Capture original, string reason)
+        {
+            updated.revisionOf = FidelityReportStore.Hash(JsonUtility.ToJson(original));
+            updated.revisionReason = reason;
+        }
+
         private HistoryView HistorySelection(string id, ProjectTimingProbe.ProjectRun currentRun, GameplayProcedureTrace.Capture currentCapture)
         {
             if (string.IsNullOrEmpty(id)) return new HistoryView { run = currentRun, capture = currentCapture };
             if (historyViews.TryGetValue(id, out var cached)) return cached;
             var entry = reportHistory.First(item => item.id == id);
             var saved = new FidelityReportStore(FidelityReportPersistence.StorageDirectory).LoadHistory(ProcedureProfileId, entry);
-            return historyViews[id] = new HistoryView { savedUtc = saved.savedUtc,
+            return historyViews[id] = new HistoryView { savedUtc = saved.savedUtc, record = saved,
                 capture = string.IsNullOrEmpty(saved.currentCaptureJson) ? null : JsonUtility.FromJson<GameplayProcedureTrace.Capture>(saved.currentCaptureJson),
                 run = string.IsNullOrEmpty(saved.projectResultJson) ? null : JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(saved.projectResultJson) };
         }
         private void DrawHistoryColumn(string title, HistoryView view)
         {
+            if (!string.IsNullOrEmpty(view.record?.reportKind))
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.ExpandWidth(true)))
+                {
+                    DrawReportText(title + " · " + view.record.reportKind, false, heading: true);
+                    DrawMeasurementManifest(view.record.manifest);
+                    DrawArchivedMeasurements(view.record);
+                }
+                return;
+            }
+            if (view.record?.savedScores != null)
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.ExpandWidth(true)))
+                {
+                    DrawReportText(title, false, heading: true);
+                    DrawMeasurementManifest(view.record.manifest);
+                    DrawSceneResult(view.record.savedScores, view.record.manifest.weights, "Saved XFAM results", null);
+                }
+                return;
+            }
             if (view.capture != null) { DrawProcedureComparisonColumn(title, view.run, view.capture, includeMeasurements: true); return; }
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox, GUILayout.Width(Mathf.Max(80, (position.width - 48) / 2))))
             {
@@ -146,7 +175,7 @@ namespace SimulationFidelity
                     var other = HistorySelection(comparedReportHistoryId, currentRun, currentCapture);
                     using (new EditorGUILayout.HorizontalScope()) { DrawHistoryColumn("Report A", primary); DrawHistoryColumn("Report B", other); }
                     DrawReportText("Totals combine each procedure capture with its saved companion project measurements and weights. These measurements may have been captured separately.", false);
-                    if (primary.capture?.procedureDefinition != other.capture?.procedureDefinition)
+                    if (primary.capture != null && other.capture != null && primary.capture.procedureDefinition != other.capture.procedureDefinition)
                         DrawReportText("Different procedure definitions: coverage denominators and scores are not directly comparable.", false);
                     if ((primary.capture?.scene ?? primary.run?.scenePath) != (other.capture?.scene ?? other.run?.scenePath) ||
                         (primary.capture?.editorTarget ?? primary.run?.editorTarget) != (other.capture?.editorTarget ?? other.run?.editorTarget))
@@ -155,10 +184,21 @@ namespace SimulationFidelity
                         DrawReportText("Different XFAM weights: each column uses its own saved weights and measurements.", false);
                 }
                 if (!archived) return false;
+                DrawMeasurementManifest(primary.record?.manifest);
+                if (!string.IsNullOrEmpty(primary.record?.reportKind))
+                {
+                    if (!compareReportHistory) DrawArchivedMeasurements(primary.record);
+                    return true;
+                }
                 DrawGameplayProcedureCapture(primary.capture, readOnly: true);
                 if (primary.run?.result != null)
                 {
                     var run = primary.run;
+                    if (primary.record?.savedScores != null)
+                    {
+                        DrawSceneResult(primary.record.savedScores, primary.record.manifest.weights, "Saved XFAM results", null);
+                        return true;
+                    }
                     if (!run.requiresPlayerCapture && primary.capture?.procedural != null &&
                         run.scenePath == primary.capture.scene && run.editorTarget == primary.capture.editorTarget)
                         run.result.procedural = primary.capture.procedural;

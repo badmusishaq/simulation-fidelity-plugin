@@ -44,6 +44,7 @@ namespace SimulationFidelity
             public GameplayProcedureTrace.Capture gameplayProcedure;
             public string procedureDefinition;
             public float[] xfamWeights;
+            public MeasurementManifest measurementManifest; public string buildGuid;
             public bool testerLedInteractions;
             public string[] requiredInteractionRoutes;
         }
@@ -268,7 +269,8 @@ namespace SimulationFidelity
             report.sweepAttempt = sweepAttempt;
             report.requestedRasterPercent = requestedRasterPercent;
             report.procedureDefinition = settings.procedureDefinition;
-            report.xfamWeights = settings.xfamWeights;
+            report.measurementManifest = settings.measurementManifest;
+            report.xfamWeights = settings.xfamWeights; report.buildGuid = Application.buildGUID;
             if (settings.automaticStartupCapture && !settings.renderScaleSweep && !settings.testerLedProcedures && settings.playerInteractions != null)
             {
                 var inputs = new List<PlayerInputObservation>();
