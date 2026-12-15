@@ -243,7 +243,9 @@ namespace SimulationFidelity
                 if (target.owner == null) continue;
                 methodConnections[check] = report.connections.Count;
                 report.connections.Add(new Connection { source = check.trigger, kind = check.repetition?.enabled == true ? "Repetition / threshold / state transition" : !string.IsNullOrEmpty(check.contactTag) ? "Guarded 2D contact" : check.methodTrigger.EndsWith("#step", StringComparison.Ordinal) ? "Coroutine step / animation hand-off" : "Direct method call",
-                    receivers = new[] { ExpectedState(check) }, observedByProbe = ProcedureMethodEvents.IsInstrumented(target.owner.GetType()) });
+                    receivers = new[] { ExpectedState(check) }, observedByProbe = ProcedureMethodEvents.HasHook(target.owner.GetType(), check.methodTrigger) &&
+                        (string.IsNullOrEmpty(check.completionMethod) || ProcedureMethodEvents.HasHook(target.owner.GetType(), check.completionMethod)) &&
+                        (check.repetition?.enabled != true || ProcedureMethodEvents.HasHook(target.owner.GetType(), check.repetition.boundaryMethod)) });
             }
             if (observe && methodConnections.Count > 0)
             {

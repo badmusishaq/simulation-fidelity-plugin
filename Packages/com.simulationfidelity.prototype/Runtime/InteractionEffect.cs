@@ -94,7 +94,7 @@ namespace SimulationFidelity
                     continue;
                 }
                 if(w.attempts==0&&w.result.unexercisedAttempts==0)w.result.detail=$"Ready: target/component and input resolved; {w.result.observedInputEdges} input edges observed. "+r.evidence;
-                if(Application.isPlaying && !string.IsNullOrEmpty(r.method) && !ProcedureMethodEvents.IsInstrumented(w.owner.GetType()))
+                if(Application.isPlaying && !string.IsNullOrEmpty(r.method) && EffectReceiver(w, scene) is object receiver && !ProcedureMethodEvents.HasHook(receiver.GetType(), r.method))
                 {w.armed=false;w.result.detail="Unsupported on this runtime: method observation hooks are unavailable. "+r.evidence;continue;}
                 Quaternion currentRotation=Rotation(w);
                 if(r.kind==InteractionEffectKind.Rotation && !down)
@@ -177,13 +177,21 @@ namespace SimulationFidelity
             if(angle>180)angle=360-angle;
             return axis.sqrMagnitude<.5f ? Quaternion.Angle(before,after) : Mathf.Abs(Vector3.Dot(direction,axis.normalized))*angle;
         }
+        private static object EffectReceiver(Watch watch, Scene scene)
+        {
+            var rule = watch.rule;
+            if (rule.kind == InteractionEffectKind.CollectionDispatch) return watch.owner;
+            return string.IsNullOrEmpty(rule.receiverPath) ? Member(watch.owner, rule.member) :
+                ComponentAt(scene, rule.receiverPath, rule.method.Split(new[] { "::" }, StringSplitOptions.None)[0]);
+        }
+
         private void Method(object receiver,string method,bool entering)
         {
             foreach(var w in watches.Where(w=>w.armed && w.owner!=null && w.rule.method==method))
             {
                 var r=w.rule;
                 if(r.binding.responsePhase==InteractionResponsePhase.Hold && Time.realtimeSinceStartupAsDouble-w.start<r.binding.requiredHoldSeconds)continue;
-                object expected=r.kind==InteractionEffectKind.CollectionDispatch?w.owner:string.IsNullOrEmpty(r.receiverPath) ? Member(w.owner,r.member) : ComponentAt(SceneManager.GetActiveScene(),r.receiverPath,method.Split(new[]{"::"},StringSplitOptions.None)[0]);
+                object expected = EffectReceiver(w, SceneManager.GetActiveScene());
                 if(!ReferenceEquals(expected,receiver))continue;
                 if(!string.IsNullOrEmpty(r.receiverPath) && !ReferenceEquals(Member(w.owner,r.member),receiver))continue;
                 if(r.kind==InteractionEffectKind.EventOutcome && !string.IsNullOrEmpty(r.outcome?.eventGuardMember))

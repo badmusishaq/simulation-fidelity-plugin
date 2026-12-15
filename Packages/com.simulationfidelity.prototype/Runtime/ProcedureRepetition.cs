@@ -72,7 +72,8 @@ namespace SimulationFidelity
             if (target.owner == null) { yield return "Repetition counter or unique component is missing"; yield break; }
             var state = target.owner.GetType().GetField(rule.stateMember ?? "", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
             if (state?.FieldType != typeof(bool)) yield return "Repetition requires a readable boolean state field";
-            if (!check.expectationReviewed || !ProcedureMethodEvents.IsInstrumented(target.owner.GetType()) || string.IsNullOrEmpty(check.methodTrigger) || string.IsNullOrEmpty(rule.boundaryMethod))
+            if (!check.expectationReviewed || !ProcedureMethodEvents.HasHook(target.owner.GetType(), check.methodTrigger) ||
+                !ProcedureMethodEvents.HasHook(target.owner.GetType(), rule.boundaryMethod))
                 yield return "Repetition requires reviewed, instrumented increment and completion methods";
             if (rule.delta == 0 || rule.minimumCycles < 1 || rule.minimumCycles > 100 || !Enum.IsDefined(typeof(ThresholdComparison), rule.comparison)) yield return "Invalid repetition settings";
             if (!string.IsNullOrEmpty(rule.thresholdMember))

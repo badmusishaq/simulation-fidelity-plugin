@@ -26,7 +26,7 @@ namespace SimulationFidelity
                 {
                     if (signal.GetPersistentListenerState(i) == UnityEventCallState.Off || !(signal.GetPersistentTarget(i) is MonoBehaviour receiver)) continue;
                     var script = MonoScript.FromMonoBehaviour(receiver);
-                    if (script == null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                    if (!SupportedSource(script)) continue;
                     string method = signal.GetPersistentMethodName(i);
                     bool? argument = null;
                     var call = calls != null && i < calls.arraySize ? calls.GetArrayElementAtIndex(i) : null;

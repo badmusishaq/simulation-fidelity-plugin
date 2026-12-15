@@ -33,9 +33,10 @@ namespace SimulationFidelity
                     .Concat(interactionDiscovery.InputDeliveryChecks()).ToArray();
                 Undo.RecordObject(profile, "Generate fidelity profile");
                 profile.interactionEffects=interactionDiscovery.DiscoverInteractionEffects();
-                profile.interactionDiscoveryDiagnostics=interactionDiscovery.InputDiscoveryDiagnostics();
                 profile.gameplayProcedureOutcomes = InteractionDiscovery.MergeOutcomeChecks(profile.gameplayProcedureOutcomes,
                     interactionDiscovery.GenerateDirectOutcomeChecks());
+                profile.interactionDiscoveryDiagnostics = interactionDiscovery.InputDiscoveryDiagnostics()
+                    .Concat(interactionDiscovery.ProcedureDiscoveryDiagnostics).ToArray();
                 ProcedureConfigurationDiscovery.Populate(scene,profile.gameplayProcedureOutcomes);
                 profile.discoveredLighting = LightingEvidence.Collect(scene, includeLoadedLighting: false);
                 profile.checklist ??= new ProjectReplayChecklist();

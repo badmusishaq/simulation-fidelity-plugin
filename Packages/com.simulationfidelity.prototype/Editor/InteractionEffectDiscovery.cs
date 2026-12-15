@@ -40,9 +40,9 @@ namespace SimulationFidelity
         {for(var t=type;t!=null && t!=typeof(MonoBehaviour);t=t.BaseType)foreach(var f in t.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly))yield return f;}
         internal InteractionEffect[] DiscoverInteractionEffects()
         {
-            var owners=scriptsByType.SelectMany(g=>g).Where(o=>o.enabled && o.gameObject.activeInHierarchy && AssetDatabase.GetAssetPath(MonoScript.FromMonoBehaviour(o)).StartsWith("Assets/",StringComparison.Ordinal)).ToArray();
+            var owners=scriptsByType.SelectMany(g=>g).Where(o=>o.enabled && o.gameObject.activeInHierarchy && SupportedSource(MonoScript.FromMonoBehaviour(o))).ToArray();
             var sources=owners.ToDictionary(o=>o,o=>Clean(MonoScript.FromMonoBehaviour(o).text));
-            var scriptSources=AssetDatabase.FindAssets("t:MonoScript",new[]{"Assets"}).Select(AssetDatabase.GUIDToAssetPath).Select(AssetDatabase.LoadAssetAtPath<MonoScript>)
+            var scriptSources=AssetDatabase.FindAssets("t:MonoScript",new[]{"Assets","Packages"}).Select(AssetDatabase.GUIDToAssetPath).Select(AssetDatabase.LoadAssetAtPath<MonoScript>)
                 .Where(s=>s!=null && s.GetClass()!=null).GroupBy(s=>s.GetClass()).ToDictionary(g=>g.Key,g=>Clean(g.First().text));
             var outcomes=GenerateEventOutcomeChecks().Where(c=>c.animatorParameter || !string.IsNullOrEmpty(c.member)).ToArray();
             var result=new List<InteractionEffect>();

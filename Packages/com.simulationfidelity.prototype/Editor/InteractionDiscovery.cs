@@ -64,7 +64,7 @@ namespace SimulationFidelity
                 }
 
                 var script = MonoScript.FromMonoBehaviour(owner);
-                if (script == null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                if (!SupportedSource(script)) continue;
                 string source = Clean(script.text);
                 foreach (Match match in DirectRead.Matches(source))
                 {
@@ -290,13 +290,58 @@ namespace SimulationFidelity
             return string.IsNullOrEmpty(tag) ? default : (tag, guard.Groups["body"].Value);
         }
 
+        private readonly List<string> procedureDiscoveryDiagnostics = new List<string>();
+        internal IEnumerable<string> ProcedureDiscoveryDiagnostics => procedureDiscoveryDiagnostics;
+
+        private IEnumerable<(string Name, Func<List<GameplayProcedureTrace.OutcomeCheck>, IEnumerable<GameplayProcedureTrace.OutcomeCheck>> Scan)> ProcedureAdapters()
+        {
+            yield return ("State changes, contact, coroutine and repetition", _ => ScanStateChanges());
+            yield return ("Persistent event hand-offs", _ => GenerateEventOutcomeChecks());
+            yield return ("Callback and coroutine review", checks => GenerateReviewCandidates(checks));
+        }
+
+        private static bool SupportedSource(MonoScript script)
+        {
+            if (script == null) return false;
+            string path = AssetDatabase.GetAssetPath(script);
+            return path.StartsWith("Assets/", StringComparison.Ordinal) || path.StartsWith("Packages/", StringComparison.Ordinal);
+        }
+
         internal GameplayProcedureTrace.OutcomeCheck[] GenerateDirectOutcomeChecks()
+        {
+            procedureDiscoveryDiagnostics.Clear();
+            var owners = scriptsByType.SelectMany(group => group).ToArray();
+            procedureDiscoveryDiagnostics.Add($"Selected scene: {owners.Length} script components, {owners.Count(owner => SupportedSource(MonoScript.FromMonoBehaviour(owner)))} with inspectable Assets or Packages source.");
+            procedureDiscoveryDiagnostics.Add("Outside this scan: other scenes, objects created only at runtime, uninstantiated prefabs, missing scripts and assemblies without source.");
+            var checks = new List<GameplayProcedureTrace.OutcomeCheck>();
+            foreach (var adapter in ProcedureAdapters())
+            {
+                var findings = adapter.Scan(checks).ToArray();
+                checks.AddRange(findings);
+                int review = findings.Count(check => check.tracking == TrackingMode.NeedsReview ||
+                    check.observedDirection != 0 && !check.expectationReviewed);
+                procedureDiscoveryDiagnostics.Add($"{adapter.Name} · {findings.Length - review} recognized definitions · {review} require review");
+            }
+            foreach (var check in checks.Where(check => !string.IsNullOrEmpty(check.methodTrigger)))
+            {
+                var owner = owners.FirstOrDefault(component => PathOf(component) == check.targetPath &&
+                    component.GetType().FullName == check.component);
+                foreach (string method in new[] { check.methodTrigger, check.completionMethod, check.repetition?.boundaryMethod }
+                    .Where(value => !string.IsNullOrEmpty(value)).Distinct())
+                    procedureDiscoveryDiagnostics.Add($"{check.targetPath} · {method} · " +
+                        (owner != null && ProcedureMethodEvents.HasHook(owner.GetType(), method)
+                            ? "Hook confirmed in current Editor assembly" : "Hook unavailable in current Editor assembly"));
+            }
+            return checks.GroupBy(check => check.trigger + "|" + check.targetPath + "|" + check.component + "|" + check.member + "|" + check.approachActorPath).Select(group => group.First()).ToArray();
+        }
+
+        private IEnumerable<GameplayProcedureTrace.OutcomeCheck> ScanStateChanges()
         {
             var checks = new List<GameplayProcedureTrace.OutcomeCheck>();
             foreach (var owner in scriptsByType.SelectMany(group => group))
             {
                 var script = MonoScript.FromMonoBehaviour(owner);
-                if (script == null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal))
+                if (!SupportedSource(script))
                     continue;
                 var contact = SimpleTrigger2D(owner, script.text);
                 string executable = MaskCommentsAndStrings(script.text);
@@ -332,9 +377,7 @@ namespace SimulationFidelity
 
                 }
             }
-            checks.AddRange(GenerateEventOutcomeChecks());
-            checks.AddRange(GenerateReviewCandidates(checks));
-            return checks.GroupBy(check => check.trigger + "|" + check.targetPath + "|" + check.component + "|" + check.member + "|" + check.approachActorPath).Select(group => group.First()).ToArray();
+            return checks;
         }
 
         private static (string name, string guard, bool negated) DirectMutationMethod(Type type, string source, int changeIndex)
@@ -360,7 +403,7 @@ namespace SimulationFidelity
         {
             var pattern = @"\bGetComponent\s*<\s*(?:" + Regex.Escape(receiver.Name) + "|" + Regex.Escape(receiver.FullName) +
                 @")\s*>\s*\(\s*\)\s*\.\s*" + Regex.Escape(method) + @"\s*\(\s*\)";
-            var sites = MonoImporter.GetAllRuntimeMonoScripts().Where(script => AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal) &&
+            var sites = MonoImporter.GetAllRuntimeMonoScripts().Where(script => SupportedSource(script) &&
                 Regex.IsMatch(MaskCommentsAndStrings(script.text), pattern)).Select(AssetDatabase.GetAssetPath).Distinct().ToArray();
             return sites.Length == 0 ? "No statically resolved GetComponent call site; method execution must be observed." :
                 "Source call-site candidates (not runtime proof): " + string.Join(", ", sites);

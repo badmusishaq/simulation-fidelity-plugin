@@ -42,7 +42,7 @@ namespace SimulationFidelity.CodeGen
                         (instruction.Operand is MethodReference call && ((call.DeclaringType.FullName == "UnityEngine.Animator" && (call.Name == "Play" || call.Name == "SetBool")) ||
                         call.Name == "SetParent" || call.Name == "SetActive" || call.Name == "Instantiate" || call.Name == "Invoke" || call.Name == "set_velocity" || call.Name == "set_linearVelocity" || call.Name == "AddForce" ||
                         (call.Name == "Enqueue" && call.DeclaringType.FullName.StartsWith("System.Collections.Generic.Queue`1", StringComparison.Ordinal))))) &&
-                    method.DebugInformation.SequencePoints.Any(point => point.Document.Url.Replace('\\','/').Contains("/Assets/"))).ToArray();
+                    method.DebugInformation.SequencePoints.Any(point => point.Document.Url.Replace('\\','/').Contains("/Assets/") || point.Document.Url.Replace('\\','/').Contains("/Packages/") || point.Document.Url.Replace('\\','/').Contains("/PackageCache/"))).ToArray();
                 if (methods.Length == 0) return null;
                 if (assembly.CustomAttributes.Any(attribute => attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
                     attribute.ConstructorArguments.Count == 2 && (string)attribute.ConstructorArguments[0].Value == "XFAM.MethodInstrumentation")) return null;
@@ -56,8 +56,10 @@ namespace SimulationFidelity.CodeGen
                 var contactHook = new MethodReference("NotifyContact", module.TypeSystem.Void, hookType) { HasThis = false };
                 foreach (var parameter in hook.Parameters) contactHook.Parameters.Add(new ParameterDefinition(parameter.ParameterType));
                 contactHook.Parameters.Add(new ParameterDefinition(module.TypeSystem.Object));
+                var instrumented = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var method in methods)
                 {
+                    if (method.Name != "MoveNext" && method.DeclaringType.Methods.Count(candidate => candidate.Name == method.Name) != 1) continue;
                     var il = method.Body.GetILProcessor();
                     // Added instructions can push short branches outside their signed-byte range.
                     foreach (var instruction in method.Body.Instructions)
@@ -79,6 +81,7 @@ namespace SimulationFidelity.CodeGen
                             instruction.Operand is FieldReference field && field.FieldType.MetadataType == MetadataType.Int32 &&
                             field.DeclaringType.FullName == outer.FieldType.FullName).ToArray())
                         {
+                            instrumented.Add(logical);
                             var field = (FieldReference)store.Operand;
                             var value = new VariableDefinition(module.TypeSystem.Int32);
                             var owner = new VariableDefinition(field.DeclaringType);
@@ -97,6 +100,7 @@ namespace SimulationFidelity.CodeGen
                     }
                     bool contact = method.Parameters.Count == 1;
                     string logicalName = method.DeclaringType.FullName.Replace('/', '+') + "::" + method.Name;
+                    instrumented.Add(logicalName);
                     Emit(il, first, contact ? contactHook : hook, logicalName, true, contact);
                     // Preserve branch targets to return instructions by replacing the ret itself.
                     foreach (var ret in method.Body.Instructions.Where(instruction => instruction.OpCode == OpCodes.Ret).ToArray())
@@ -120,7 +124,15 @@ namespace SimulationFidelity.CodeGen
                 var marker = new CustomAttribute(metadataCtor);
                 marker.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, "XFAM.MethodInstrumentation"));
                 marker.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, "1"));
+                if (instrumented.Count == 0) return null;
                 assembly.CustomAttributes.Add(marker);
+                foreach (string method in instrumented.OrderBy(value => value, StringComparer.Ordinal))
+                {
+                    var capability = new CustomAttribute(metadataCtor);
+                    capability.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, "XFAM.HookedMethod"));
+                    capability.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, method));
+                    assembly.CustomAttributes.Add(capability);
+                }
                 using var output = new MemoryStream(); using var pdb = new MemoryStream();
                 assembly.Write(output, new WriterParameters { WriteSymbols = symbols.Length > 0, SymbolStream = pdb,
                     SymbolWriterProvider = symbols.Length > 0 ? new PortablePdbWriterProvider() : null });

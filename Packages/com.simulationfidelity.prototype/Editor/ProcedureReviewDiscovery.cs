@@ -14,7 +14,7 @@ namespace SimulationFidelity
             foreach (var owner in scriptsByType.SelectMany(group => group))
             {
                 var script = MonoScript.FromMonoBehaviour(owner);
-                if (script == null || !AssetDatabase.GetAssetPath(script).StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                if (!SupportedSource(script)) continue;
                 string source = script.text, masked = MaskCommentsAndStrings(source);
                 string path = AnimationUtility.CalculateTransformPath(owner.transform, null);
                 foreach (Match declaration in Regex.Matches(masked, @"\b(?:void\s+(?<name>On(?:Trigger|Collision)(?:Enter|Stay|Exit)(?:2D)?)\s*\([^)]*\)|IEnumerator\s+(?<name>\w+)\s*\(\s*\))\s*\{"))

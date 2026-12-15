@@ -23,6 +23,25 @@ namespace SimulationFidelity
             try { Observed(receiver, method, entering); }
             catch (Exception exception) { Debug.LogWarning("XFAM method observer: " + exception.Message); }
         }
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.Assembly,
+            System.Collections.Generic.HashSet<string>> capabilities = new();
+
+        public static bool HasHook(Type receiverType, string method)
+        {
+            if (string.IsNullOrEmpty(method)) return false;
+            for (var type = receiverType; type != null; type = type.BaseType)
+            {
+                if (!method.StartsWith(type.FullName + "::", StringComparison.Ordinal)) continue;
+                return capabilities.GetOrAdd(type.Assembly, assembly => new System.Collections.Generic.HashSet<string>(
+                    assembly.GetCustomAttributesData().Where(attribute =>
+                        attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
+                        attribute.ConstructorArguments.Count == 2 &&
+                        (string)attribute.ConstructorArguments[0].Value == "XFAM.HookedMethod")
+                    .Select(attribute => (string)attribute.ConstructorArguments[1].Value), StringComparer.Ordinal)).Contains(method);
+            }
+            return false;
+        }
+
         public static bool IsInstrumented(Type type) => type.Assembly.GetCustomAttributesData().Any(attribute =>
             attribute.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
             attribute.ConstructorArguments.Count == 2 &&
