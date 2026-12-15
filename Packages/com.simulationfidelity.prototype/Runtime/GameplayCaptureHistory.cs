@@ -77,6 +77,15 @@ namespace SimulationFidelity
                     candidates.Any(item => item.value.status == "pass") ? "pass" : "untested";
                 var chosen = candidates.LastOrDefault(item => item.value.status == status).value ?? candidates[0].value;
                 var outcome = JsonUtility.FromJson<GameplayProcedureTrace.OutcomeResult>(JsonUtility.ToJson(chosen));
+                var design = candidates.Select(item => item.value).Where(value => value.approvedRequirement?.IsApproved == true).ToArray();
+                if (design.Length > 0)
+                {
+                    var designEvidence = design.FirstOrDefault(value => value.requirementVerdict == "fail") ??
+                        design.FirstOrDefault(value => value.requirementVerdict == "pass") ?? design[0];
+                    outcome.approvedRequirement = designEvidence.approvedRequirement;
+                    outcome.requirementVerdict = designEvidence.requirementVerdict;
+                    outcome.requirementEvidence = designEvidence.requirementEvidence;
+                }
                 outcome.assessments = candidates.SelectMany(item => item.value.assessments ?? new List<TesterAssessment>()).ToList();
                 outcome.detail = string.Join("; ", candidates.Select(item => $"Attempt {item.number}: {item.value.status}")) +
                     ". Outcomes and prerequisites were evaluated separately in each attempt.";

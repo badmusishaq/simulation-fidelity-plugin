@@ -14,6 +14,10 @@ namespace SimulationFidelity
         private string scenePath;
         private int selected;
         private Vector2 scroll;
+        private int draftSelection = -1;
+        private string approver, requirement;
+        private bool verifyThreshold;
+        private int approvedThreshold;
         internal static void Open(GameplayProcedureTrace.OutcomeCheck[] source, string scene, Action<GameplayProcedureTrace.OutcomeCheck[]> save)
         {
             var window = CreateInstance<ProcedureTrackingWindow>();
@@ -22,6 +26,38 @@ namespace SimulationFidelity
             window.selected = Math.Max(0, Array.FindIndex(source, item => item.tracking != TrackingMode.Automatic || !item.expectationReviewed));
             window.scenePath = scene; window.save = save; window.Show();
         }
+        private void DrawDesignApproval(GameplayProcedureTrace.OutcomeCheck check)
+        {
+            var approval = check.approvedRequirement;
+            if (draftSelection != selected)
+            {
+                draftSelection = selected;
+                approver = approval?.approvedBy ?? "";
+                requirement = approval?.criteria ?? "";
+                verifyThreshold = approval?.verifyRepetitionThreshold ?? false;
+                approvedThreshold = approval?.repetitionThreshold ?? 0;
+            }
+            EditorGUILayout.LabelField("Design requirement", EditorStyles.boldLabel);
+            if (approval?.IsApproved == true)
+                EditorGUILayout.LabelField($"Approved by {approval.approvedBy} · {approval.approvedUtc}", EditorStyles.wordWrappedLabel);
+            approver = EditorGUILayout.TextField("Approver name", approver);
+            requirement = EditorGUILayout.TextField("Design criteria", requirement);
+            bool repetition = check.repetition?.enabled == true;
+            if (repetition)
+            {
+                verifyThreshold = EditorGUILayout.Toggle("Verify design threshold", verifyThreshold);
+                if (verifyThreshold) approvedThreshold = EditorGUILayout.IntField("Approved threshold", approvedThreshold);
+            }
+            using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(approver) || string.IsNullOrWhiteSpace(requirement)))
+                if (GUILayout.Button("Approve design requirement"))
+                    check.approvedRequirement = new ProcedureRequirementApproval
+                    {
+                        approvedBy = approver.Trim(), criteria = requirement.Trim(), approvedUtc = DateTime.UtcNow.ToString("O"),
+                        verifyRepetitionThreshold = repetition && verifyThreshold, repetitionThreshold = approvedThreshold
+                    };
+            if (approval != null && GUILayout.Button("Remove design approval")) check.approvedRequirement = null;
+        }
+
         private void OnGUI()
         {
             if (checks == null || checks.Length == 0 || save == null) { EditorGUILayout.HelpBox("Refresh discovery in XFAM, then reopen this window.", MessageType.Info); return; }
@@ -29,6 +65,7 @@ namespace SimulationFidelity
             selected = EditorGUILayout.Popup("Discovered behaviour", selected, checks.Select(item => item.discoveryId ?? $"{item.targetPath} · {item.component}.{item.member}").ToArray());
             var check = checks[selected];
             EditorGUILayout.LabelField(check.sourceEvidence ?? "User-defined check", EditorStyles.wordWrappedLabel);
+            DrawDesignApproval(check);
             check.tracking = (TrackingMode)EditorGUILayout.EnumPopup("Tracking", check.tracking);
             EditorGUILayout.HelpBox("No-code tracking verifies the state you specify. It does not automatically prove the entire discovered callback. Tester assessment stays labelled as manual evidence and cannot replace an automatic verdict.", MessageType.Info);
             EditorGUILayout.LabelField("Acceptance criteria (required)");
@@ -71,7 +108,7 @@ namespace SimulationFidelity
                 }
                 check.seconds = EditorGUILayout.Slider("Window (seconds)", check.seconds, 0, 120);
                 check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
-                check.expectationReviewed = EditorGUILayout.Toggle("I reviewed this expectation", check.expectationReviewed);
+                check.expectationReviewed = EditorGUILayout.Toggle("Enable reviewed state check", check.expectationReviewed);
                 check.observedDirection = 0;
                 check.repetition = null;
                 check.contactTag = null; check.methodTrigger = null; check.methodGuard = null;

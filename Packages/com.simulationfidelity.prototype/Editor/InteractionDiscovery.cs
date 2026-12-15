@@ -445,11 +445,15 @@ namespace SimulationFidelity
                 else if (check.repetition?.enabled == true && result[index].repetition?.enabled == true)
                 {
                     check.repetition.minimumCycles = result[index].repetition.minimumCycles;
+                    check.approvedRequirement = result[index].approvedRequirement;
                     result[index] = check;
                 }
                 else if (result[index].trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
                     !result[index].expectationReviewed && (!string.IsNullOrEmpty(check.contactTag) || !string.IsNullOrEmpty(check.methodTrigger)))
+                {
+                    check.approvedRequirement = result[index].approvedRequirement;
                     result[index] = check;
+                }
             }
             return result.ToArray();
         }

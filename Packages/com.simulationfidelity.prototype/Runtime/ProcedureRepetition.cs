@@ -62,7 +62,7 @@ namespace SimulationFidelity
         private sealed class RepetitionObservation
         {
             internal Component owner; internal FieldInfo counter, state, threshold;
-            internal RepetitionTracker tracker;
+            internal RepetitionTracker tracker, requirementTracker;
             internal readonly Dictionary<string, Stack<(int counter, bool state, float scale)>> entries = new Dictionary<string, Stack<(int, bool, float)>>();
         }
         private readonly Dictionary<OutcomeCheck, RepetitionObservation> repetitions = new Dictionary<OutcomeCheck, RepetitionObservation>();
@@ -97,7 +97,17 @@ namespace SimulationFidelity
                 repetitions[check] = new RepetitionObservation { owner = target.owner, counter = target.field, threshold = threshold,
                     state = target.owner.GetType().GetField(rule.stateMember, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic),
                     tracker = new RepetitionTracker(rule, (int)target.field.GetValue(target.owner)) };
-                report.outcomes[Array.IndexOf(checks, check)].detail = "Waiting for complete repetition cycles; partial cycles remain untested.";
+                if (check.approvedRequirement?.IsApproved == true && check.approvedRequirement.verifyRepetitionThreshold)
+                {
+                    var designRule = JsonUtility.FromJson<RepetitionRule>(JsonUtility.ToJson(rule));
+                    designRule.threshold = check.approvedRequirement.repetitionThreshold;
+                    designRule.comparison = ThresholdComparison.Equal;
+                    designRule.thresholdMember = null;
+                    repetitions[check].requirementTracker = new RepetitionTracker(designRule, (int)target.field.GetValue(target.owner));
+                }
+                var result = report.outcomes[Array.IndexOf(checks, check)];
+                result.expectedState = rule.Expectation(check.member);
+                result.detail = "Waiting for complete repetition cycles; partial cycles remain untested.";
             }
         }
         private void ObserveRepetition(object receiver, string method, bool entering)
@@ -130,8 +140,15 @@ namespace SimulationFidelity
                     if (before.state != (bool)observation.state.GetValue(receiver) || check.repetition.flipScaleX && !Mathf.Approximately(before.scale, observation.owner.transform.localScale.x))
                         tracker.Reject("State or scale changed during increment instead of the authored completion boundary.");
                     tracker.Increment(before.counter, after);
+                    observation.requirementTracker?.Increment(before.counter, after);
                 }
-                else tracker.Boundary(before.counter, after, before.state, (bool)observation.state.GetValue(receiver), before.scale, observation.owner.transform.localScale.x);
+                else
+                {
+                    bool state = (bool)observation.state.GetValue(receiver);
+                    float scale = observation.owner.transform.localScale.x;
+                    tracker.Boundary(before.counter, after, before.state, state, before.scale, scale);
+                    observation.requirementTracker?.Boundary(before.counter, after, before.state, state, before.scale, scale);
+                }
                 var result = report.outcomes[Array.IndexOf(checks, check)];
                 result.status = tracker.Status; result.observedState = tracker.Summary;
                 result.detail = tracker.Summary + " Failure is retained even after later successful cycles.";

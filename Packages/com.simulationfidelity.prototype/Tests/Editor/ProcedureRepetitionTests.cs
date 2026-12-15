@@ -12,6 +12,29 @@ namespace SimulationFidelity.Tests
             Assert.That(rule.enabled, Is.True);
         }
         private static RepetitionRule Rule(int threshold) => new RepetitionRule { threshold = threshold, stateMember = "direction", flipScaleX = true };
+        [Test]
+        public void SameObservedReversalCanPassInferredRuleAndFailApprovedRule()
+        {
+            var inferred = new RepetitionTracker(Rule(3), 0);
+            var approved = new RepetitionTracker(Rule(4), 0);
+            foreach (var tracker in new[] { inferred, approved })
+            {
+                for (int cycle = 0; cycle < 2; cycle++)
+                {
+                    bool state = cycle == 0;
+                    float scale = state ? 1 : -1;
+                    for (int count = 1; count <= 3; count++)
+                    {
+                        tracker.Increment(count - 1, count);
+                        bool reverses = count == 3;
+                        tracker.Boundary(count, reverses ? 0 : count, state, reverses ? !state : state,
+                            scale, reverses ? -scale : scale);
+                    }
+                }
+            }
+            Assert.That(inferred.Status, Is.EqualTo("pass"));
+            Assert.That(approved.Status, Is.EqualTo("fail"));
+        }
         [TestCase(2)] [TestCase(3)] [TestCase(4)]
         public void AuthoredThresholdControlsReversalAcrossTwoCompleteCycles(int threshold)
         {

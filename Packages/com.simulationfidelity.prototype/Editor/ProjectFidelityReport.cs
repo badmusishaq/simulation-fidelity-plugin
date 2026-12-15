@@ -954,6 +954,16 @@ namespace SimulationFidelity
                         DrawObservation($"Prerequisites · {outcome.prerequisiteIds}", false);
                     DrawObservation($"Expected state · {outcome.expectedState}", false);
                     DrawObservation($"Observed state · {ProcedureObservedText(outcome)}", failed);
+                    DrawObservation("Expectation origin · " + (string.IsNullOrEmpty(outcome.expectationOrigin) ? "Unknown (legacy evidence)" : outcome.expectationOrigin), false);
+                    var approval = outcome.approvedRequirement;
+                    if (approval?.IsApproved == true)
+                    {
+                        DrawObservation($"Approved design · {approval.criteria} · {approval.approvedBy} · {FormatLocalReportTime(approval.approvedUtc)}", false);
+                        if (approval.verifyRepetitionThreshold)
+                            DrawObservation($"Approved repetition threshold {approval.repetitionThreshold} · {outcome.requirementVerdict} · {outcome.requirementEvidence}", IsFailure(outcome.requirementVerdict));
+                        else DrawObservation("Approved design verification · " + outcome.requirementVerdict, false);
+                    }
+                    else DrawObservation("No design approval recorded", false);
                     if (outcome.occurrences?.Length > 1)
                     {
                         string key = capture.capturedUtc + "|" + outcome.description;

@@ -103,6 +103,7 @@ namespace SimulationFidelity
             public Participant[] participants;
             public TrackingMode tracking;
             public string discoveryId, acceptanceCriteria;
+            public ProcedureRequirementApproval approvedRequirement;
             public NoCodeState noCodeState;
             public int expectedNumber;
             public bool observeAtCaptureStart = true;
@@ -129,6 +130,8 @@ namespace SimulationFidelity
             public string trigger, expectedState, observedState, prerequisiteIds;
             public TrackingMode tracking;
             public string acceptanceCriteria;
+            public ProcedureRequirementApproval approvedRequirement;
+            public string expectationOrigin, requirementVerdict, requirementEvidence;
             public List<TesterAssessment> assessments = new List<TesterAssessment>();
             public OutcomeOccurrence[] occurrences;
             public bool resetWindow;
@@ -577,7 +580,27 @@ namespace SimulationFidelity
 
         private static bool ConfigurationSupported(OutcomeCheck c)=>c!=null&&c.tracking!=TrackingMode.NeedsReview&&
             !(c.tracking==TrackingMode.Automatic&&c.observedDirection!=0&&!c.expectationReviewed&&string.IsNullOrEmpty(c.methodTrigger)&&string.IsNullOrEmpty(c.contactTag)&&c.repetition?.enabled!=true);
-        internal void FinishEvaluation() { RefreshOutcomeSummaries(); Score(report, checks.Length); }
+        internal void FinishEvaluation()
+        {
+            RefreshOutcomeSummaries();
+            for (int i = 0; i < checks.Length; i++)
+            {
+                var check = checks[i];
+                var outcome = report.outcomes[i];
+                outcome.expectationOrigin = string.IsNullOrEmpty(check.sourceEvidence) ? "Configured expectation" : "Implementation discovery evidence";
+                outcome.approvedRequirement = check.approvedRequirement;
+                outcome.requirementVerdict = "unapproved";
+                if (check.approvedRequirement?.IsApproved != true) continue;
+                outcome.requirementVerdict = "untested";
+                outcome.requirementEvidence = "Approved design requirement has no independent automated comparison.";
+                if (repetitions.TryGetValue(check, out var repetition) && repetition.requirementTracker != null)
+                {
+                    outcome.requirementVerdict = repetition.requirementTracker.Status;
+                    outcome.requirementEvidence = repetition.requirementTracker.Summary;
+                }
+            }
+            Score(report, checks.Length);
+        }
 
         private void RefreshOutcomeSummaries()
         {
