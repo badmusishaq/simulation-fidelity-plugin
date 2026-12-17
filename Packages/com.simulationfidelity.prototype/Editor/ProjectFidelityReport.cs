@@ -870,7 +870,7 @@ namespace SimulationFidelity
         {
             if (capture == null)
                 return;
-            bool useApprovedRequirement = capture.proceduralScoringVersion >= GameplayProcedureTrace.ApprovedRequirementScoringVersion;
+            int scoringVersion = capture.proceduralScoringVersion;
             showGameplayProcedure = EditorGUILayout.Foldout(showGameplayProcedure, "Gameplay procedure trace", true);
             if (!showGameplayProcedure)
                 return;
@@ -915,7 +915,7 @@ namespace SimulationFidelity
                 DrawEvidenceCoverage(evidence);
                 foreach (var outcome in evidence.outcomes)
                 {
-                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome, useApprovedRequirement)} · {GameplayProcedureTrace.Verdict(outcome, useApprovedRequirement)} · {outcome.description} · {ProcedureObservedText(outcome)} · Automatic observation: {outcome.status} · {outcome.detail}", GameplayProcedureTrace.Verdict(outcome, useApprovedRequirement) == "fail");
+                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome, scoringVersion)} · {GameplayProcedureTrace.Verdict(outcome, scoringVersion)} · {outcome.description} · {ProcedureObservedText(outcome)} · Automatic observation: {outcome.status} · {outcome.detail}", GameplayProcedureTrace.Verdict(outcome, scoringVersion) == "fail");
                     DrawTesterAssessments(outcome);
                 }
             }
@@ -941,9 +941,9 @@ namespace SimulationFidelity
                 EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);
                 foreach (var outcome in capture.outcomes)
                 {
-                    string verdict = GameplayProcedureTrace.Verdict(outcome, useApprovedRequirement);
+                    string verdict = GameplayProcedureTrace.Verdict(outcome, scoringVersion);
                     bool failed = IsFailure(verdict);
-                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome, useApprovedRequirement)} · {verdict}", failed);
+                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome, scoringVersion)} · {verdict}", failed);
                     DrawTesterAssessments(outcome);
                     if (string.IsNullOrEmpty(outcome.expectedState))
                     {

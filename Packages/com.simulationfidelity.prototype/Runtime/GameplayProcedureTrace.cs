@@ -622,7 +622,7 @@ namespace SimulationFidelity
 
         internal static void Score(Capture report, int count)
         {
-            report.proceduralScoringVersion = ApprovedRequirementScoringVersion;
+            report.proceduralScoringVersion = CurrentProcedureScoringVersion;
             var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
             if (count == 0)
                 return;
@@ -643,7 +643,10 @@ namespace SimulationFidelity
             var split = CoverageBreakdown(report);
             result.observed += $" Remaining: supported untested {split.Count(ProcedureCoverageKind.SupportedUntested)}, unsupported {split.Count(ProcedureCoverageKind.Unsupported)}, awaiting tester {split.Count(ProcedureCoverageKind.AwaitingTester)}, support unknown {split.Count(ProcedureCoverageKind.Unknown)}.";
             if (coverage.manual > 0) result.observed += " Score includes explicitly labelled tester assessments; manual evidence does not establish automated prerequisite order.";
-            if (measured == 0)
+            var design = ApprovedRequirementCoverage(report);
+            if (design.approved > 0)
+                result.observed += $" Approved requirements verified {design.verified}/{design.approved}.";
+            if (measured == 0 && design.approved == 0)
                 return;
             result.Record(config == 1 && connectivity == 1 && execution == 1,
                 .40f * config + .20f * connectivity + .40f * execution,

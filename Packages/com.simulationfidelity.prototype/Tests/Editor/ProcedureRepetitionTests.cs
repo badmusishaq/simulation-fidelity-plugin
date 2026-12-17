@@ -14,7 +14,7 @@ namespace SimulationFidelity.Tests
         private static RepetitionRule Rule(int threshold) => new RepetitionRule { threshold = threshold, stateMember = "direction", flipScaleX = true };
         [TestCase("pass", "fail", true, 0f)]
         [TestCase("fail", "pass", true, 1f)]
-        [TestCase("pass", "untested", true, 1f)]
+        [TestCase("pass", "untested", true, 0f)]
         [TestCase("pass", "fail", false, 1f)]
         public void ScoringUsesOneVerdictPerOutcome(string inferred, string requirement, bool approved, float credit)
         {
@@ -30,9 +30,9 @@ namespace SimulationFidelity.Tests
             });
             var revised = GameplayCaptureHistory.Recalculate(capture);
             Assert.That(revised.procedural.score, Is.EqualTo(.4f * credit).Within(.0001f));
-            Assert.That(GameplayProcedureTrace.Coverage(revised).automated, Is.EqualTo(1));
+            Assert.That(GameplayProcedureTrace.Coverage(revised).automated, Is.EqualTo(approved && requirement == "untested" ? 0 : 1));
             Assert.That(revised.outcomes[0].status, Is.EqualTo(inferred));
-            Assert.That(GameplayProcedureTrace.Verdict(capture.outcomes[0], false), Is.EqualTo(inferred));
+            Assert.That(GameplayProcedureTrace.Verdict(capture.outcomes[0], 2), Is.EqualTo(inferred));
             Assert.That(capture.proceduralScoringVersion, Is.EqualTo(2));
         }
 

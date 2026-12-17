@@ -42,11 +42,16 @@ namespace SimulationFidelity
             for (int i = 0; i < capture.outcomes.Count; i++)
             {
                 var outcome = capture.outcomes[i];
-                if (IsAutomated(outcome, capture.proceduralScoringVersion >= ApprovedRequirementScoringVersion) || EffectiveAssessment(outcome) != null) continue;
+                if (Verdict(outcome, capture.proceduralScoringVersion) != "untested") continue;
                 var check = mapped ? definitions[i] : null;
                 var row = new ProcedureCoverageEntry { index = i, description = outcome.description,
                     actor = check?.approachActorPath, sourceEvidence = check?.sourceEvidence };
-                if (check == null)
+                if (RequiresApprovedVerdict(outcome, capture.proceduralScoringVersion))
+                {
+                    row.kind = ProcedureCoverageKind.SupportedUntested;
+                    row.reason = "Approved requirement unverified. " + outcome.requirementEvidence;
+                }
+                else if (check == null)
                 {
                     row.kind = ProcedureCoverageKind.Unknown;
                     row.reason = "Captured definition is missing or cannot be matched by index; support cannot be established from the archived evidence.";

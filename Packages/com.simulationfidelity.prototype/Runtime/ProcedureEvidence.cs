@@ -19,18 +19,24 @@ namespace SimulationFidelity
 
     public sealed partial class GameplayProcedureTrace
     {
-        public const int ApprovedRequirementScoringVersion = 3;
+        internal const int CurrentProcedureScoringVersion = 4;
 
         public static bool HasVerifiedRequirement(OutcomeResult outcome) => outcome.approvedRequirement?.IsApproved == true &&
             (outcome.requirementVerdict == "pass" || outcome.requirementVerdict == "fail");
 
-        private static string AutomaticVerdict(OutcomeResult outcome, bool useApprovedRequirement) =>
-            useApprovedRequirement && HasVerifiedRequirement(outcome) ? outcome.requirementVerdict : outcome.status;
+        private static bool RequiresApprovedVerdict(OutcomeResult outcome, int version) =>
+            version >= CurrentProcedureScoringVersion && outcome.approvedRequirement?.IsApproved == true;
 
-        public static bool IsAutomated(OutcomeResult outcome) => IsAutomated(outcome, true);
-        private static bool IsAutomated(OutcomeResult outcome, bool useApprovedRequirement)
+        private static string AutomaticVerdict(OutcomeResult outcome, int version)
         {
-            string verdict = AutomaticVerdict(outcome, useApprovedRequirement);
+            if (version >= 3 && HasVerifiedRequirement(outcome)) return outcome.requirementVerdict;
+            return RequiresApprovedVerdict(outcome, version) ? "untested" : outcome.status;
+        }
+
+        public static bool IsAutomated(OutcomeResult outcome) => IsAutomated(outcome, CurrentProcedureScoringVersion);
+        private static bool IsAutomated(OutcomeResult outcome, int version)
+        {
+            string verdict = AutomaticVerdict(outcome, version);
             return verdict == "pass" || verdict == "fail";
         }
         public static bool ValidAssessment(TesterAssessment item) => item != null && !string.IsNullOrWhiteSpace(item.tester) &&
@@ -41,22 +47,28 @@ namespace SimulationFidelity
         private static TesterAssessment EffectiveAssessment(OutcomeResult outcome) => outcome.tracking != TrackingMode.Tester ||
             string.IsNullOrWhiteSpace(outcome.acceptanceCriteria) ? null : (outcome.assessments ?? new List<TesterAssessment>())
             .Where(ValidAssessment).OrderBy(item => item.credit).FirstOrDefault();
-        public static string Verdict(OutcomeResult outcome, bool useApprovedRequirement = true) =>
-            IsAutomated(outcome, useApprovedRequirement) ? AutomaticVerdict(outcome, useApprovedRequirement) : EffectiveAssessment(outcome)?.verdict ?? "untested";
-        public static float ExecutionCredit(OutcomeResult outcome) => IsAutomated(outcome) ?
-            (AutomaticVerdict(outcome, true) == "pass" ? 1 : 0) : EffectiveAssessment(outcome)?.credit ?? 0;
-        public static string EvidenceLabel(OutcomeResult outcome, bool useApprovedRequirement = true) =>
-            useApprovedRequirement && HasVerifiedRequirement(outcome) ? "Automated · approved design requirement used for score" :
-            IsAutomated(outcome, useApprovedRequirement) ?
+        public static string Verdict(OutcomeResult outcome, int version = CurrentProcedureScoringVersion) =>
+            IsAutomated(outcome, version) || RequiresApprovedVerdict(outcome, version) ?
+                AutomaticVerdict(outcome, version) : EffectiveAssessment(outcome)?.verdict ?? "untested";
+        public static float ExecutionCredit(OutcomeResult outcome) => Verdict(outcome) == "pass" ? 1 :
+            Verdict(outcome) == "partial" ? EffectiveAssessment(outcome).credit : 0;
+        public static string EvidenceLabel(OutcomeResult outcome, int version = CurrentProcedureScoringVersion) =>
+            version >= 3 && HasVerifiedRequirement(outcome) ? "Automated · approved design requirement used for score" :
+            RequiresApprovedVerdict(outcome, version) ? "Approved design requirement unverified · 0 execution credit" :
+            IsAutomated(outcome, version) ?
             outcome.tracking == TrackingMode.NoCode ? "Automated · user-configured no-code check" : "Automated · discovered adapter" :
             EffectiveAssessment(outcome) != null ? "Tester assessed · manual evidence" : "Untested · no verified evidence";
         public static (int automated, int manual, int untested) Coverage(Capture report)
         {
-            bool useApprovedRequirement = report.proceduralScoringVersion >= ApprovedRequirementScoringVersion;
-            int automated = report.outcomes.Count(item => IsAutomated(item, useApprovedRequirement));
-            int manual = report.outcomes.Count(item => !IsAutomated(item, useApprovedRequirement) && EffectiveAssessment(item) != null);
+            int version = report.proceduralScoringVersion;
+            int automated = report.outcomes.Count(item => IsAutomated(item, version));
+            int manual = report.outcomes.Count(item => !IsAutomated(item, version) &&
+                !RequiresApprovedVerdict(item, version) && EffectiveAssessment(item) != null);
             return (automated, manual, report.outcomes.Count - automated - manual);
         }
+
+        public static (int approved, int verified) ApprovedRequirementCoverage(Capture capture) =>
+            (capture.outcomes.Count(item => item.approvedRequirement?.IsApproved == true), capture.outcomes.Count(HasVerifiedRequirement));
 
         // Returns a new session; never modifies automatic verdicts, original attempt snapshots or project assets.
         public static Capture Assess(Capture capture, int attemptNumber, int outcomeIndex, string tester,

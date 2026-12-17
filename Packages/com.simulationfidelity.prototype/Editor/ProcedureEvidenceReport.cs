@@ -31,6 +31,8 @@ namespace SimulationFidelity
         {
             var coverage = GameplayProcedureTrace.Coverage(capture); int count = capture.outcomes.Count;
             DrawReportText($"Automated {coverage.automated}/{count} · Tester assessed {coverage.manual}/{count} · Untested {coverage.untested}/{count}", false);
+            var design = GameplayProcedureTrace.ApprovedRequirementCoverage(capture);
+            DrawReportText($"Approved requirements · {design.verified}/{design.approved} verified · {design.approved - design.verified} untested", false);
             var split = GameplayProcedureTrace.CoverageBreakdown(capture);
             DrawReportText($"Remaining: supported untested {split.Count(ProcedureCoverageKind.SupportedUntested)} · unsupported {split.Count(ProcedureCoverageKind.Unsupported)} · awaiting tester {split.Count(ProcedureCoverageKind.AwaitingTester)} · unknown support {split.Count(ProcedureCoverageKind.Unknown)}", false);
         }
