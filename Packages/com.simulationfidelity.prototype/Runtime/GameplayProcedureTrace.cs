@@ -622,7 +622,7 @@ namespace SimulationFidelity
 
         internal static void Score(Capture report, int count)
         {
-            report.proceduralScoringVersion = 2;
+            report.proceduralScoringVersion = ApprovedRequirementScoringVersion;
             var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
             if (count == 0)
                 return;

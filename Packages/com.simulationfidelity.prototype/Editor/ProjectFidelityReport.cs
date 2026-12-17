@@ -870,6 +870,7 @@ namespace SimulationFidelity
         {
             if (capture == null)
                 return;
+            bool useApprovedRequirement = capture.proceduralScoringVersion >= GameplayProcedureTrace.ApprovedRequirementScoringVersion;
             showGameplayProcedure = EditorGUILayout.Foldout(showGameplayProcedure, "Gameplay procedure trace", true);
             if (!showGameplayProcedure)
                 return;
@@ -914,7 +915,7 @@ namespace SimulationFidelity
                 DrawEvidenceCoverage(evidence);
                 foreach (var outcome in evidence.outcomes)
                 {
-                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome)} · {GameplayProcedureTrace.Verdict(outcome)} · {outcome.description} · {ProcedureObservedText(outcome)} · Automatic observation: {outcome.status} · {outcome.detail}", GameplayProcedureTrace.Verdict(outcome) == "fail");
+                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome, useApprovedRequirement)} · {GameplayProcedureTrace.Verdict(outcome, useApprovedRequirement)} · {outcome.description} · {ProcedureObservedText(outcome)} · Automatic observation: {outcome.status} · {outcome.detail}", GameplayProcedureTrace.Verdict(outcome, useApprovedRequirement) == "fail");
                     DrawTesterAssessments(outcome);
                 }
             }
@@ -940,8 +941,9 @@ namespace SimulationFidelity
                 EditorGUILayout.LabelField("Gameplay outcomes", EditorStyles.boldLabel);
                 foreach (var outcome in capture.outcomes)
                 {
-                    bool failed = GameplayProcedureTrace.Verdict(outcome) == "fail" || GameplayProcedureTrace.Verdict(outcome) == "partial";
-                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome)} · {GameplayProcedureTrace.Verdict(outcome)}", failed);
+                    string verdict = GameplayProcedureTrace.Verdict(outcome, useApprovedRequirement);
+                    bool failed = IsFailure(verdict);
+                    DrawObservation($"{GameplayProcedureTrace.EvidenceLabel(outcome, useApprovedRequirement)} · {verdict}", failed);
                     DrawTesterAssessments(outcome);
                     if (string.IsNullOrEmpty(outcome.expectedState))
                     {
@@ -953,7 +955,7 @@ namespace SimulationFidelity
                     if (!string.IsNullOrWhiteSpace(outcome.prerequisiteIds))
                         DrawObservation($"Prerequisites · {outcome.prerequisiteIds}", false);
                     DrawObservation($"Expected state · {outcome.expectedState}", false);
-                    DrawObservation($"Observed state · {ProcedureObservedText(outcome)}", failed);
+                    DrawObservation($"Observed state · {ProcedureObservedText(outcome)}", IsFailure(outcome.status));
                     DrawObservation("Expectation origin · " + (string.IsNullOrEmpty(outcome.expectationOrigin) ? "Unknown (legacy evidence)" : outcome.expectationOrigin), false);
                     var approval = outcome.approvedRequirement;
                     if (approval?.IsApproved == true)

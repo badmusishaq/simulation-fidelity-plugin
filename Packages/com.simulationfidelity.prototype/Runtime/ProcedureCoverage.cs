@@ -42,7 +42,7 @@ namespace SimulationFidelity
             for (int i = 0; i < capture.outcomes.Count; i++)
             {
                 var outcome = capture.outcomes[i];
-                if (IsAutomated(outcome) || EffectiveAssessment(outcome) != null) continue;
+                if (IsAutomated(outcome, capture.proceduralScoringVersion >= ApprovedRequirementScoringVersion) || EffectiveAssessment(outcome) != null) continue;
                 var check = mapped ? definitions[i] : null;
                 var row = new ProcedureCoverageEntry { index = i, description = outcome.description,
                     actor = check?.approachActorPath, sourceEvidence = check?.sourceEvidence };
