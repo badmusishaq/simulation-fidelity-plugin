@@ -132,7 +132,7 @@ namespace SimulationFidelity
                 result.quality = report.quality;
                 if (string.IsNullOrEmpty(result.pipelineAssetGuid))
                     result.pipelineAssetGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(ResolveScaleAsset(report.quality)));
-                var evaluated = VisualOutputScore.Evaluate(reference, report.visualOutput, requireImage, rasterFloor);
+                var evaluated = VisualOutputScore.Evaluate(reference, report.visualOutput, requireImage, rasterFloor, approvedOnly: true);
                 float scale = report.visualOutput?.rasterScale ?? 0;
                 if (Mathf.Abs(scale - percent / 100f) > .01f)
                     throw new IOException($"The player measured {scale:P1} after requesting {percent}%. A stable measurable URP render scale is required.");

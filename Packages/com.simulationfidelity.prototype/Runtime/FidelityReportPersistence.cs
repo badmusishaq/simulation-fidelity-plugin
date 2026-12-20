@@ -64,7 +64,8 @@ namespace SimulationFidelity
                 target = run?.editorTarget ?? capture?.editorTarget, unity = run?.result?.unity,
                 sceneDependencyHash = run?.sceneDependencyHash ?? capture?.sceneDependencyHash,
                 gameplaySceneDependencyHash = capture?.sceneDependencyHash,
-                scoringModel = MeasurementManifest.CurrentScoringModel, weights = run?.weights,
+                scoringModel = (run == null ? capture?.scoringPolicy : run.result?.scoringPolicy) ?? MeasurementManifest.LegacyScoringModel,
+                weights = run?.weights,
                 referenceJson = reference, referenceHash = reference == null ? null : FidelityReportStore.Hash(reference),
                 revisionOf = capture?.revisionOf, revisionReason = capture?.revisionReason,
                 settingsJson = run == null ? null : JsonUtility.ToJson(new ProjectTimingProbe.ProjectRun
@@ -73,19 +74,20 @@ namespace SimulationFidelity
                     timingToleranceMs = run.timingToleranceMs, passingMissRate = run.passingMissRate,
                     zeroScoreMissRate = run.zeroScoreMissRate, geometryWeight = run.geometryWeight,
                     renderedTriangleBudget = run.renderedTriangleBudget, renderedVertexBudget = run.renderedVertexBudget,
-                    rasterFloor = run.rasterFloor, requireMatchedFrame = run.requireMatchedFrame, checklist = run.checklist
+                    rasterFloor = run.rasterFloor, requireMatchedFrame = run.requireMatchedFrame, checklist = run.checklist,
+                    interactionApprovalJson = run.interactionApprovalJson
                 })
             };
             stored.savedScores = run?.result;
             bool compatible = run?.result != null && capture != null && !run.requiresPlayerCapture &&
                 run.scenePath == capture.scene && run.editorTarget == capture.editorTarget &&
+                (!run.result.UsesCurrentPolicy || GameplayProcedureTrace.SameApprovedRequirements(run.procedureDefinition, capture.procedureDefinition)) &&
                 (string.IsNullOrEmpty(run.sceneDependencyHash) || string.IsNullOrEmpty(capture.sceneDependencyHash) ||
                  run.sceneDependencyHash == capture.sceneDependencyHash);
             if (!compatible) return;
-            stored.savedScores.procedural = capture.procedural;
-            if ((capture.testerInteractionRoutes?.Length ?? 0) > 0)
-                stored.savedScores.interaction = TesterInteractionCapture.Score(capture.testerInteractionObservations,
-                    capture.testerInteractionRoutes, capture.missingTesterInteractionRoutes);
+            stored.savedScores.procedural = capture.QualityFor(run.result.UsesCurrentPolicy);
+            if (capture.CanCombineInteraction(run))
+                stored.savedScores.interaction = capture.ScoreInteraction(run.result.UsesCurrentPolicy);
         }
         public static void SaveSession(string profileId)
         {

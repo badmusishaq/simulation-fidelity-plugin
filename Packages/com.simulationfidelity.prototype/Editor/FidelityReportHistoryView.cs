@@ -71,7 +71,7 @@ namespace SimulationFidelity
                     SessionState.SetString(GameplayProcedureTrace.ReportKey + ProcedureProfileId, JsonUtility.ToJson(updated));
                     FidelityReportPersistence.SaveSession(ProcedureProfileId);
                     selectedReportHistoryId = "";
-                    message = "Scores recalculated from saved evidence. Unverified interaction routes receive zero; coverage labels are unchanged. No new gameplay observations were made.";
+                    message = "Quality recalculated from saved evidence. Approved requirements without qualifying evidence remain pending.";
                     RefreshReportHistory();
                 });
             using(new EditorGUI.DisabledScope(EditorApplication.isPlaying))

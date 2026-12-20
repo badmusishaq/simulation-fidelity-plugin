@@ -84,6 +84,29 @@ namespace SimulationFidelity.Tests
             Assert.That(result.status, Is.EqualTo("pass"));
             Assert.That(result.score, Is.EqualTo(1));
         }
+        [Test]
+        public void CurrentPolicyUsesOnlyApprovedCanvasPathsAndRequiresTheirEvidence()
+        {
+            var reference = Capture();
+            var health = new VisualOutputCapture.GraphicSample { path = "Health", viewportCoverage = 1 };
+            reference.graphicCount = 1;
+            reference.graphicSamples = new[] { health };
+
+            var actual = Capture();
+            actual.graphicCount = 2;
+            actual.graphicsVisible = 1;
+            actual.graphicSamples = new[] { health, new VisualOutputCapture.GraphicSample { path = "New HUD" } };
+            Assert.That(VisualOutputScore.Evaluate(reference, actual, approvedOnly: true).score, Is.EqualTo(1));
+
+            actual.graphicSamples = Array.Empty<VisualOutputCapture.GraphicSample>();
+            Assert.That(VisualOutputScore.Evaluate(reference, actual, approvedOnly: true).HasScore, Is.False);
+
+            actual.graphicSamples = new[] { new VisualOutputCapture.GraphicSample { path = "Health" } };
+            var measuredFailure = VisualOutputScore.Evaluate(reference, actual, approvedOnly: true);
+            Assert.That(measuredFailure.status, Is.EqualTo("fail"));
+            Assert.That(measuredFailure.score, Is.EqualTo(.75f));
+        }
+
         [Test] public void RemovingRequiredGraphicsCannotRemoveTheirWeight()
         {
             var reference = Capture(); reference.graphicSamples = new[]{new VisualOutputCapture.GraphicSample { path = "HUD/Health", viewportCoverage = 1 }};

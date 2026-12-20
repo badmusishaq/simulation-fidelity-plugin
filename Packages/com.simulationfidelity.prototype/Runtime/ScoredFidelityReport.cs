@@ -19,7 +19,9 @@ namespace SimulationFidelity
     [Serializable]
     public class ScoredFidelityReport
     {
-        public string target, unity, graphics, capturedUtc;
+        public string target, unity, graphics, capturedUtc, scoringPolicy;
+        public bool diagnosticOnly;
+        public bool UsesCurrentPolicy => scoringPolicy == MeasurementManifest.CurrentScoringModel;
         public ScoredCheck visual, interaction, procedural, performance;
     }
 
@@ -27,6 +29,7 @@ namespace SimulationFidelity
     public sealed class ScoredCheck : CheckResult
     {
         public float score;
+        public string verificationCoverage, evidenceConfidence;
         public ReportObservation[] observations;
         public VisualCoverageReport visualCoverage;
         public bool HasScore => status == "pass" || status == "fail";

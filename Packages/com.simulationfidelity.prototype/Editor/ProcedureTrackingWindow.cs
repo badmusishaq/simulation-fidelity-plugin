@@ -16,7 +16,7 @@ namespace SimulationFidelity
         private Vector2 scroll;
         private int draftSelection = -1;
         private string approver, requirement;
-        private bool verifyThreshold;
+        private bool verifyThreshold, useConfiguredVerification;
         private int approvedThreshold;
         internal static void Open(GameplayProcedureTrace.OutcomeCheck[] source, string scene, Action<GameplayProcedureTrace.OutcomeCheck[]> save)
         {
@@ -35,6 +35,7 @@ namespace SimulationFidelity
                 approver = approval?.approvedBy ?? "";
                 requirement = approval?.criteria ?? "";
                 verifyThreshold = approval?.verifyRepetitionThreshold ?? false;
+                useConfiguredVerification = approval?.useConfiguredVerification ?? false;
                 approvedThreshold = approval?.repetitionThreshold ?? 0;
             }
             EditorGUILayout.LabelField("Design requirement", EditorStyles.boldLabel);
@@ -48,12 +49,16 @@ namespace SimulationFidelity
                 verifyThreshold = EditorGUILayout.Toggle("Verify design threshold", verifyThreshold);
                 if (verifyThreshold) approvedThreshold = EditorGUILayout.IntField("Approved threshold", approvedThreshold);
             }
+            bool configured = check.tracking == TrackingMode.NoCode || check.tracking == TrackingMode.Tester;
+            if (configured)
+                useConfiguredVerification = EditorGUILayout.Toggle("Use configured verification", useConfiguredVerification);
             using (new EditorGUI.DisabledScope(string.IsNullOrWhiteSpace(approver) || string.IsNullOrWhiteSpace(requirement)))
                 if (GUILayout.Button("Approve design requirement"))
                     check.approvedRequirement = new ProcedureRequirementApproval
                     {
                         approvedBy = approver.Trim(), criteria = requirement.Trim(), approvedUtc = DateTime.UtcNow.ToString("O"),
-                        verifyRepetitionThreshold = repetition && verifyThreshold, repetitionThreshold = approvedThreshold
+                        verifyRepetitionThreshold = repetition && verifyThreshold, repetitionThreshold = approvedThreshold,
+                        useConfiguredVerification = configured && useConfiguredVerification
                     };
             if (approval != null && GUILayout.Button("Remove design approval")) check.approvedRequirement = null;
         }
@@ -65,7 +70,6 @@ namespace SimulationFidelity
             selected = EditorGUILayout.Popup("Discovered behaviour", selected, checks.Select(item => item.discoveryId ?? $"{item.targetPath} · {item.component}.{item.member}").ToArray());
             var check = checks[selected];
             EditorGUILayout.LabelField(check.sourceEvidence ?? "User-defined check", EditorStyles.wordWrappedLabel);
-            DrawDesignApproval(check);
             check.tracking = (TrackingMode)EditorGUILayout.EnumPopup("Tracking", check.tracking);
             EditorGUILayout.HelpBox("No-code tracking verifies the state you specify. It does not automatically prove the entire discovered callback. Tester assessment stays labelled as manual evidence and cannot replace an automatic verdict.", MessageType.Info);
             EditorGUILayout.LabelField("Acceptance criteria (required)");
@@ -116,6 +120,7 @@ namespace SimulationFidelity
                 check.participants = new[]{new GameplayProcedureTrace.Participant { path = check.targetPath,
                     requiredComponents = check.noCodeState == NoCodeState.ObjectActive ? "" : check.component }};
             }
+            DrawDesignApproval(check);
             if (check.tracking == TrackingMode.NeedsReview) EditorGUILayout.HelpBox("This candidate stays in untested coverage until tracking or a tester assessment is configured.", MessageType.Info);
             EditorGUILayout.EndScrollView();
             using (new EditorGUI.DisabledScope(check.tracking == TrackingMode.NoCode && (!check.expectationReviewed || string.IsNullOrWhiteSpace(check.acceptanceCriteria)) ||

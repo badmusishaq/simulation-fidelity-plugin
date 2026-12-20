@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -7,6 +8,34 @@ namespace SimulationFidelity
     {
         public SceneAsset scene;
         public ProjectReplayChecklist checklist = new ProjectReplayChecklist();
+        [System.Serializable]
+        internal sealed class InteractionRequirements
+        {
+            public MovementReplay[] replays = System.Array.Empty<MovementReplay>();
+            public InteractionEffect[] effects = System.Array.Empty<InteractionEffect>();
+
+            public string[] Routes => replays.Select(check => check.GameplayRoute)
+                .Concat(effects.SelectMany(effect => effect.RequiredRoutes))
+                .Distinct(System.StringComparer.Ordinal).OrderBy(route => route, System.StringComparer.Ordinal).ToArray();
+        }
+
+        [SerializeField, HideInInspector] private string approvedInteractionJson;
+        internal InteractionRequirements ApprovedInteractions => string.IsNullOrEmpty(approvedInteractionJson)
+            ? new InteractionRequirements() : JsonUtility.FromJson<InteractionRequirements>(approvedInteractionJson);
+
+        internal InteractionRequirements InteractionCandidates() => new InteractionRequirements
+        {
+            replays = (checklist?.Interactions ?? System.Array.Empty<MovementReplay>())
+                .Where(check => check != null && check.expectation != ReplayExpectation.InputDelivery).ToArray(),
+            effects = (interactionEffects ?? System.Array.Empty<InteractionEffect>())
+                .Where(effect => effect != null && effect.RequiredRoutes.Any()).ToArray()
+        };
+
+        internal bool InteractionApprovalMatches(InteractionRequirements requirements) =>
+            approvedInteractionJson == JsonUtility.ToJson(requirements);
+
+        internal void ApproveInteractions(InteractionRequirements requirements) =>
+            approvedInteractionJson = JsonUtility.ToJson(requirements);
         public InteractionEffect[] interactionEffects = new InteractionEffect[0];
         public string[] interactionDiscoveryDiagnostics = new string[0];
         [SerializeField, HideInInspector] internal GameplayProcedureTrace.OutcomeCheck[] gameplayProcedureOutcomes;

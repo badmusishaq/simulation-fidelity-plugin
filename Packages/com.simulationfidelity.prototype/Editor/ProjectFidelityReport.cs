@@ -90,6 +90,7 @@ namespace SimulationFidelity
                             GenerateProjectProfile();
                         using (new EditorGUI.DisabledScope(!validWeights))
                         {
+                            DrawInteractionApproval();
                             DrawReferenceQuality();
                             if (GUILayout.Button(new GUIContent("Capture rendered baseline",
                                 "Save a rendered reference. The quality override applies only to this capture.")))
@@ -144,18 +145,14 @@ namespace SimulationFidelity
                     return;
                 if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
                     run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
-                    SameProcedureDefinition(gameplay.procedureDefinition,JsonUtility.ToJson(CurrentOutcomeConfiguration())) &&
+                    (run.result.UsesCurrentPolicy
+                        ? GameplayProcedureTrace.SameApprovedRequirements(gameplay.procedureDefinition, run.procedureDefinition)
+                        : SameProcedureDefinition(gameplay.procedureDefinition, JsonUtility.ToJson(CurrentOutcomeConfiguration()))) &&
                     CompatibleRevisions(run, gameplay))
                 {
-                    run.result.procedural = gameplay.procedural;
-                    if(gameplay.testerInteractionObservations!=null)
-                        run.result.interaction=TesterInteractionCapture.Score(gameplay.testerInteractionObservations,gameplay.testerInteractionRoutes,gameplay.missingTesterInteractionRoutes);
-                    string combined=JsonUtility.ToJson(run);
-                    if(SessionState.GetString(ProjectTimingProbe.ProjectResultKey,"")!=combined)
-                    {
-                        SessionState.SetString(ProjectTimingProbe.ProjectResultKey,combined);
-                        FidelityReportPersistence.SaveSession(ProcedureProfileId);
-                    }
+                    run.result.procedural = gameplay.QualityFor(run.result.UsesCurrentPolicy);
+                    if (gameplay.CanCombineInteraction(run))
+                        run.result.interaction = gameplay.ScoreInteraction(run.result.UsesCurrentPolicy);
                     if(gameplay.testerInteractionObservations!=null)
                         DrawReportText($"Combined report: interaction/procedural capture {FormatLocalReportTime(gameplay.capturedUtc)}; visual/performance use the existing project-profile run.",false);
                 }
@@ -743,6 +740,28 @@ namespace SimulationFidelity
 
         private string ProcedureProfileId => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));
 
+        private void DrawInteractionApproval()
+        {
+            var candidates = projectProfile.InteractionCandidates();
+            var approved = projectProfile.ApprovedInteractions.Routes;
+            var routes = candidates.Routes;
+            DrawReportText($"Interaction requirements · {approved.Length} approved · {routes.Except(approved).Count()} new routes", false);
+            if (projectProfile.InteractionApprovalMatches(candidates) || !GUILayout.Button("Review interaction requirements…"))
+                return;
+
+            string requirements = routes.Length == 0 ? "The profile currently has no interaction routes." :
+                string.Join("\n", candidates.replays.Select(check =>
+                    $"{check.GameplayRoute} · {check.input} · {check.maximumResponseMilliseconds:G} ms full credit")
+                    .Concat(candidates.effects.SelectMany(effect => effect.RequiredRoutes)));
+            if (!EditorUtility.DisplayDialog("Approve interaction requirements", requirements, "Approve listed routes", "Cancel"))
+                return;
+
+            Undo.RecordObject(projectProfile, "Approve XFAM interaction requirements");
+            projectProfile.ApproveInteractions(candidates);
+            EditorUtility.SetDirty(projectProfile);
+            AssetDatabase.SaveAssetIfDirty(projectProfile);
+        }
+
         private void StartGameplayProcedureCapture(string target, ProjectTimingProbe.ProcedureStep[] steps = null)
         {
             WithErrorHandling(() =>
@@ -760,13 +779,15 @@ namespace SimulationFidelity
                     procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration())
                 };
                 var interactionTarget=ResolveInteractionTarget(target,projectProfile.mobileInputRequirement);
-                var configured=projectProfile.checklist?.Interactions ?? Array.Empty<MovementReplay>();
+                var approval = projectProfile.ApprovedInteractions;
+                var configured = approval.replays;
                 run.testerInteractions=configured.Where(check=>check!=null && check.expectation!=ReplayExpectation.InputDelivery &&
                     ProjectTimingProbe.MatchesTarget(check,interactionTarget) && check.HasSupportedInputSyntax).ToArray();
-                run.interactionEffects=projectProfile.interactionEffects;
-                run.testerInteractionRoutes=configured.Where(check=>check!=null && check.expectation!=ReplayExpectation.InputDelivery).Select(check=>check.GameplayRoute)
-                    .Concat((run.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>effect.RequiredRoutes)).Distinct().ToArray();
-                run.missingTesterInteractionRoutes=ProjectTimingProbe.MissingTargetInputRoutes(configured,interactionTarget,false);
+                run.interactionEffects = approval.effects;
+                run.testerInteractionRoutes = approval.Routes;
+                run.interactionApprovalJson = JsonUtility.ToJson(approval);
+                run.missingTesterInteractionRoutes = ProjectTimingProbe.MissingTargetInputRoutes(configured, interactionTarget, false)
+                    .Intersect(run.testerInteractionRoutes).ToArray();
                 SceneRunLauncher.Start(projectProfile.scene, target, typeof(ProjectTimingProbe), () =>
                 {
                     SessionState.SetString(ProjectTimingProbe.ProjectRunKey, JsonUtility.ToJson(run));
@@ -805,18 +826,25 @@ namespace SimulationFidelity
                 DrawProcedureComparisonColumn("Latest capture", run, current);
             }
             if (previous.procedureDefinition != current.procedureDefinition)
-                DrawReportText("These captures use different procedure definitions. Their coverage denominators and scores are not directly comparable.", false);
+                DrawReportText(previous.UsesCurrentPolicy && current.UsesCurrentPolicy &&
+                    GameplayProcedureTrace.SameApprovedRequirements(previous.procedureDefinition, current.procedureDefinition)
+                    ? "Tracked definitions changed. Both captures use the same approved procedural requirements."
+                    : "These captures use different procedure definitions. Check their approvals and policy versions before comparing quality.", false);
         }
 
         private void DrawProcedureComparisonColumn(string title, ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture capture, bool includeMeasurements = false)
         {
             bool compatible = run?.result != null && !run.requiresPlayerCapture && run.editorTarget == capture.editorTarget &&
                 run.scenePath == capture.scene && CompatibleRevisions(run, capture);
-            var score = capture.procedural;
+            bool versioned = run?.result?.UsesCurrentPolicy == true || capture.UsesCurrentPolicy;
+            if (versioned) compatible &= run?.result?.UsesCurrentPolicy == true &&
+                GameplayProcedureTrace.SameApprovedRequirements(run.procedureDefinition, capture.procedureDefinition);
+            var score = capture.QualityFor(versioned);
             var coverage = GameplayProcedureTrace.Coverage(capture);
             int verified = coverage.automated + coverage.manual;
             string total = "Pending";
-            var interaction=capture.testerInteractionObservations!=null?TesterInteractionCapture.Score(capture.testerInteractionObservations,capture.testerInteractionRoutes,capture.missingTesterInteractionRoutes):run?.result?.interaction;
+            var interaction = capture.CanCombineInteraction(run)
+                ? capture.ScoreInteraction(versioned) : run?.result?.interaction;
             if (compatible && TryWeightedScore(run.result.visual, interaction, score, run.result.performance,
                 run.weights, out float weighted))
                 total = $"{weighted * 100:F2}/100";
@@ -835,7 +863,7 @@ namespace SimulationFidelity
                 if(!string.IsNullOrEmpty(capture.configurationSource))DrawReportText($"Configuration refreshed {FormatLocalReportTime(capture.configurationRefreshedUtc)} · {capture.configurationSource}",false);
                 DrawReportText($"Coverage {verified}/{capture.outcomes.Count}", false);
                 DrawEvidenceCoverage(capture);
-                DrawReportText($"Configuration {validConfig}/{configuration.Length}", validConfig < configuration.Length);
+                DrawReportText($"Configuration {(versioned ? "diagnostics · " : "")}{validConfig}/{configuration.Length}", validConfig < configuration.Length);
                 if (!currentScoring) DrawReportText("Legacy saved scoring · recalculate to apply current rules", false);
                 if (pendingConfiguration > 0) DrawReportText($"{pendingConfiguration} untested/review findings excluded from configuration score", false);
                 if (!includeMeasurements)
@@ -850,6 +878,7 @@ namespace SimulationFidelity
                         DrawReportText($"{Dimensions[i]}{weight} · {(check?.HasScore == true ? $"{check.score * 100:F2}/100" : "Pending")}", IsFailure(check?.status));
                     }
                 }
+                if (versioned) DrawEvidenceSummary(score, "Procedural");
                 DrawReportText($"Total XFAM {total}", IsFailure(score?.status) && total != "Pending");
                 DrawReportText("Includes automated visual checks only; perceptual visual assessment is not part of this total.",false);
                 reportTextWidth = 0;
@@ -871,7 +900,8 @@ namespace SimulationFidelity
             if (capture == null)
                 return;
             int scoringVersion = capture.proceduralScoringVersion;
-            showGameplayProcedure = EditorGUILayout.Foldout(showGameplayProcedure, "Gameplay procedure trace", true);
+            showGameplayProcedure = EditorGUILayout.Foldout(showGameplayProcedure,
+                capture.UsesCurrentPolicy ? $"Gameplay procedure trace · {capture.scoringPolicy}" : "Gameplay procedure trace", true);
             if (!showGameplayProcedure)
                 return;
 
@@ -880,7 +910,8 @@ namespace SimulationFidelity
             DrawProcedureCoverageBreakdown(capture);
             if(capture.testerInteractionObservations!=null)
             {
-                var interaction=TesterInteractionCapture.Score(capture.testerInteractionObservations,capture.testerInteractionRoutes,capture.missingTesterInteractionRoutes);
+                var interaction = capture.ScoreInteraction(capture.UsesCurrentPolicy);
+                if (capture.UsesCurrentPolicy) DrawEvidenceSummary(interaction, "Interaction");
                 DrawReportText("Tester-led Interaction Fidelity · "+(interaction.HasScore ? $"{interaction.score*100:F2}/100" : "Pending"),IsFailure(interaction.status));
                 foreach(var row in interaction.observations)DrawObservation(row);
             }
@@ -895,10 +926,12 @@ namespace SimulationFidelity
                     });
             if (!string.IsNullOrEmpty(capture.interruption))
                 EditorGUILayout.HelpBox(capture.interruption, MessageType.Warning);
-            if (capture.procedural != null)
+            var quality = capture.QualityFor(capture.UsesCurrentPolicy);
+            if (quality != null)
             {
-                string score = capture.procedural.HasScore ? $"{capture.procedural.score * 100:F2}/100" : "Pending";
-                DrawObservation($"Procedural Fidelity · {score} · {capture.procedural.observed}", IsFailure(capture.procedural.status));
+                string score = quality.HasScore ? $"{quality.score * 100:F2}/100" : "Pending";
+                DrawObservation($"Procedural quality · {score} · {quality.observed}", IsFailure(quality.status));
+                if (capture.UsesCurrentPolicy) DrawEvidenceSummary(quality, "Procedural");
             }
             foreach (var attempt in capture.attempts ?? new System.Collections.Generic.List<GameplayProcedureTrace.AttemptRecord>())
             {
@@ -906,12 +939,13 @@ namespace SimulationFidelity
                 var key = (capture.capturedUtc, $"Attempt {attempt.number}");
                 var attemptCoverage = GameplayProcedureTrace.Coverage(evidence);
                 int verified = attemptCoverage.automated + attemptCoverage.manual;
-                string score = evidence.procedural?.HasScore == true ? $"{evidence.procedural.score * 100:F2}/100" : "Untested";
+                var attemptQuality = evidence.QualityFor(capture.UsesCurrentPolicy);
+                string score = attemptQuality?.HasScore == true ? $"{attemptQuality.score * 100:F2}/100" : "Pending";
                 bool expanded = expandedReportDetails.Contains(key);
                 bool next = DrawReportFoldout(expanded, $"Attempt {attempt.number} · {attempt.startSeconds:F2}–{attempt.endSeconds:F2}s · {verified}/{evidence.outcomes.Count} verified · {score} · {attempt.reason}", IsFailure(evidence.procedural?.status));
                 if (next) expandedReportDetails.Add(key); else expandedReportDetails.Remove(key);
                 if (!next) continue;
-                DrawObservation(evidence.procedural?.observed, IsFailure(evidence.procedural?.status));
+                DrawObservation(attemptQuality?.observed, IsFailure(attemptQuality?.status));
                 DrawEvidenceCoverage(evidence);
                 foreach (var outcome in evidence.outcomes)
                 {
@@ -963,7 +997,7 @@ namespace SimulationFidelity
                         DrawObservation($"Approved design · {approval.criteria} · {approval.approvedBy} · {FormatLocalReportTime(approval.approvedUtc)}", false);
                         if (approval.verifyRepetitionThreshold)
                             DrawObservation($"Approved repetition threshold {approval.repetitionThreshold} · {outcome.requirementVerdict} · {outcome.requirementEvidence}", IsFailure(outcome.requirementVerdict));
-                        else DrawObservation("Approved design verification · " + outcome.requirementVerdict, false);
+                        else DrawObservation("Approved design verification · " + verdict, failed);
                     }
                     else DrawObservation("No design approval recorded", false);
                     if (outcome.occurrences?.Length > 1)
@@ -1151,7 +1185,8 @@ namespace SimulationFidelity
                 message = XfamWeightPresets.TotalWarning;
                 return;
             }
-            if (p.scene == null || !ValidChecklist(p.checklist) ||
+            var approval = p.ApprovedInteractions;
+            if (p.scene == null || !ValidChecklist(p.checklist, approval.replays) ||
                 (p.useWarmup && (!Finite(p.warmupSeconds) || p.warmupSeconds < 0)) ||
                 p.frameSamples < 30 || p.frameSamples > 3600 || !Finite(p.targetHz) || p.targetHz < 1 ||
                 !Finite(p.geometryPerformanceWeight) || p.geometryPerformanceWeight < 0 || p.geometryPerformanceWeight > 100 ||
@@ -1190,9 +1225,14 @@ namespace SimulationFidelity
                 zeroScoreMissRate = p.zeroScoreMissPercent / 100,
                 weights = weights.Select(w => w / 100).ToArray(),
                 checklist = p.checklist,
+                procedureDefinition = JsonUtility.ToJson(new GameplayOutcomeConfiguration { checks = p.gameplayProcedureOutcomes }),
+                testerInteractionRoutes = approval.Routes,
+                testerInteractions = approval.replays,
+                interactionApprovalJson = JsonUtility.ToJson(approval),
                 visualReferences = references,
                 result = new ScoredFidelityReport
                 {
+                    scoringPolicy = MeasurementManifest.CurrentScoringModel,
                     target = p.geometryBenchmark != null && p.geometryBenchmark.platform != GeometryPlatform.ActiveBuildTarget &&
                         p.geometryBenchmark.platform != GeometryPlatform.Custom
                         ? p.geometryBenchmark.platform.ToString() : target, unity = Application.unityVersion,
@@ -1297,12 +1337,12 @@ namespace SimulationFidelity
         }
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-        private static bool ValidChecklist(ProjectReplayChecklist checklist) =>
+        private static bool ValidChecklist(ProjectReplayChecklist checklist, MovementReplay[] approvedReplays) =>
             checklist != null &&
             checklist.Graphics.All(path => !string.IsNullOrWhiteSpace(path)) &&
             (checklist.milestones ?? Array.Empty<string>()).All(path => !string.IsNullOrWhiteSpace(path)) &&
             Positive(checklist.milestoneTimeoutSeconds) &&
-            checklist.Interactions.All(replay => replay != null && !string.IsNullOrWhiteSpace(replay.targetPath) &&
+            approvedReplays.All(replay => replay != null && !string.IsNullOrWhiteSpace(replay.targetPath) &&
                 replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
                 replay.ValidResponseTiming && Finite(replay.controlValue.x) && Finite(replay.controlValue.y));
 

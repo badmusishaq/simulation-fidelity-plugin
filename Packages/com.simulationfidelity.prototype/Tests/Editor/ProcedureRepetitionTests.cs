@@ -37,6 +37,38 @@ namespace SimulationFidelity.Tests
         }
 
         [Test]
+        public void PolicyKeepsDiscoveryOutOfQualityAndWaitsForApprovedVerdicts()
+        {
+            var capture = new GameplayProcedureTrace.Capture { proceduralScoringVersion = GameplayProcedureTrace.CurrentProcedureScoringVersion };
+            capture.outcomes.Add(new GameplayProcedureTrace.OutcomeResult
+            {
+                requirementVerdict = "pass",
+                approvedRequirement = new ProcedureRequirementApproval
+                {
+                    approvedBy = "QA", criteria = "Required reversal", approvedUtc = "2026-12-17T12:00:00Z"
+                }
+            });
+            Assert.That(capture.QualityFor(currentPolicy: true).score, Is.EqualTo(1));
+
+            var discovered = new GameplayProcedureTrace.OutcomeResult { status = "untested" };
+            capture.outcomes.Add(discovered);
+            var quality = capture.QualityFor(currentPolicy: true);
+            Assert.That(quality.score, Is.EqualTo(1));
+            Assert.That(quality.verificationCoverage, Does.Contain("1/2 tracked"));
+
+            discovered.approvedRequirement = capture.outcomes[0].approvedRequirement;
+            discovered.requirementVerdict = "untested";
+            quality = capture.QualityFor(currentPolicy: true);
+            Assert.That(quality.HasScore, Is.False);
+            Assert.That(quality.verificationCoverage, Does.Contain("1/2 approved"));
+
+            discovered.requirementVerdict = "fail";
+            quality = capture.QualityFor(currentPolicy: true);
+            Assert.That(quality.status, Is.EqualTo("fail"));
+            Assert.That(quality.score, Is.EqualTo(.5f));
+        }
+
+        [Test]
         public void SameObservedReversalCanPassInferredRuleAndFailApprovedRule()
         {
             var inferred = new RepetitionTracker(Rule(3), 0);

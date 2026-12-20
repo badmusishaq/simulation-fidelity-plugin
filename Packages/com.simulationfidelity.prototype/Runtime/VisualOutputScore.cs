@@ -9,9 +9,9 @@ namespace SimulationFidelity
     public static class VisualOutputScore
     {
         public static ScoredCheck Evaluate(VisualOutputCapture reference, VisualOutputCapture actual,
-            bool requireMatchedFrame = false, float rasterFloor = 0)
+            bool requireMatchedFrame = false, float rasterFloor = 0, bool approvedOnly = false)
         {
-            var check=EvaluateMeasurements(reference,actual,requireMatchedFrame,rasterFloor);
+            var check=EvaluateMeasurements(reference,actual,requireMatchedFrame,rasterFloor,approvedOnly);
             var rows=check.observations??Array.Empty<ReportObservation>();
             VisualCoverageItem FromRow(string property,string prefix,string meaning)
             {
@@ -21,10 +21,11 @@ namespace SimulationFidelity
             var texture=FromRow("Texture resolution and mip policy","Global texture mip limit","Checks required reference texture identities/dimensions and global mip policy; not material appearance.");
             bool inventoryValid=reference?.textureInputs!=null&&actual?.textureInputs!=null&&!reference.textureInventoryIncomplete&&!actual.textureInventoryIncomplete&&
                 reference.textureInputs.All(item=>item!=null&&!string.IsNullOrWhiteSpace(item.key)&&item.width>0&&item.height>0);
-            if(texture.status!="fail"&&(!inventoryValid || reference.textureInputs.Length==0&&actual.textureInputs.Any(item=>item!=null)))texture.status="untested";
+            if(texture.status!="fail"&&(!inventoryValid || !approvedOnly && reference.textureInputs.Length==0&&actual.textureInputs.Any(item=>item!=null)))texture.status="untested";
             else if(rows.Any(row=>row!=null&&row.text.StartsWith("Reduced texture input",StringComparison.Ordinal)&&row.status=="fail"))texture.status="fail";
             var canvas=FromRow("Required Canvas viewport coverage","Required Canvas graphics","Checks configured/reference UI paths intersecting the viewport; not text comprehension or legibility.");
-            if(reference!=null&&actual!=null&&(reference.graphicCount+actual.graphicCount)==0&&(reference.graphicSamples?.Length??0)==0&&(actual.graphicSamples?.Length??0)==0)
+            if(reference!=null&&actual!=null&&reference.graphicCount==0&&(reference.graphicSamples?.Length??0)==0&&
+                (approvedOnly || actual.graphicCount==0&&(actual.graphicSamples?.Length??0)==0))
                 canvas=new VisualCoverageItem("Required Canvas viewport coverage","not_applicable","No Canvas requirements in the reference/current configuration; this does not establish that the experience needs no UI.");
             else if(reference!=null&&reference.graphicCount>0&&(reference.graphicSamples?.Length??0)==0)
             {canvas.property="Canvas aggregate visibility (legacy)";canvas.detail+=" Individual reference paths were not recorded; aggregate counts do not prove object-level coverage.";}
@@ -39,11 +40,23 @@ namespace SimulationFidelity
             // The blank-regression row uses a different message when the heuristic fails.
             var blankFailure=rows.FirstOrDefault(row=>row!=null&&row.text.StartsWith("Every captured frame was nearly uniform",StringComparison.Ordinal));
             if(blankFailure!=null){check.visualCoverage.automated[3].status="fail";check.visualCoverage.automated[3].detail=blankFailure.text+" Blank-output heuristic, not semantic completeness.";}
+            if (approvedOnly)
+            {
+                var required = check.visualCoverage.automated.Where(item => item.status != "not_applicable" && item.status != "not_enabled").ToArray();
+                check.verificationCoverage = $"{required.Count(item => item.status == "pass" || item.status == "fail")}/{required.Length} automated checks adjudicated";
+                check.evidenceConfidence = check.HasScore ? "Independent rendered samples against the approved reference" :
+                    "Visual evidence incomplete for the approved reference";
+            }
             return check;
         }
 
+        public static string[] ApprovedGraphicPaths(VisualOutputCapture reference) =>
+            (reference?.graphicSamples ?? Array.Empty<VisualOutputCapture.GraphicSample>())
+                .Where(item => item != null && !string.IsNullOrWhiteSpace(item.path)).Select(item => item.path)
+                .Concat(reference?.graphicsMissing ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+
         private static ScoredCheck EvaluateMeasurements(VisualOutputCapture reference, VisualOutputCapture actual,
-            bool requireMatchedFrame,float rasterFloor)
+            bool requireMatchedFrame,float rasterFloor,bool approvedOnly)
         {
             var check = new ScoredCheck("Automated visual checks meet the approved raster, texture-resolution/mip-policy and required Canvas-coverage reference. Perceptual assessment is separate.");
             var rows = new List<ReportObservation>();
@@ -105,11 +118,12 @@ namespace SimulationFidelity
             float raster = Mathf.Clamp01(actual.rasterScale / expectedRaster);
             // Each extra skipped mip halves the available linear texture resolution.
             float texture = Mathf.Pow(.5f, Mathf.Max(0, actual.mipLimit - reference.mipLimit));
-            float textureInputs = CompareTextureInputs(reference, actual, rows, out bool texturesVerified);
+            float textureInputs = CompareTextureInputs(reference, actual, rows, approvedOnly, out bool texturesVerified);
             bool persistentBlank = actual.nearUniformFrames == actual.frames &&
                 reference.nearUniformFrames < reference.frames;
             int requiredGraphics = Math.Max(reference.graphicCount, reference.graphicSamples?.Length ?? 0);
-            bool graphicsRequired = requiredGraphics > 0 || actual.graphicCount > 0;
+            var approvedPaths = ApprovedGraphicPaths(reference);
+            bool graphicsRequired = requiredGraphics > 0 || approvedPaths.Length > 0 || (!approvedOnly && actual.graphicCount > 0);
             float graphics = graphicsRequired ? Mathf.Clamp01((float)actual.graphicsVisible / Math.Max(requiredGraphics, Math.Max(1, actual.graphicCount))) : 1;
             rows.Add(new ReportObservation($"Internal scene raster scale · {actual.rasterScale:P1} actual / {expectedRaster:P1} required · {raster:P1} credit", raster < 1 ? "fail" : "pass"));
             rows.Add(new ReportObservation($"Approved reference · {reference.quality} · {reference.rasterScale:P1} raster density", null));
@@ -117,7 +131,17 @@ namespace SimulationFidelity
             texture = Mathf.Min(texture, textureInputs);
             if (graphicsRequired)
             {
-                graphics = CompareGraphics(reference, actual, graphics, rows);
+                if (approvedOnly)
+                {
+                    var observedPaths = ApprovedGraphicPaths(actual);
+                    if (approvedPaths.Length < requiredGraphics || approvedPaths.Except(observedPaths).Any())
+                    {
+                        check.observed = "Canvas path evidence is incomplete for the approved reference.";
+                        check.observations = rows.ToArray();
+                        return check;
+                    }
+                }
+                graphics = CompareGraphics(reference, actual, graphics, rows, approvedOnly);
             }
             rows.Add(new ReportObservation(persistentBlank
                 ? "Every captured frame was nearly uniform despite an approved reference with visible content."
@@ -125,7 +149,7 @@ namespace SimulationFidelity
             float weighted = raster * .50f + texture * .25f + (graphicsRequired ? graphics * .25f : 0);
             float normalized = weighted / (graphicsRequired ? 1 : .75f);
             bool passed = raster == 1 && texture == 1 && graphics == 1;
-            if (requireMatchedFrame && !persistentBlank)
+            if (requireMatchedFrame && (approvedOnly || !persistentBlank))
             {
                 if (!TryCompareFrames(reference, actual, out float difference))
                 {
@@ -144,7 +168,7 @@ namespace SimulationFidelity
                     ? $"Lighting configuration changed · matched output mean RGB difference {lightingDifference:P1} (diagnostic)"
                     : "Lighting configuration changed · matched output unavailable for this viewport and camera", null));
             check.observations = rows.ToArray();
-            if (!texturesVerified && passed && !persistentBlank)
+            if (!texturesVerified && (approvedOnly || passed && !persistentBlank))
             {
                 check.observed = "Texture inventory evidence is incomplete. Capture a new reference/observation before claiming a complete visual score.";
                 return check;
@@ -156,9 +180,9 @@ namespace SimulationFidelity
         }
 
         private static float CompareGraphics(VisualOutputCapture reference, VisualOutputCapture actual,
-            float visibility, List<ReportObservation> rows)
+            float visibility, List<ReportObservation> rows, bool approvedOnly)
         {
-            rows.Add(new ReportObservation($"Required Canvas graphics intersecting the viewport · {actual.graphicsVisible} observed / {Math.Max(reference.graphicCount, reference.graphicSamples?.Length ?? 0)} approved / {actual.graphicCount} currently configured", visibility < 1 ? "fail" : "pass"));
+            if (!approvedOnly) rows.Add(new ReportObservation($"Required Canvas graphics intersecting the viewport · {actual.graphicsVisible} observed / {Math.Max(reference.graphicCount, reference.graphicSamples?.Length ?? 0)} approved / {actual.graphicCount} currently configured", visibility < 1 ? "fail" : "pass"));
             if (actual.graphicSamples == null || actual.graphicSamples.Length == 0)
             {
                 foreach (string path in actual.graphicsMissing ?? Array.Empty<string>())
@@ -172,7 +196,8 @@ namespace SimulationFidelity
                 .GroupBy(item => item.path).ToDictionary(group => group.Key, group => group.Max(item => item.viewportCoverage));
             var observed = actual.graphicSamples.Where(item => item != null && !string.IsNullOrEmpty(item.path))
                 .GroupBy(item => item.path).ToDictionary(group => group.Key, group => group.Min(item => item.viewportCoverage));
-            var paths = approved.Keys.Union(observed.Keys).Union(reference.graphicsMissing ?? Array.Empty<string>()).Distinct().ToArray();
+            var paths = approvedOnly ? ApprovedGraphicPaths(reference) :
+                approved.Keys.Union(observed.Keys).Union(reference.graphicsMissing ?? Array.Empty<string>()).Distinct().ToArray();
             float sum = 0;
             foreach (string path in paths)
             {
@@ -183,7 +208,9 @@ namespace SimulationFidelity
                 rows.Add(new ReportObservation($"Canvas viewport coverage · {path} · {coverage:P1} actual / {expected:P1} required",
                     ratio < 1 ? "fail" : "pass"));
             }
-            return Mathf.Min(visibility, sum / Math.Max(1, paths.Length));
+            float credit = sum / Math.Max(1, paths.Length);
+            if (approvedOnly) rows.Insert(0, new ReportObservation($"Required Canvas graphics · {paths.Length} approved paths adjudicated", credit < 1 ? "fail" : "pass"));
+            return approvedOnly ? credit : Mathf.Min(visibility, credit);
         }
 
         public static bool TryCompareFrames(VisualOutputCapture reference, VisualOutputCapture actual, out float difference)
@@ -212,7 +239,7 @@ namespace SimulationFidelity
             return true;
         }
 
-        private static float CompareTextureInputs(VisualOutputCapture reference, VisualOutputCapture actual, List<ReportObservation> rows, out bool verified)
+        private static float CompareTextureInputs(VisualOutputCapture reference, VisualOutputCapture actual, List<ReportObservation> rows, bool approvedOnly, out bool verified)
         {
             verified = reference.textureInputs != null && actual.textureInputs != null && !reference.textureInventoryIncomplete && !actual.textureInventoryIncomplete;
             var approved = (reference.textureInputs ?? Array.Empty<VisualOutputCapture.TextureInput>())
@@ -221,7 +248,7 @@ namespace SimulationFidelity
             var compared = new List<(string key, float ratio, string dimensions)>();
             var observed = (actual.textureInputs ?? Array.Empty<VisualOutputCapture.TextureInput>()).Where(input => input != null && !string.IsNullOrEmpty(input.key))
                 .GroupBy(input => input.key).ToDictionary(group => group.Key, group => group.OrderBy(input => (long)input.width * input.height).First());
-            if (approved.Count == 0 && observed.Count > 0) verified = false;
+            if (!approvedOnly && approved.Count == 0 && observed.Count > 0) verified = false;
             foreach (var expected in approved.Values)
             {
                 if (observed.TryGetValue(expected.key, out var input) && input.width > 0 && input.height > 0)

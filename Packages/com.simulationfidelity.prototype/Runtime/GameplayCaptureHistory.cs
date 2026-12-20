@@ -20,10 +20,11 @@ namespace SimulationFidelity
                     GameplayProcedureTrace.Score(evidence, evidence.outcomes.Count);
                     attempt.evidenceJson = JsonUtility.ToJson(evidence);
                 }
-                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined); combined.revisionOf = copy.revisionOf; combined.revisionReason = copy.revisionReason; return combined;
+                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined); combined.scoringPolicy = MeasurementManifest.CurrentScoringModel; combined.revisionOf = copy.revisionOf; combined.revisionReason = copy.revisionReason; return combined;
             }
             foreach (var outcome in copy.outcomes) GameplayProcedureTrace.RescoreOccurrenceSummary(outcome);
             GameplayProcedureTrace.Score(copy, copy.outcomes.Count);
+            copy.scoringPolicy = MeasurementManifest.CurrentScoringModel;
             return copy;
         }
         // Explicit new configuration observation. Keeps execution evidence; original is archived by the caller.
@@ -37,12 +38,12 @@ namespace SimulationFidelity
             {
                 foreach(var attempt in copy.attempts)
                 {var evidence=JsonUtility.FromJson<GameplayProcedureTrace.Capture>(attempt.evidenceJson);Apply(evidence);attempt.evidenceJson=JsonUtility.ToJson(evidence);}
-                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined);copy=combined;
+                var combined=Combine(copy.attempts);CopyInteractionEvidence(copy,combined);combined.scoringPolicy=copy.scoringPolicy;copy=combined;
             }
             Apply(copy);return copy;
         }
         private static void CopyInteractionEvidence(GameplayProcedureTrace.Capture source,GameplayProcedureTrace.Capture target)
-        {target.testerInteractionObservations=source.testerInteractionObservations;target.testerInteractionRoutes=source.testerInteractionRoutes;target.missingTesterInteractionRoutes=source.missingTesterInteractionRoutes;}
+        {target.interactionApprovalJson=source.interactionApprovalJson;target.testerInteractionObservations=source.testerInteractionObservations;target.testerInteractionRoutes=source.testerInteractionRoutes;target.missingTesterInteractionRoutes=source.missingTesterInteractionRoutes;}
         public static GameplayProcedureTrace.Capture RecoverArchivedInteractionEvidence(GameplayProcedureTrace.Capture current,GameplayProcedureTrace.Capture archived)
         {
             var copy=JsonUtility.FromJson<GameplayProcedureTrace.Capture>(JsonUtility.ToJson(current));

@@ -37,6 +37,7 @@ namespace SimulationFidelity
             public MovementReplay[] testerInteractions;
             public InteractionEffect[] interactionEffects;
             public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
+            public string interactionApprovalJson;
             public ProcedureStep[] procedureSteps;
             public bool includeLegacyGeometryInventory;
             [SerializeField] private bool scoreVisualGeometry;
@@ -125,7 +126,8 @@ namespace SimulationFidelity
             SetProgress("Visual · waiting for the capture checkpoint and required UI");
             progress = null; // Keep the runner's progress overlay out of the measured image.
             yield return VisualOutputCapture.Measure(UnityEngine.SceneManagement.SceneManager.GetActiveScene(),
-                run.checklist.Graphics, "After Editor activation checks", output => run.renderedOutput = output,
+                run.result.UsesCurrentPolicy && !run.generateBaseline
+                    ? VisualOutputScore.ApprovedGraphicPaths(run.approvedOutput) : run.checklist.Graphics, "After Editor activation checks", output => run.renderedOutput = output,
                 run.visualCaptureDelaySeconds, run.visualUiTimeoutSeconds);
             SetProgress("Visual · collecting texture and scene inventory");
             try { run.visualEvidence = VisualEvidence.Collect(); }
@@ -142,7 +144,12 @@ namespace SimulationFidelity
                 Complete(run);
                 yield break;
             }
-            if (run.requiresPlayerCapture)
+            if (run.requiresPlayerCapture && run.result.UsesCurrentPolicy)
+            {
+                run.result.interaction = TesterInteractionCapture.Score(null, run.testerInteractionRoutes, requireCompleteEvidence: true);
+                run.result.interaction.observed = "Gameplay response requires a player replay on the selected target.";
+            }
+            else if (run.requiresPlayerCapture)
             {
                 var missingRoutes = MissingTargetInputRoutes(run.checklist.Interactions, run.interactionTarget, run.touchCandidate);
                 if (missingRoutes.Length > 0)
@@ -253,6 +260,8 @@ namespace SimulationFidelity
             if (gameplayAttempts.Count == 0) return;
             var report = GameplayCaptureHistory.Combine(gameplayAttempts);
             report.interruption = interruption;
+            report.scoringPolicy = MeasurementManifest.CurrentScoringModel;
+            report.interactionApprovalJson = activeGameplayRun.interactionApprovalJson;
             if(testerInteractionCapture!=null)
             {
                 report.testerInteractionObservations=testerInteractionCapture.Snapshot().Concat(interactionEffectCapture?.Snapshot()??Array.Empty<PlayerInputObservation>()).ToArray();
@@ -608,10 +617,11 @@ namespace SimulationFidelity
                         SetProgress($"Performance · sampling frame timing ({count}/{run.frameSamples})");
                 }, toleranceMs: run.timingToleranceMs);
             var rendered = RenderedGeometry.Score(RenderedGeometry.Summarize(renderedTriangles, renderedVertices),
-                run.renderedTriangleBudget, run.renderedVertexBudget);
+                run.renderedTriangleBudget, run.renderedVertexBudget, run.result.UsesCurrentPolicy);
             if (run.geometryWeight > 0)
                 run.result.performance = CombinePerformance(run.result.performance,
-                    rendered.HasScore ? rendered : run.geometryPerformance, run.geometryWeight, rendered.HasScore);
+                    rendered.HasScore || run.result.UsesCurrentPolicy ? rendered : run.geometryPerformance, run.geometryWeight,
+                    rendered.HasScore || run.result.UsesCurrentPolicy);
             else if (rendered.observations != null)
             {
                 var timingRows = new List<ReportObservation>(run.result.performance.observations ?? Array.Empty<ReportObservation>());
@@ -619,11 +629,15 @@ namespace SimulationFidelity
                     timingRows.Add(new ReportObservation(row.text, null));
                 run.result.performance.observations = timingRows.ToArray();
             }
+            if (run.result.UsesCurrentPolicy)
+                run.result.performance.evidenceConfidence = $"Editor Play Mode · {run.frameSamples} frame intervals · local workload window";
         }
 
         private IEnumerator MeasureInteractions(ProjectRun run)
         {
-            var replays = run.checklist.Interactions;
+            var replays = run.result.UsesCurrentPolicy ?
+                (run.testerInteractions ?? Array.Empty<MovementReplay>()).Concat(run.checklist.Interactions.Where(
+                    replay => replay?.expectation == ReplayExpectation.InputDelivery)).ToArray() : run.checklist.Interactions;
             var observations = new List<ReportObservation>();
             var inputEvidence = new List<ReportObservation>();
             var behaviourResults = new List<(MovementReplay replay, ScoredCheck evidence)>();
@@ -645,9 +659,17 @@ namespace SimulationFidelity
                 observations.Add(new ReportObservation(line, evidence.status));
                 yield return null;
             }
-            run.result.interaction=TesterInteractionCapture.Score(ReplayResponseRows(behaviourResults),behaviourResults.Select(item=>item.replay.GameplayRoute).ToArray());
-            if (run.interactionTarget != InteractionTargetKind.Default)
-                ApplyTargetInteraction(run.result.interaction, run.interactionTarget, run.touchCandidate, behaviourResults, observations);
+            if (run.result.UsesCurrentPolicy)
+                run.result.interaction = TesterInteractionCapture.Score(
+                    ReplayResponseRows(behaviourResults.Where(item => MatchesTarget(item.replay, run.interactionTarget))),
+                    run.testerInteractionRoutes, requireCompleteEvidence: true);
+            else
+            {
+                run.result.interaction = TesterInteractionCapture.Score(ReplayResponseRows(behaviourResults),
+                    behaviourResults.Select(item => item.replay.GameplayRoute).ToArray());
+                if (run.interactionTarget != InteractionTargetKind.Default)
+                    ApplyTargetInteraction(run.result.interaction, run.interactionTarget, run.touchCandidate, behaviourResults, observations);
+            }
             run.result.interaction.observations = (run.result.interaction.observations??Array.Empty<ReportObservation>()).Concat(observations).ToArray();
             run.inputObservations = inputEvidence.ToArray();
         }
@@ -773,7 +795,7 @@ namespace SimulationFidelity
         private static void MeasureVisual(ProjectRun run)
         {
             var check = VisualOutputScore.Evaluate(run.generateBaseline ? null : run.approvedOutput,
-                run.renderedOutput, run.requireMatchedFrame, run.rasterFloor);
+                run.renderedOutput, run.requireMatchedFrame, run.rasterFloor, run.result.UsesCurrentPolicy);
             var rows = new List<ReportObservation>(check.observations ?? Array.Empty<ReportObservation>());
             if (!run.generateBaseline && run.visualEvidence != null)
             {

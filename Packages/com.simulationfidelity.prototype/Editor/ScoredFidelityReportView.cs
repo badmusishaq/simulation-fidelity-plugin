@@ -33,14 +33,15 @@ namespace SimulationFidelity
             ScoredCheck performance, float[] weights, out float score)
         {
             score = 0;
-            if (weights?.Length != 4)
+            if (weights?.Length != 4 || weights.Any(weight => float.IsNaN(weight) || float.IsInfinity(weight) || weight < 0) ||
+                Mathf.Abs(weights.Sum() - 1) > .0001f)
                 return false;
             var checks = new[] { visual, interaction, procedural, performance };
             for (int i = 0; i < checks.Length; i++)
             {
                 if (weights[i] <= 0)
                     continue;
-                if (checks[i]?.HasScore != true)
+                if (checks[i]?.HasScore != true || float.IsNaN(checks[i].score) || float.IsInfinity(checks[i].score))
                     return false;
                 score += weights[i] * checks[i].score;
             }
@@ -53,27 +54,53 @@ namespace SimulationFidelity
             EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
             if (!string.IsNullOrEmpty(variant))
                 EditorGUILayout.LabelField("QA variant", variant);
-            EditorGUILayout.LabelField($"Unity {result.unity} · {result.graphics} · Editor Play Mode", EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField($"Unity {result.unity} · {result.graphics}", EditorStyles.wordWrappedLabel);
             EditorGUILayout.LabelField($"Report target {result.target}. Captured {FormatLocalReportTime(result.capturedUtc)} (local time).", EditorStyles.wordWrappedLabel);
             var checks = new[] { result.visual, result.interaction, result.procedural, result.performance };
-            bool pending = !TryWeightedScore(result.visual, result.interaction, result.procedural, result.performance, weights, out float total);
-            bool failed = checks.Any(check => IsFailure(check.status));
+            bool pending = !TryWeightedScore(result.visual, result.interaction, result.procedural, result.performance, weights, out float total)
+                || result.diagnosticOnly;
+            bool failed = checks.Any(check => IsFailure(check?.status));
             DrawObservation(failed ? "Checks · Needs attention" : pending ? "Checks · Evidence pending" : "Checks · All passed", failed);
-            EditorGUILayout.LabelField("XFAM score", weights == null || pending ? "Pending" : $"{total * 100:F2} / 100");
-            DrawReportText("XFAM covers the recorded checks. This total does not certify unassessed visual properties.", false);
+            if (result.UsesCurrentPolicy)
+            {
+                DrawReportText($"XFAM scoring policy {result.scoringPolicy}", false);
+                EditorGUILayout.LabelField("Quality against approved requirements", pending ? "Pending" : $"{total * 100:F2} / 100");
+                int required = weights?.Count(weight => weight > 0) ?? 0;
+                int complete = weights?.Length == checks.Length
+                    ? checks.Where((check, index) => weights[index] > 0 && check?.HasScore == true).Count() : 0;
+                DrawReportText($"Verification coverage · {complete}/{required} weighted dimensions complete", false);
+                if (result.diagnosticOnly)
+                    DrawReportText("Evidence confidence · diagnostic capture for this target", false);
+            }
+            else
+                EditorGUILayout.LabelField("XFAM score · legacy policy", pending ? "Pending" : $"{total * 100:F2} / 100");
             for (int i = 0; i < checks.Length; i++)
             {
                 string name=i==0&&checks[i]?.visualCoverage!=null?"Visual · automated checks":Dimensions[i];
-                string label = weights == null ? name : $"{name} ({weights[i]:P1} weight)";
-                if (checks[i].HasScore)
+                var check = checks[i] ?? new ScoredCheck("Capture the required evidence.");
+                bool hasWeights = weights?.Length == checks.Length;
+                string label = !hasWeights ? name : $"{name} ({weights[i]:P1} weight)";
+                if (check.HasScore)
                 {
-                    label += $" · {checks[i].score * 100:F2}/100";
-                    if (weights != null)
-                        label += $" · {weights[i] * checks[i].score * 100:F2}/{weights[i] * 100:F2} points";
+                    label += $" · {check.score * 100:F2}/100";
+                    if (hasWeights)
+                        label += $" · {weights[i] * check.score * 100:F2}/{weights[i] * 100:F2} points";
                 }
+                if (result.UsesCurrentPolicy && !check.HasScore) label += " · Pending";
                 int dimension = i;
-                DrawReportDetails(title, Dimensions[i], label, checks[i], () => drawEvidence?.Invoke(dimension));
+                if (result.UsesCurrentPolicy) DrawEvidenceSummary(check, Dimensions[i]);
+                DrawReportDetails(title, Dimensions[i], label, check, () => drawEvidence?.Invoke(dimension));
             }
+        }
+
+        private void DrawEvidenceSummary(ScoredCheck check, string dimension)
+        {
+            string coverage = check?.verificationCoverage ?? (check?.HasScore == true
+                ? "Required checks complete" : "Required evidence incomplete");
+            string confidence = check?.evidenceConfidence ?? (check?.HasScore == true
+                ? "Measured in the recorded capture" : "No complete qualifying evidence");
+            DrawReportText($"{dimension} verification coverage · {coverage}", false);
+            DrawReportText($"{dimension} evidence confidence · {confidence}", false);
         }
 
         private void DrawReportDetails(string report, string dimension, string heading, CheckResult check, Action drawEvidence = null)

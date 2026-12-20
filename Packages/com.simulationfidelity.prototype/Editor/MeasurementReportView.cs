@@ -46,7 +46,7 @@ namespace SimulationFidelity
                 }));
             manifest.measurementUtc = report.timestamp;
             manifest.savedUtc = DateTime.UtcNow.ToString("O");
-            manifest.scoringModel = MeasurementManifest.CurrentScoringModel;
+            if (report.measurementManifest == null) manifest.scoringModel = MeasurementManifest.LegacyScoringModel;
             manifest.unity = report.unity;
             manifest.buildGuid = report.buildGuid;
             manifest.gameplayUtc = report.gameplayProcedure?.capturedUtc;
@@ -72,12 +72,13 @@ namespace SimulationFidelity
         {
             public bool matchedFrame;
             public float rasterFloor;
+            public string interactionApprovalJson;
         }
 
         private void DrawArchivedMeasurements(StoredFidelityReports record)
         {
             if (record.savedScores != null)
-                DrawSceneResult(record.savedScores, record.manifest.weights, "Saved device XFAM results", null);
+                DrawSceneResult(record.savedScores, record.manifest.weights?.Select(weight => weight / 100).ToArray(), "Saved device XFAM results", null);
             if (record.reportKind != "Render scale") return;
             var run = JsonUtility.FromJson<RenderScaleRun>(record.evidenceJson);
             DrawReportText(run.recommendation > 0 ? $"Recommended scale {run.recommendation}%"

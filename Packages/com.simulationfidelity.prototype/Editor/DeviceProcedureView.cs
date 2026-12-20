@@ -23,7 +23,9 @@ namespace SimulationFidelity
             if (capture == null) { pending.observed = "No gameplay outcome capture. Activation milestones are diagnostics and cannot substitute for Procedural Fidelity."; return pending; }
             if (string.IsNullOrEmpty(report.procedureDefinition) || capture.procedureDefinition != report.procedureDefinition || capture.scene != report.scenePath || capture.editorTarget != report.platform)
             { pending.observed = "Player gameplay evidence does not match its exported procedure snapshot or scene."; return pending; }
-            return GameplayCaptureHistory.Recalculate(capture).procedural;
+            var evaluated = GameplayCaptureHistory.Recalculate(capture);
+            return report.measurementManifest?.scoringModel == MeasurementManifest.CurrentScoringModel
+                ? evaluated.approvedQuality : evaluated.procedural;
         }
         private async void RunDesktopGameplayCapture(string target)
         {

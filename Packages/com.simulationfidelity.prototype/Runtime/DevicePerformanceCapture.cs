@@ -306,6 +306,7 @@ namespace SimulationFidelity
         private void SaveGameplayCapture(GameplayProcedureTrace.Capture capture)
         {
             if (lastReport == null || string.IsNullOrEmpty(reportPath)) throw new InvalidOperationException("Wait for companion measurements before finishing gameplay capture.");
+            capture.scoringPolicy = settings.measurementManifest?.scoringModel;
             lastReport.gameplayProcedure = capture;
             lastReport.testerLedInteractions=true;
             lastReport.requiredInteractionRoutes=settings.requiredInteractionRoutes;

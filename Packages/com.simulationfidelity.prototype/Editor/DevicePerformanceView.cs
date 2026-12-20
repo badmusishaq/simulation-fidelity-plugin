@@ -201,8 +201,9 @@ namespace SimulationFidelity
             var profile = projectProfile;
             if (profile == null || profile.scene == null || profile.geometryBenchmark == null)
                 throw new InvalidOperationException("Select a profile with a saved scene.");
-            if((profile.checklist?.Interactions??Array.Empty<MovementReplay>()).Any(check=>check!=null&&!check.ValidResponseTiming) ||
-                (profile.interactionEffects??Array.Empty<InteractionEffect>()).Any(effect=>effect?.binding!=null&&!effect.binding.ValidResponseTiming))
+            var approvedInteractions = profile.ApprovedInteractions;
+            if (approvedInteractions.replays.Any(check => !check.ValidResponseTiming) ||
+                approvedInteractions.effects.Any(effect => effect.binding != null && !effect.binding.ValidResponseTiming))
                 throw new InvalidOperationException("Interaction timing requires a positive full-credit budget, a larger reject deadline, and positive hold duration and speed threshold. Review the profile interaction checks.");
             if (!Finite(profile.geometryPerformanceWeight) || profile.geometryPerformanceWeight < 0 || profile.geometryPerformanceWeight > 100 ||
                 !Finite(profile.maximumMissPercent) || profile.maximumMissPercent < 0 || !Finite(profile.zeroScoreMissPercent) ||
@@ -238,7 +239,8 @@ namespace SimulationFidelity
             settings.targetFps = profile.targetHz;
             settings.timingToleranceMs = profile.timingToleranceMs;
             settings.frameSamples = profile.frameSamples;
-            settings.graphicPaths = profile.checklist?.Graphics;
+            var visualReference = profile.ResolveVisualReference(settings.intendedPlatform);
+            settings.graphicPaths = visualReference == null ? profile.checklist?.Graphics : VisualOutputScore.ApprovedGraphicPaths(visualReference);
             settings.visualCaptureDelaySeconds = profile.visualCaptureDelaySeconds;
             settings.visualUiTimeoutSeconds = profile.visualUiTimeoutSeconds;
             settings.milestones = profile.checklist?.milestones;
@@ -247,8 +249,8 @@ namespace SimulationFidelity
             bool touchCandidate = (interactionTarget == InteractionTargetKind.Touch || interactionTarget == InteractionTargetKind.TouchOrController) &&
                 TargetInputCoverage.HasTouchCandidate(profile.scene);
             settings.missingTargetInputRoutes = ProjectTimingProbe.MissingTargetInputRoutes(
-                profile.checklist?.Interactions ?? Array.Empty<MovementReplay>(), interactionTarget, touchCandidate);
-            settings.playerInteractions = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
+                approvedInteractions.replays, interactionTarget, touchCandidate);
+            settings.playerInteractions = approvedInteractions.replays
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery &&
                     (replay.backend == ReplayBackend.InputSystem || prepareGameplayProcedures && replay.backend == ReplayBackend.WindowsKeyboard) && ProjectTimingProbe.MatchesTarget(replay, interactionTarget) &&
                     replay.HasSupportedInputSyntax && Positive(replay.holdSeconds) && Positive(replay.minimumDistance) &&
@@ -263,16 +265,16 @@ namespace SimulationFidelity
                 settings: JsonUtility.ToJson(new DeviceScoringSettings
                 {
                     matchedFrame = profile.requireMatchedVisualFrame,
-                    rasterFloor = profile.ResolveVisualRasterFloor(settings.intendedPlatform)
+                    rasterFloor = profile.ResolveVisualRasterFloor(settings.intendedPlatform),
+                    interactionApprovalJson = JsonUtility.ToJson(approvedInteractions)
                 }));
             settings.measurementManifest.sceneDependencyHash = AssetDatabase.GetAssetDependencyHash(settings.scenePath).ToString();
             settings.xfamWeights = new[] { profile.weights.x,profile.weights.y,profile.weights.z,profile.weights.w };
             settings.testerLedProcedures = prepareGameplayProcedures;
-            settings.interactionEffects=profile.interactionEffects;
-            settings.requiredInteractionRoutes=(profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
-                .Where(replay=>replay!=null && replay.expectation!=ReplayExpectation.InputDelivery).Select(replay=>replay.GameplayRoute)
-                .Concat((profile.interactionEffects??Array.Empty<InteractionEffect>()).SelectMany(effect=>effect.RequiredRoutes)).Distinct(StringComparer.Ordinal).ToArray();
-            settings.unverifiedTargetInputRoutes = (profile.checklist?.Interactions ?? Array.Empty<MovementReplay>())
+            settings.interactionEffects = approvedInteractions.effects;
+            settings.requiredInteractionRoutes = approvedInteractions.Routes;
+            settings.missingTargetInputRoutes = settings.missingTargetInputRoutes.Intersect(settings.requiredInteractionRoutes).ToArray();
+            settings.unverifiedTargetInputRoutes = approvedInteractions.replays
                 .Where(replay => replay != null && replay.expectation != ReplayExpectation.InputDelivery)
                 .Select(replay => replay.GameplayRoute).Distinct(StringComparer.Ordinal)
                 .Except(settings.playerInteractions.Select(replay => replay.GameplayRoute), StringComparer.Ordinal)
@@ -348,7 +350,9 @@ namespace SimulationFidelity
             int overPacingBudget = report.timingToleranceMs > 0 ? report.overPacingBudget : report.overBudget;
             float missed = (float)overPacingBudget / report.frames;
             float timing = FrameTimingProbe.ScoreMissRate(missed, report.passingMissRate, report.zeroScoreMissRate);
-            var renderedGeometry = RenderedGeometry.Score(report.renderedGeometry, report.renderedTriangleBudget, report.renderedVertexBudget);
+            var manifest = report.measurementManifest;
+            bool currentPolicy = manifest?.scoringModel == MeasurementManifest.CurrentScoringModel;
+            var renderedGeometry = RenderedGeometry.Score(report.renderedGeometry, report.renderedTriangleBudget, report.renderedVertexBudget, currentPolicy);
             bool measuredGeometry = renderedGeometry.HasScore;
             float geometryScore = measuredGeometry ? renderedGeometry.score : report.geometryScore;
             string geometryStatus = measuredGeometry ? renderedGeometry.status : report.geometryStatus;
@@ -356,17 +360,17 @@ namespace SimulationFidelity
             bool geometryReady = report.geometryWeight == 0 || (measuredGeometry &&
                 (report.renderedTriangleBudget <= 0 || report.renderedGeometry.triangleSamples > 0) &&
                 (report.renderedVertexBudget <= 0 || report.renderedGeometry.vertexSamples > 0));
-            var manifest = report.measurementManifest;
             var settings = manifest == null ? null : JsonUtility.FromJson<DeviceScoringSettings>(manifest.settingsJson);
             var reference = manifest == null ? profile.ResolveVisualReference(report.intendedPlatform) :
                 string.IsNullOrEmpty(manifest.referenceJson) ? null : JsonUtility.FromJson<VisualOutputCapture>(manifest.referenceJson);
             var visual = VisualOutputScore.Evaluate(reference, report.visualOutput,
                 settings?.matchedFrame ?? profile.requireMatchedVisualFrame,
-                settings?.rasterFloor ?? profile.ResolveVisualRasterFloor(report.intendedPlatform));
+                settings?.rasterFloor ?? profile.ResolveVisualRasterFloor(report.intendedPlatform), currentPolicy);
             if (!targetMatches)
             {
                 visual.status = "untested";
                 visual.observed = "Captured platform differs from the requested platform.";
+                visual.evidenceConfidence = "Diagnostic capture from a different platform";
             }
             var performance = new ScoredCheck("Frame pacing and rendered work fit the selected target budgets.");
             bool performanceFailed = (report.geometryWeight < 1 && missed > report.passingMissRate) ||
@@ -374,6 +378,13 @@ namespace SimulationFidelity
             if (targetMatches && !report.emulatorDetected && geometryReady)
                 performance.Record(!performanceFailed, timing * (1 - report.geometryWeight) + geometryScore * report.geometryWeight,
                     "Measured on the matching device.");
+            if (currentPolicy)
+            {
+                performance.verificationCoverage = performance.HasScore ? "Required pacing and geometry checks complete" :
+                    "Required target-device evidence incomplete";
+                performance.evidenceConfidence = targetMatches && !report.emulatorDetected ?
+                    $"Physical device capture · {report.frames} frame intervals · measured workload window" : "Diagnostic capture";
+            }
             performance.observations = new[]
             {
                 new ReportObservation($"Frame intervals · {overPacingBudget}/{report.frames} over {1000 / report.targetFps + report.timingToleranceMs:F2} ms · " +
@@ -384,7 +395,8 @@ namespace SimulationFidelity
             };
             if (report.geometryWeight <= 0)
                 performance.observations = performance.observations.Take(1).ToArray();
-            var procedure = SharedPlayerProcedure(report);
+            var procedure = currentPolicy && !targetMatches
+                ? new ScoredCheck("Approved gameplay requirements are observed on the requested platform.") : SharedPlayerProcedure(report);
             var interaction = new ScoredCheck("Required input reaches a gameplay response on the selected target.");
             interaction.observed = "No compatible configured player gameplay response has been verified.";
             if (targetMatches && report.missingTargetInputRoutes != null && report.missingTargetInputRoutes.Length > 0)
@@ -409,9 +421,11 @@ namespace SimulationFidelity
                 interaction.observations = (interaction.observations ?? Array.Empty<ReportObservation>()).Concat(
                     report.unverifiedTargetInputRoutes.Select(route =>
                         new ReportObservation($"Needs a compatible runnable gameplay replay · {route}", "untested"))).ToArray();
-            if(targetMatches && (report.testerLedInteractions || report.requiredInteractionRoutes?.Length>0))
+            if(targetMatches && (currentPolicy || report.testerLedInteractions || report.requiredInteractionRoutes?.Length>0))
                 interaction=TesterInteractionCapture.ScorePlayer(report);
-            return new ScoredFidelityReport { visual = visual, interaction = interaction, procedural = procedure,
+            return new ScoredFidelityReport { scoringPolicy = manifest?.scoringModel,
+                diagnosticOnly = report.emulatorDetected || !targetMatches,
+                visual = visual, interaction = interaction, procedural = procedure,
                 performance = performance, capturedUtc = report.timestamp, target = report.platform, unity = report.unity, graphics = report.graphicsApi };
         }
 
@@ -443,13 +457,10 @@ namespace SimulationFidelity
             bool targetMatches = MatchesDevicePlatform(report.intendedPlatform, report.platform);
             var record = ReadOrArchiveDevice(projectProfile, report, data);
             var scores = record.savedScores;
+            scores.diagnosticOnly |= report.emulatorDetected || !targetMatches;
             var weights = record.manifest.weights;
-            var visual = scores.visual;
-            var interaction = scores.interaction;
-            var procedure = scores.procedural;
-            var performance = scores.performance;
             var renderedGeometry = RenderedGeometry.Score(report.renderedGeometry, report.renderedTriangleBudget, report.renderedVertexBudget);
-            DrawPlayerXfam(new Vector4(weights[0], weights[1], weights[2], weights[3]), report, visual, interaction, procedure, performance, dimension =>
+            DrawSceneResult(scores, weights?.Select(weight => weight / 100).ToArray(), "Player XFAM results", dimension =>
             {
                 if (dimension == 0)
                 {
@@ -546,39 +557,6 @@ namespace SimulationFidelity
             var area = GUILayoutUtility.GetRect(110, 110);
             Rect image = new Rect(area.x, area.y, Mathf.Min(area.width, 110 * aspect), area.height);
             GUI.DrawTexture(image, playerVisualThumbnail, ScaleMode.StretchToFill);
-        }
-
-        private void DrawPlayerXfam(Vector4 weights, DevicePerformanceCapture.Report report,
-            ScoredCheck visual, ScoredCheck interaction, ScoredCheck procedure, ScoredCheck performance, Action<int> drawEvidence)
-        {
-            if (!XfamWeightPresets.IsValid(weights))
-            {
-                XfamWeightPresets.DrawTotalWarning(weights);
-                return;
-            }
-
-            var checks = new[] { visual, interaction, procedure, performance };
-            float earned = 0, covered = 0;
-            for (int i = 0; i < checks.Length; i++)
-            {
-                if (!checks[i].HasScore)
-                    continue;
-                earned += weights[i] * checks[i].score;
-                covered += weights[i];
-            }
-            bool complete = Mathf.Abs(covered - 100) < .0001f && !report.emulatorDetected;
-            EditorGUILayout.LabelField(report.emulatorDetected ? "Emulator evidence" : "Target device XFAM",
-                complete ? $"{earned:F2}/100" : $"Pending · {earned:F2} earned of {covered:F2} verified weight points");
-            DrawReportText("XFAM includes the automated visual subset; perceptual visual assessment is outside this numeric total.",false);
-            for (int i = 0; i < checks.Length; i++)
-            {
-                var check = checks[i];
-                string value = check.HasScore ? $"{check.score * 100:F2}/100 · {weights[i] * check.score:F2}/{weights[i]:F2} points" : "Pending";
-                int dimension = i;
-                string name=i==0?"Visual · automated checks":Dimensions[i];
-                DrawReportDetails($"Player {report.timestamp}", Dimensions[i], $"{name} ({weights[i]:F1}% weight) · {value}", check,
-                    () => drawEvidence(dimension));
-            }
         }
 
         private static string FormatApplicationTarget(DevicePerformanceCapture.Report report) =>

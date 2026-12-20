@@ -48,13 +48,15 @@ namespace SimulationFidelity
             string.IsNullOrWhiteSpace(outcome.acceptanceCriteria) ? null : (outcome.assessments ?? new List<TesterAssessment>())
             .Where(ValidAssessment).OrderBy(item => item.credit).FirstOrDefault();
         public static string Verdict(OutcomeResult outcome, int version = CurrentProcedureScoringVersion) =>
-            IsAutomated(outcome, version) || RequiresApprovedVerdict(outcome, version) ?
-                AutomaticVerdict(outcome, version) : EffectiveAssessment(outcome)?.verdict ?? "untested";
+            IsAutomated(outcome, version) ? AutomaticVerdict(outcome, version) :
+            RequiresApprovedVerdict(outcome, version) ? ApprovedAssessment(outcome)?.verdict ?? "untested" :
+            EffectiveAssessment(outcome)?.verdict ?? "untested";
         public static float ExecutionCredit(OutcomeResult outcome) => Verdict(outcome) == "pass" ? 1 :
             Verdict(outcome) == "partial" ? EffectiveAssessment(outcome).credit : 0;
         public static string EvidenceLabel(OutcomeResult outcome, int version = CurrentProcedureScoringVersion) =>
             version >= 3 && HasVerifiedRequirement(outcome) ? "Automated · approved design requirement used for score" :
-            RequiresApprovedVerdict(outcome, version) ? "Approved design requirement unverified · 0 execution credit" :
+            RequiresApprovedVerdict(outcome, version) ? ApprovedAssessment(outcome) != null ?
+                "Tester assessed · approved design requirement" : "Approved design requirement unverified" :
             IsAutomated(outcome, version) ?
             outcome.tracking == TrackingMode.NoCode ? "Automated · user-configured no-code check" : "Automated · discovered adapter" :
             EffectiveAssessment(outcome) != null ? "Tester assessed · manual evidence" : "Untested · no verified evidence";
@@ -63,12 +65,80 @@ namespace SimulationFidelity
             int version = report.proceduralScoringVersion;
             int automated = report.outcomes.Count(item => IsAutomated(item, version));
             int manual = report.outcomes.Count(item => !IsAutomated(item, version) &&
-                !RequiresApprovedVerdict(item, version) && EffectiveAssessment(item) != null);
+                (RequiresApprovedVerdict(item, version) ? ApprovedAssessment(item) : EffectiveAssessment(item)) != null);
             return (automated, manual, report.outcomes.Count - automated - manual);
         }
 
         public static (int approved, int verified) ApprovedRequirementCoverage(Capture capture) =>
-            (capture.outcomes.Count(item => item.approvedRequirement?.IsApproved == true), capture.outcomes.Count(HasVerifiedRequirement));
+            (capture.outcomes.Count(item => item.approvedRequirement?.IsApproved == true),
+                capture.outcomes.Count(item => HasVerifiedRequirement(item) || ApprovedAssessment(item) != null));
+
+        private static TesterAssessment ApprovedAssessment(OutcomeResult outcome) =>
+            !HasVerifiedRequirement(outcome) && outcome.approvedRequirement?.IsApproved == true && outcome.approvedRequirement.useConfiguredVerification
+                ? EffectiveAssessment(outcome) : null;
+
+        [Serializable]
+        private sealed class ProcedureSnapshot
+        {
+            public OutcomeCheck[] checks;
+        }
+
+        public static bool SameApprovedRequirements(string first, string second)
+        {
+            if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second)) return false;
+            string[] ApprovedChecks(string json) => (JsonUtility.FromJson<ProcedureSnapshot>(json)?.checks ?? Array.Empty<OutcomeCheck>())
+                .Where(item => item?.approvedRequirement?.IsApproved == true).Select(item => JsonUtility.ToJson(item))
+                .OrderBy(snapshot => snapshot, StringComparer.Ordinal).ToArray();
+            try { return ApprovedChecks(first).SequenceEqual(ApprovedChecks(second)); }
+            catch (ArgumentException) { return false; }
+        }
+
+        public sealed partial class Capture
+        {
+            public bool UsesCurrentPolicy => scoringPolicy == MeasurementManifest.CurrentScoringModel;
+
+            public ScoredCheck QualityFor(bool currentPolicy) => currentPolicy
+                ? approvedQuality ?? ScoreApprovedRequirements(this) : procedural;
+
+            public ScoredCheck ScoreInteraction(bool currentPolicy) => TesterInteractionCapture.Score(
+                testerInteractionObservations, currentPolicy && string.IsNullOrEmpty(interactionApprovalJson) ? null : testerInteractionRoutes,
+                missingTesterInteractionRoutes, currentPolicy);
+
+#if UNITY_EDITOR
+            public bool CanCombineInteraction(ProjectTimingProbe.ProjectRun run) => testerInteractionObservations != null &&
+                (run?.result?.UsesCurrentPolicy != true || !string.IsNullOrEmpty(interactionApprovalJson) &&
+                    interactionApprovalJson == run.interactionApprovalJson);
+#endif
+        }
+
+        private static ScoredCheck ScoreApprovedRequirements(Capture capture)
+        {
+            var approved = capture.outcomes.Where(item => item.approvedRequirement?.IsApproved == true).ToArray();
+            var assessments = approved.Select(item => (requirement: item, manual: ApprovedAssessment(item))).ToArray();
+            int automated = approved.Count(HasVerifiedRequirement);
+            int manual = assessments.Count(item => item.manual != null);
+            int reviewed = automated + manual;
+            float credit = approved.Count(item => item.requirementVerdict == "pass") +
+                assessments.Where(item => item.manual != null).Sum(item => item.manual.credit);
+            var discovery = Coverage(capture);
+            var result = new ScoredCheck("Approved gameplay requirements produce their specified outcomes.")
+            {
+                observed = approved.Length == 0 ? "Approve gameplay requirements before scoring." :
+                    "At least one approved gameplay requirement still needs a verdict.",
+                verificationCoverage = $"{reviewed}/{approved.Length} approved requirements adjudicated · " +
+                    $"{discovery.automated + discovery.manual}/{capture.outcomes.Count} tracked outcomes assessed",
+                evidenceConfidence = reviewed == 0 ? "No qualifying requirement evidence" :
+                    $"{automated} automated predicate verdict(s) · {manual} named tester assessment(s)",
+                observations = assessments.Select(item => new ReportObservation(
+                    $"{item.requirement.description} · {item.requirement.approvedRequirement.criteria} · " +
+                    (item.manual == null ? item.requirement.requirementEvidence : $"{item.manual.tester} · {item.manual.notes}"),
+                    item.manual?.verdict ?? Verdict(item.requirement))).ToArray()
+            };
+            if (approved.Length > 0 && reviewed == approved.Length)
+                result.Record(credit == approved.Length, credit / approved.Length,
+                    $"{credit:G}/{approved.Length} credit across approved gameplay requirements.");
+            return result;
+        }
 
         // Returns a new session; never modifies automatic verdicts, original attempt snapshots or project assets.
         public static Capture Assess(Capture capture, int attemptNumber, int outcomeIndex, string tester,
@@ -93,6 +163,11 @@ namespace SimulationFidelity
             attempt.evidenceJson = JsonUtility.ToJson(attemptReport);
             var result = GameplayCaptureHistory.Combine(copy.attempts);
             result.interruption = capture.interruption;
+            result.scoringPolicy = capture.scoringPolicy;
+            result.interactionApprovalJson = copy.interactionApprovalJson;
+            result.testerInteractionObservations = copy.testerInteractionObservations;
+            result.testerInteractionRoutes = copy.testerInteractionRoutes;
+            result.missingTesterInteractionRoutes = copy.missingTesterInteractionRoutes;
             return result;
         }
 

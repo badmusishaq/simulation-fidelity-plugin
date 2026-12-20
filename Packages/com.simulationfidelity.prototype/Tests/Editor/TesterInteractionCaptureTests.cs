@@ -9,6 +9,21 @@ namespace SimulationFidelity.Tests
 {
     public sealed class TesterInteractionCaptureTests
     {
+        [Test]
+        public void CurrentPolicyIgnoresOtherRoutesAndLeavesMissingApprovalsPending()
+        {
+            var rows = new[]
+            {
+                new PlayerInputObservation { route = "move", status = "pass", score = 1 },
+                new PlayerInputObservation { route = "inferred", status = "fail", score = 0 }
+            };
+            var complete = TesterInteractionCapture.Score(rows, new[] { "move" }, requireCompleteEvidence: true);
+            Assert.That(complete.score, Is.EqualTo(1));
+            var pending = TesterInteractionCapture.Score(rows, new[] { "move", "jump" }, requireCompleteEvidence: true);
+            Assert.That(pending.HasScore, Is.False);
+            Assert.That(pending.verificationCoverage, Does.Contain("1/2"));
+        }
+
         [Test] public void AlternativeBindingCountCannotOverweightLogicalRoute()
         {
             var rows=new[]{new PlayerInputObservation {route="look",status="pass",score=1},

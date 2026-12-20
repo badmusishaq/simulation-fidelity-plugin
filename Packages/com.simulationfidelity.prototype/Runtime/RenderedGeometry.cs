@@ -26,7 +26,7 @@ namespace SimulationFidelity
             values.Count == 0 ? 0 : values[(int)Math.Ceiling(values.Count * percentile) - 1];
 
 #if UNITY_EDITOR
-        public static ScoredCheck Score(RenderedGeometry samples, long triangleBudget, long vertexBudget)
+        public static ScoredCheck Score(RenderedGeometry samples, long triangleBudget, long vertexBudget, bool requireCompleteEvidence = false)
         {
             var result = new ScoredCheck("Rendered geometry fits the selected frame-counter budgets.");
             if (samples == null)
@@ -40,7 +40,8 @@ namespace SimulationFidelity
             Add("Vertices p95", samples.verticesP95, vertexBudget, samples.vertexSamples, .85, 1, 25);
             Add("Vertices peak", samples.verticesPeak, vertexBudget, samples.vertexSamples, 1.10, 1.25, 15);
             result.observations = rows.ToArray();
-            if (weight == 0)
+            int requiredWeight = (triangleBudget > 0 ? 60 : 0) + (vertexBudget > 0 ? 40 : 0);
+            if (weight == 0 || requireCompleteEvidence && weight != requiredWeight)
             {
                 result.observed = "Rendered geometry needs a budget and available frame counters.";
                 return result;

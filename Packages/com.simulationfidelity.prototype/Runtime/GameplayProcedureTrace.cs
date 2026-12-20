@@ -30,14 +30,15 @@ namespace SimulationFidelity
         internal readonly Capture report = new Capture();
 
         [Serializable]
-        public sealed class Capture
+        public sealed partial class Capture
         {
             public PlayerInputObservation[] testerInteractionObservations;
             public string[] testerInteractionRoutes, missingTesterInteractionRoutes;
-            public string scene, capturedUtc, sceneDependencyHash;
+            public string interactionApprovalJson;
+            public string scene, capturedUtc, sceneDependencyHash, scoringPolicy;
             public string interruption;
             public string replayStatus, replayDetail, editorTarget, procedureDefinition;
-            public ScoredCheck procedural;
+            public ScoredCheck procedural, approvedQuality;
             public int proceduralScoringVersion;
             public string configurationRefreshedUtc,configurationSource,revisionOf,revisionReason;
             public int orderViolations, timeouts, runtimeErrors;
@@ -593,6 +594,11 @@ namespace SimulationFidelity
                 if (check.approvedRequirement?.IsApproved != true) continue;
                 outcome.requirementVerdict = "untested";
                 outcome.requirementEvidence = "Approved design requirement has no independent automated comparison.";
+                if (check.approvedRequirement.useConfiguredVerification && check.tracking == TrackingMode.NoCode && check.expectationReviewed)
+                {
+                    outcome.requirementVerdict = outcome.status;
+                    outcome.requirementEvidence = outcome.detail;
+                }
                 if (repetitions.TryGetValue(check, out var repetition) && repetition.requirementTracker != null)
                 {
                     outcome.requirementVerdict = repetition.requirementTracker.Status;
@@ -623,6 +629,7 @@ namespace SimulationFidelity
         internal static void Score(Capture report, int count)
         {
             report.proceduralScoringVersion = CurrentProcedureScoringVersion;
+            report.approvedQuality = ScoreApprovedRequirements(report);
             var result = report.procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce their expected outcomes.");
             if (count == 0)
                 return;
