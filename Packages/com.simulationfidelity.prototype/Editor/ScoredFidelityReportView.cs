@@ -64,7 +64,8 @@ namespace SimulationFidelity
             if (result.UsesCurrentPolicy)
             {
                 DrawReportText($"XFAM scoring policy {result.scoringPolicy}", false);
-                EditorGUILayout.LabelField("Quality against approved requirements", pending ? "Pending" : $"{total * 100:F2} / 100");
+                string quality = pending ? "Pending" : $"{total * 100:F2} / 100";
+                DrawReportText($"Quality against approved requirements · {quality}", false, heading: true);
                 int required = weights?.Count(weight => weight > 0) ?? 0;
                 int complete = weights?.Length == checks.Length
                     ? checks.Where((check, index) => weights[index] > 0 && check?.HasScore == true).Count() : 0;
@@ -95,10 +96,14 @@ namespace SimulationFidelity
 
         private void DrawEvidenceSummary(ScoredCheck check, string dimension)
         {
-            string coverage = check?.verificationCoverage ?? (check?.HasScore == true
-                ? "Required checks complete" : "Required evidence incomplete");
-            string confidence = check?.evidenceConfidence ?? (check?.HasScore == true
-                ? "Measured in the recorded capture" : "No complete qualifying evidence");
+            bool complete = check?.HasScore == true;
+            string coverage = check?.verificationCoverage;
+            if (string.IsNullOrWhiteSpace(coverage))
+                coverage = complete ? "Required checks complete" : "Required evidence incomplete";
+
+            string confidence = check?.evidenceConfidence;
+            if (string.IsNullOrWhiteSpace(confidence))
+                confidence = complete ? "Measured in the recorded capture" : "No complete qualifying evidence";
             DrawReportText($"{dimension} verification coverage · {coverage}", false);
             DrawReportText($"{dimension} evidence confidence · {confidence}", false);
         }
