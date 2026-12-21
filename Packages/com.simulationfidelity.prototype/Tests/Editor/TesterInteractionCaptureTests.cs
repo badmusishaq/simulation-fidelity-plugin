@@ -9,6 +9,19 @@ namespace SimulationFidelity.Tests
 {
     public sealed class TesterInteractionCaptureTests
     {
+        [TestCase(UnityEngine.RuntimePlatform.OSXEditor)]
+        [TestCase(UnityEngine.RuntimePlatform.LinuxEditor)]
+        public void NonWindowsEditorBlocksOnlyNativeReplayBackends(UnityEngine.RuntimePlatform platform)
+        {
+            foreach (var backend in new[] { ReplayBackend.WindowsKeyboard, ReplayBackend.WindowsMouse })
+                Assert.That(ProjectTimingProbe.ReplayPlatformLimitation(backend, platform),
+                    Does.Contain("Windows Editor").And.Contain("Input System").And.Contain("pending"));
+
+            Assert.That(ProjectTimingProbe.ReplayPlatformLimitation(ReplayBackend.InputSystem, platform), Is.Null);
+            Assert.That(ProjectTimingProbe.ReplayPlatformLimitation(ReplayBackend.WindowsKeyboard,
+                UnityEngine.RuntimePlatform.WindowsEditor), Is.Null);
+        }
+
         [Test]
         public void CurrentPolicyIgnoresOtherRoutesAndLeavesMissingApprovalsPending()
         {

@@ -64,6 +64,8 @@ namespace SimulationFidelity
                 }
                 else
                 {
+                    if (!ProjectTimingProbe.SupportsNativeReplay(Application.platform))
+                        EditorGUILayout.HelpBox(ProjectTimingProbe.NativeReplayGuidance, MessageType.Info);
                     using (new EditorGUI.DisabledScope(!validWeights || projectProfile.scene == null))
                         if (GUILayout.Button("Run project profile"))
                             RunProjectProfile(target);
@@ -286,9 +288,10 @@ namespace SimulationFidelity
             bool valid = procedureSteps.Count > 0 && procedureSteps.All(step => step.Valid);
             if (procedureSteps.Count > 0 && !valid)
                 EditorGUILayout.HelpBox("Complete each step. Durations must be 0.05–120 seconds, mouse deltas within ±1000, and arrival radii 0.1–10.", MessageType.Warning);
-            if (Application.platform != RuntimePlatform.WindowsEditor)
+            bool nativeReplayAvailable = ProjectTimingProbe.SupportsNativeReplay(Application.platform);
+            if (!nativeReplayAvailable)
                 EditorGUILayout.HelpBox("Keyboard and mouse sequence replay requires the Windows Editor.", MessageType.Info);
-            using (new EditorGUI.DisabledScope(!valid || projectProfile.scene == null || Application.platform != RuntimePlatform.WindowsEditor))
+            using (new EditorGUI.DisabledScope(!valid || projectProfile.scene == null || !nativeReplayAvailable))
                 if (GUILayout.Button("Run gameplay sequence"))
                     StartGameplayProcedureCapture(target, procedureSteps.ToArray());
         }

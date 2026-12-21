@@ -12,6 +12,15 @@ namespace SimulationFidelity
         public const string ProjectRunKey = "SimulationFidelity.ProjectRun";
         public const string ProjectResultKey = "SimulationFidelity.ProjectResult";
         public const string ProgressKey = "SimulationFidelity.ProjectProgress";
+        public const string NativeReplayGuidance = "Legacy keyboard and mouse replay requires the Windows Editor. " +
+            "On macOS and Linux, use Unity Input System virtual-device replay with a supported binding such as <Gamepad>/buttonSouth. " +
+            "Required legacy checks without other qualifying evidence stay pending.";
+
+        public static bool SupportsNativeReplay(RuntimePlatform platform) => platform == RuntimePlatform.WindowsEditor;
+
+        internal static string ReplayPlatformLimitation(ReplayBackend backend, RuntimePlatform platform) =>
+            (backend == ReplayBackend.WindowsKeyboard || backend == ReplayBackend.WindowsMouse) && !SupportsNativeReplay(platform)
+                ? NativeReplayGuidance : null;
 
         [Serializable]
         public sealed class ProjectRun : ISerializationCallbackReceiver
@@ -817,6 +826,12 @@ namespace SimulationFidelity
 
         private IEnumerator MeasureInteraction(MovementReplay replay, ScoredCheck result)
         {
+            string platformLimitation = ReplayPlatformLimitation(replay.backend, Application.platform);
+            if (platformLimitation != null)
+            {
+                result.observed = platformLimitation;
+                yield break;
+            }
             if(replay.responsePhase!=InteractionResponsePhase.Press)
             {result.observed="Release and hold timing require tester-led capture; replay delivery does not verify these phases.";yield break;}
             if (replay.backend == ReplayBackend.Unavailable)
