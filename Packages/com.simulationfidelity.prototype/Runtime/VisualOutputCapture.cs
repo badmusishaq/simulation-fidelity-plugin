@@ -118,10 +118,30 @@ namespace SimulationFidelity
             };
             var missing = new HashSet<string>();
             var coverage = new Dictionary<string, float>(StringComparer.Ordinal);
+            int rasterSamples = 0;
             sample.graphicCount = graphics.Length;
             for (int index = 0; index < ExpectedFrames; index++)
             {
-                yield return new WaitForEndOfFrame();
+                var expectedPipeline = GraphicsSettings.currentRenderPipeline;
+                var hdrpCamera = IsHdrp(expectedPipeline) ? FindFullscreenGameCamera() : null;
+                Vector2Int hdrpSize = default;
+                int hdrpFrame = -1;
+                void ObserveHdrpCamera(ScriptableRenderContext context, Camera camera)
+                {
+                    if (camera != hdrpCamera || camera.stereoEnabled ||
+                        GraphicsSettings.currentRenderPipeline != expectedPipeline)
+                        return;
+                    hdrpSize = ReadHdrpRenderSize(expectedPipeline, camera);
+                    hdrpFrame = Time.frameCount;
+                }
+                if (hdrpCamera != null)
+                    RenderPipelineManager.endCameraRendering += ObserveHdrpCamera;
+                try { yield return new WaitForEndOfFrame(); }
+                finally
+                {
+                    if (!ReferenceEquals(hdrpCamera, null))
+                        RenderPipelineManager.endCameraRendering -= ObserveHdrpCamera;
+                }
                 if (SceneManager.GetActiveScene() != scene)
                     break;
                 Texture2D frame = null;
@@ -145,9 +165,17 @@ namespace SimulationFidelity
                     var asset = GraphicsSettings.currentRenderPipeline;
                     sample.pipeline = asset == null ? "Built-in" : asset.GetType().Name;
                     sample.quality = QualitySettings.names[QualitySettings.GetQualityLevel()];
-                    float scale = ResolveRasterScale(asset);
-                    if (!float.IsNaN(scale))
+                    float scale = float.NaN;
+                    if (!IsHdrp(asset))
+                        scale = ResolveRasterScale(asset);
+                    else if (asset == expectedPipeline && hdrpFrame == Time.frameCount &&
+                        hdrpCamera != null && hdrpCamera == FindFullscreenGameCamera())
+                        scale = RasterScaleFromDimensions(hdrpSize, frame.width, frame.height);
+                    if (scale > 0 && !float.IsInfinity(scale))
+                    {
+                        rasterSamples++;
                         sample.rasterScale = Mathf.Min(sample.rasterScale, scale);
+                    }
                     foreach (string path in graphics)
                     {
                         coverage.TryGetValue(path, out float best);
@@ -166,7 +194,7 @@ namespace SimulationFidelity
                 if (index + 1 < ExpectedFrames)
                     yield return new WaitForSecondsRealtime(.15f);
             }
-            if (float.IsInfinity(sample.rasterScale))
+            if (rasterSamples != ExpectedFrames)
                 sample.rasterScale = 0;
             if (sample.frames > 0 && SceneManager.GetActiveScene() == scene)
             {
@@ -189,19 +217,25 @@ namespace SimulationFidelity
 
         private static void RecordCamera(VisualOutputCapture output)
         {
-            var cameras = Camera.allCameras.Where(camera => camera.cameraType == CameraType.Game &&
-                camera.targetTexture == null && camera.targetDisplay == 0).ToArray();
-            if (cameras.Length != 1)
-                return;
-            Camera camera = cameras[0];
-            Rect rect = camera.rect;
-            if (rect.x != 0 || rect.y != 0 || rect.width != 1 || rect.height != 1)
+            var camera = FindFullscreenGameCamera();
+            if (camera == null)
                 return;
             output.singleCamera = true;
             output.cameraPosition = camera.transform.position;
             output.cameraRotation = camera.transform.rotation;
             output.orthographic = camera.orthographic;
             output.cameraProjectionSize = camera.orthographic ? camera.orthographicSize : camera.fieldOfView;
+        }
+
+        private static Camera FindFullscreenGameCamera()
+        {
+            var cameras = Camera.allCameras.Where(camera => camera.cameraType == CameraType.Game &&
+                camera.targetTexture == null && camera.targetDisplay == 0).ToArray();
+            if (cameras.Length != 1)
+                return null;
+            Camera camera = cameras[0];
+            Rect rect = camera.rect;
+            return rect.x == 0 && rect.y == 0 && rect.width == 1 && rect.height == 1 ? camera : null;
         }
 
         private static string MakeThumbnail(Color32[] pixels, int width, int height)
@@ -277,6 +311,32 @@ namespace SimulationFidelity
             if (nearFirst >= .995 * count) sample.nearUniformFrames++;
             if (errorColor >= .01 * count) sample.errorColorFrames++;
         }
+
+        private static bool IsHdrp(RenderPipelineAsset pipeline) =>
+            pipeline != null && pipeline.GetType().FullName == "UnityEngine.Rendering.HighDefinition.HDRenderPipelineAsset";
+
+        private static Vector2Int ReadHdrpRenderSize(RenderPipelineAsset pipeline, Camera camera)
+        {
+            // Read the camera HDRP just rendered. Its dimensions already include dynamic resolution.
+            try
+            {
+                var type = pipeline.GetType().Assembly.GetType("UnityEngine.Rendering.HighDefinition.HDCamera");
+                var getCamera = type?.GetMethod("GetOrCreate", new[] { typeof(Camera), typeof(int) });
+                var hdCamera = getCamera?.Invoke(null, new object[] { camera, 0 });
+                if (hdCamera != null && type.GetProperty("actualWidth")?.GetValue(hdCamera) is int width &&
+                    type.GetProperty("actualHeight")?.GetValue(hdCamera) is int height)
+                    return new Vector2Int(width, height);
+            }
+            catch (Exception error) when (error is TargetInvocationException || error is MemberAccessException)
+            {
+                Debug.LogWarning("XFAM could not read the HDRP camera render dimensions: " + error.Message);
+            }
+            return default;
+        }
+
+        internal static float RasterScaleFromDimensions(Vector2Int size, int outputWidth, int outputHeight) =>
+            size.x > 0 && size.y > 0 && outputWidth > 0 && outputHeight > 0
+                ? Mathf.Min((float)size.x / outputWidth, (float)size.y / outputHeight) : float.NaN;
 
         private static float ResolveRasterScale(RenderPipelineAsset pipeline)
         {

@@ -4,4 +4,11 @@
         <property name="renderScale" accessors="all"/>
     </type>
 </assembly>
+<assembly fullname="Unity.RenderPipelines.HighDefinition.Runtime" ignoreIfMissing="1">
+    <type fullname="UnityEngine.Rendering.HighDefinition.HDCamera">
+        <method name="GetOrCreate"/>
+        <property name="actualWidth" accessors="get"/>
+        <property name="actualHeight" accessors="get"/>
+    </type>
+</assembly>
 </linker>

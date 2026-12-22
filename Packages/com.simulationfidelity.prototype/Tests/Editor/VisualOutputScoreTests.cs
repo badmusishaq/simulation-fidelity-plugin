@@ -8,6 +8,24 @@ namespace SimulationFidelity.Tests
 {
     public sealed class VisualOutputScoreTests
     {
+        [TestCase(1920, 1080, 1f)]
+        [TestCase(1440, 810, .75f)]
+        [TestCase(1920, 540, .5f)]
+        public void CameraRasterScaleUsesTheLowerDimensionRatio(int width, int height, float expected)
+        {
+            Assert.That(VisualOutputCapture.RasterScaleFromDimensions(new Vector2Int(width, height), 1920, 1080),
+                Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void MissingCameraDimensionsDoNotSupplyRasterEvidence()
+        {
+            Assert.That(float.IsNaN(VisualOutputCapture.RasterScaleFromDimensions(Vector2Int.zero, 1920, 1080)), Is.True);
+            var actual = Capture(0);
+            actual.pipeline = "HDRenderPipelineAsset";
+            Assert.That(VisualOutputScore.Evaluate(Capture(), actual, approvedOnly: true).HasScore, Is.False);
+        }
+
         private static VisualOutputCapture Capture(float raster = 1) => new VisualOutputCapture
         {
             frames = VisualOutputCapture.ExpectedFrames, rasterScale = raster, width = 1080, height = 1920,

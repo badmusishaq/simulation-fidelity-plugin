@@ -74,7 +74,9 @@ namespace SimulationFidelity
             if (reference == null || reference.frames != VisualOutputCapture.ExpectedFrames ||
                 !(reference.rasterScale > 0) || !(actual.rasterScale > 0) || float.IsInfinity(reference.rasterScale) || float.IsInfinity(actual.rasterScale))
             {
+                bool hdrp = actual.pipeline == "HDRenderPipelineAsset" || reference?.pipeline == "HDRenderPipelineAsset";
                 check.observed = reference == null ? "Capture an approved rendered reference in the Editor before scoring." :
+                    hdrp ? "HDRP raster evidence requires rendered dimensions for one full-screen, non-stereo Game camera on every sampled frame." :
                     "The render pipeline must expose its internal resolution scale for a complete score.";
                 check.observations = rows.ToArray();
                 return check;
