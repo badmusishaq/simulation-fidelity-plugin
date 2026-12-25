@@ -102,10 +102,27 @@ namespace SimulationFidelity.Tests
                 var capture=item.AddComponent<TesterInteractionCapture>();var scene=SceneManager.GetActiveScene();
                 capture.Configure(scene.path,new[]{new MovementReplay{targetPath=item.name,input="<Keyboard>/w",backend=ReplayBackend.InputSystem,responsePhase=phase,measure=MovementAxis.Forward}});
                 Action<double> sample=t=>typeof(TesterInteractionCapture).GetMethod("Sample",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(capture,new object[]{scene,t,true});
-                InputSystem.QueueStateEvent(keyboard,new KeyboardState());InputSystem.Update();sample(1);sample(1.2);
-                InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W));InputSystem.Update();item.transform.position+=Vector3.forward*.3f;sample(1.3);
-                if(complete){item.transform.position+=Vector3.forward*.1f;sample(1.6);}
-                InputSystem.QueueStateEvent(keyboard,new KeyboardState());InputSystem.Update();sample(complete?1.7:1.4);sample(1.8);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(), time: 1);
+                InputSystem.Update();
+                sample(1);
+                sample(1.2);
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W), time: 1.25);
+                InputSystem.Update();
+                item.transform.position += Vector3.forward * .3f;
+                sample(1.3);
+
+                if (complete)
+                {
+                    item.transform.position += Vector3.forward * .1f;
+                    sample(1.6);
+                }
+
+                double releaseSample = complete ? 1.7 : 1.4;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(), time: releaseSample - .05);
+                InputSystem.Update();
+                sample(releaseSample);
+                sample(1.8);
                 var row=capture.Snapshot()[0];Assert.That(row.status,Is.EqualTo(expected));
                 if(expected=="pass")
                 {
