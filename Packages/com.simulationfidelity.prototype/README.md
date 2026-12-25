@@ -118,6 +118,18 @@ The verification runs used an NVIDIA GeForce RTX 4080 Laptop GPU. The URP and HD
 
 XFAM detected the active pipeline, collected rendered frames and raster evidence, and calculated the scores. The fixtures set the scales and launched the runs. For custom SRPs, XFAM reads the public scale property. The pipeline author supplies the link between that value and the actual render target size.
 
+### Discovery-to-capture player integration
+
+The fixture generates checks from a persistent UnityEvent hand-off and a direct method mutation. It renames the bound scene objects, exercises both routes in a Development Player, and imports the resulting report in the Editor. Each configuration below captured three frames with zero near-uniform frames and recorded three passing procedure checks. The imported approved Procedural requirement scored 100/100.
+
+| Player | Unity | Pipeline | Graphics API |
+| --- | --- | --- | --- |
+| Windows x64 Mono Development Player | 6000.0.29f1 | Built-in, URP 17.0.3, HDRP 17.0.3 | Direct3D 11 |
+| Android API 36 x86-64 emulator, IL2CPP Development Player | 2022.3.6f1 | Built-in | OpenGL ES 3 |
+| Android API 36 x86-64 emulator, IL2CPP Development Player | 6000.0.29f1 | URP 17.0.3 | OpenGL ES 3 |
+
+The Windows fixture presents the player window during capture. The Android emulator results verify the emulator workflow and remain diagnostic for physical-device scoring. Physical Android, Android HDRP, and other player targets or graphics APIs remain untested in this integration matrix. Input delivery and Visual Fidelity against an approved reference are outside this matrix. See the [integration fixture and runner](../../qa/fixtures~/discovery-capture/README.md).
+
 ### Recommend Render Scale
 
 With Android active, capture a visual reference and connect an authorized, unlocked phone. In **Window → Simulation Fidelity**, open **Device testing** and choose **Recommend Render Scale**. XFAM builds one development APK and launches a fresh player for each candidate scale. The sweep uses the configured scene, startup checkpoint, sample count and pacing limits. It requires at least 75/100 Visual Fidelity, passing required graphics and any enabled matched-frame comparison, average FPS of at least 99% of the target, and a deadline-miss rate within the configured limit. It reports the highest tested scale that passes on two runs. A completed sweep can report that every tested scale missed a requirement. The tool uses runtime overrides in the test player. Reference approval stays a separate action.
