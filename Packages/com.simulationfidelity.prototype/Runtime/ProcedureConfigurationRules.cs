@@ -12,7 +12,7 @@ namespace SimulationFidelity
     public enum ProcedureCollisionMode { Any, Contact, Trigger }
     [Serializable] public sealed class ProcedureCollisionRequirement
     {
-        public string otherPath,evidence;
+        public string otherPath,otherBinding,evidence;
         public ProcedurePhysicsDimension dimension;
         public ProcedureCollisionMode mode;
         public bool requireActiveObjects;
@@ -20,7 +20,7 @@ namespace SimulationFidelity
     }
     [Serializable] public sealed class ProcedureReferenceRequirement
     {
-        public string component,field,expectedTargetPath,evidence;
+        public string component,field,expectedTargetPath,expectedTargetBinding,evidence;
         public bool requireEnabledTarget;
     }
     public static class ProcedureConfigurationRules
@@ -38,7 +38,7 @@ namespace SimulationFidelity
             foreach(var r in participant.references??Array.Empty<ProcedureReferenceRequirement>())ValidateReference(scene,item,r,issues);
             foreach(var r in participant.collisions??Array.Empty<ProcedureCollisionRequirement>())
             {
-                var other=r==null?null:VisualOutputCapture.FindUnique(scene,r.otherPath);
+                var other=r==null?null:ProcedureSceneBindings.Resolve(scene,r.otherBinding,r.otherPath);
                 if(other==null||other==item||r.requireActiveObjects&&(!item.activeInHierarchy||!other.activeInHierarchy))
                 {issues.Add(item.name+" collision partner is missing, inactive, ambiguous or identical: "+r?.otherPath);continue;}
                 bool compatible=r.dimension==ProcedurePhysicsDimension.TwoD?Compatible2D(item,other,r.mode,r.includeChildren):
@@ -85,12 +85,12 @@ namespace SimulationFidelity
             object value=f.GetValue(owners[0]);
             var values=value is IList list?list.Cast<object>().ToArray():new[]{value};
             if(values.Length==0){issues.Add(prefix+" collection is empty");return;}
-            var expected=string.IsNullOrWhiteSpace(r.expectedTargetPath)?null:VisualOutputCapture.FindUnique(scene,r.expectedTargetPath);
+            var expected=ProcedureSceneBindings.Resolve(scene,r.expectedTargetBinding,r.expectedTargetPath);
             foreach(var entry in values)
             {
                 if(!(entry is UnityEngine.Object reference)||reference==null){issues.Add(prefix+" is missing or is not a supported Unity object reference");break;}
                 var target=reference is GameObject go?go:(reference as Component)?.gameObject;
-                if(!string.IsNullOrWhiteSpace(r.expectedTargetPath)&&(expected==null||target!=expected))
+                if((!string.IsNullOrWhiteSpace(r.expectedTargetPath)||!string.IsNullOrEmpty(r.expectedTargetBinding))&&(expected==null||target!=expected))
                 {issues.Add(prefix+" does not reference the unique expected object "+r.expectedTargetPath);break;}
                 if(r.requireEnabledTarget&&(target==null||!target.activeInHierarchy||reference is Behaviour b&&!b.enabled||
                     reference is Collider collider&&!collider.enabled||reference is Collider2D collider2D&&!collider2D.enabled||

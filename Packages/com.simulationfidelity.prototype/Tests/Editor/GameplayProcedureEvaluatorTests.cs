@@ -52,6 +52,88 @@ namespace SimulationFidelity.Tests
                 seconds = 0, stepId = id, prerequisites = prerequisite
             };
 
+        [Test]
+        public void SceneBindingSurvivesRenameAndDuplicateNames()
+        {
+            var table = signals.gameObject.AddComponent<ProcedureSceneBindings>();
+            table.entries.Add(new ProcedureSceneBindings.Entry { id = "authored", target = signals.gameObject });
+            var check = Check("first");
+            check.targetBinding = check.triggerBinding = "authored";
+            check.triggerMember = typeof(ProcedureTestSignals).FullName + ".first";
+            signals.gameObject.name = "Renamed";
+            var duplicate = new GameObject("Renamed");
+            SceneManager.MoveGameObjectToScene(duplicate, scene);
+            var other = duplicate.AddComponent<ProcedureTestSignals>();
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(other.first, other.Receive);
+            Start(check);
+
+            signals.ready = true;
+            other.first.Invoke();
+            Assert.That(trace.report.outcomes[0].status, Is.EqualTo("untested"));
+            signals.first.Invoke();
+            Assert.That(Finish().outcomes[0].status, Is.EqualTo("pass"));
+        }
+
+        [Test]
+        public void SavingLegacyProfilePersistsSceneReferencesAcrossReload()
+        {
+            string path = "Assets/ProcedureBindingTest-" + Guid.NewGuid().ToString("N") + ".unity";
+            Scene authored = default;
+            try
+            {
+                Assert.That(UnityEditor.AssetDatabase.CopyAsset(
+                    "Packages/com.simulationfidelity.prototype/Sample/BenchAssembly.unity", path), Is.True);
+                authored = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                var door = new GameObject("Procedure Binding Test Door");
+                SceneManager.MoveGameObjectToScene(door, authored);
+                Assert.That(EditorSceneManager.SaveScene(authored, path), Is.True);
+                var check = new GameplayProcedureTrace.OutcomeCheck { targetPath = door.name };
+                Assert.That(ProcedureBindingAuthoring.Persist(authored, new[] { check }), Is.False);
+                Assert.That(check.targetBinding, Is.Not.Empty);
+                Assert.That(check.targetPath, Is.EqualTo("Procedure Binding Test Door"));
+                door.name = "Renamed";
+                EditorSceneManager.MarkSceneDirty(authored);
+                Assert.That(EditorSceneManager.SaveScene(authored), Is.True);
+                EditorSceneManager.CloseScene(authored, true);
+
+                authored = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+                var table = Array.Find(authored.GetRootGameObjects(), root => root.GetComponent<ProcedureSceneBindings>() != null)
+                    .GetComponent<ProcedureSceneBindings>();
+                Assert.That(table.entries.Find(entry => entry.id == check.targetBinding).target.name, Is.EqualTo("Renamed"));
+            }
+            finally
+            {
+                if (authored.IsValid() && authored.isLoaded) EditorSceneManager.CloseScene(authored, true);
+                UnityEditor.AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        [Test]
+        public void SpawnedBindingAttachesAndDetachesDuringCapture()
+        {
+            var check = Check("first");
+            check.targetBinding = check.triggerBinding = "runtime:door";
+            check.triggerMember = typeof(ProcedureTestSignals).FullName + ".first";
+            Start(check);
+            var instance = new GameObject("Door(Clone)");
+            SceneManager.MoveGameObjectToScene(instance, scene);
+            var spawned = instance.AddComponent<ProcedureTestSignals>();
+            spawned.ready = true;
+
+            using (ProcedureSceneBindings.RegisterSpawned("door", instance))
+            {
+                Assert.Throws<InvalidOperationException>(() => ProcedureSceneBindings.RegisterSpawned("door", signals.gameObject));
+                spawned.first.Invoke();
+                Assert.That(trace.report.outcomes[0].status, Is.EqualTo("pass"));
+            }
+            int events = trace.report.events.Count;
+            spawned.first.Invoke();
+            Assert.That(trace.report.events.Count, Is.EqualTo(events));
+            using (ProcedureSceneBindings.RegisterSpawned("door", instance))
+                spawned.first.Invoke();
+            Assert.That(trace.report.events.Count, Is.EqualTo(events + 1));
+        }
+
         [Test] public void UnsupportedCandidateIsNotAConfigurationFailureButRemainsUncovered()
         {
             var unknown = Check("Unknown"); unknown.tracking = TrackingMode.NeedsReview;

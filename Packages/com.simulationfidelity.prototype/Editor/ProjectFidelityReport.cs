@@ -579,7 +579,22 @@ namespace SimulationFidelity
                             check.stepId = EditorGUILayout.TextField("Step ID (optional)", check.stepId);
                             check.prerequisites = EditorGUILayout.TextField("Prerequisite IDs (comma separated)", check.prerequisites);
                             check.trigger = EditorGUILayout.TextField("Trigger event", check.trigger);
-                            check.targetPath = EditorGUILayout.TextField("Target scene path", check.targetPath);
+                            check.targetPath = EditorGUILayout.TextField("Target path label", check.targetPath);
+                            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneByPath(AssetDatabase.GetAssetPath(projectProfile.scene));
+                            if (scene.IsValid() && scene.isLoaded)
+                            {
+                                var current = ProcedureBindingAuthoring.Resolve(scene, check.targetBinding, check.targetPath);
+                                var target = (GameObject)EditorGUILayout.ObjectField("Scene target", current, typeof(GameObject), true);
+                                if (target != current && (target == null || target.scene == scene))
+                                {
+                                    check.targetBinding = ProcedureBindingAuthoring.Id(target);
+                                    check.targetPath = target != null ? AnimationUtility.CalculateTransformPath(target.transform, null) : "";
+                                }
+                            }
+                            check.targetBinding = EditorGUILayout.TextField("Target binding ID", check.targetBinding);
+                            check.triggerBinding = EditorGUILayout.TextField("Trigger binding ID", check.triggerBinding);
+                            if (!string.IsNullOrEmpty(check.triggerBinding))
+                                check.triggerMember = EditorGUILayout.TextField("Trigger member", check.triggerMember);
                             check.animatorParameter = EditorGUILayout.Popup("State source", check.animatorParameter ? 1 : 0,
                                 new[] { "Component boolean field", "Animator boolean parameter" }) == 1;
                             check.component = check.animatorParameter ? "Animator" : EditorGUILayout.TextField("Component type", check.component);
@@ -735,10 +750,13 @@ namespace SimulationFidelity
         }
 
         private static bool ValidGameplayOutcome(GameplayProcedureTrace.OutcomeCheck check) =>
-            check != null && !string.IsNullOrWhiteSpace(check.trigger) && !string.IsNullOrWhiteSpace(check.targetPath) &&
+            check != null &&
+            (!string.IsNullOrWhiteSpace(check.trigger) || !string.IsNullOrEmpty(check.triggerBinding)) &&
+            (!string.IsNullOrWhiteSpace(check.targetPath) || !string.IsNullOrEmpty(check.targetBinding)) &&
             !string.IsNullOrWhiteSpace(check.component) && (check.tracking != TrackingMode.Automatic || !string.IsNullOrWhiteSpace(check.member)) &&
             Finite(check.seconds) && check.seconds >= 0 && check.seconds <= 120 &&
-            (string.IsNullOrWhiteSpace(check.approachTriggerPath) || (!string.IsNullOrWhiteSpace(check.approachActorPath) &&
+            ((string.IsNullOrWhiteSpace(check.approachTriggerPath) && string.IsNullOrEmpty(check.approachTriggerBinding)) ||
+                ((!string.IsNullOrWhiteSpace(check.approachActorPath) || !string.IsNullOrEmpty(check.approachActorBinding)) &&
                 Finite(check.approachTimeoutSeconds) && check.approachTimeoutSeconds >= 1 && check.approachTimeoutSeconds <= 120));
 
         private string ProcedureProfileId => AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile));

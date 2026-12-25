@@ -85,8 +85,10 @@ namespace SimulationFidelity
                 else
                 {
                     row.kind = ProcedureCoverageKind.SupportedUntested;
+                    string member = string.IsNullOrEmpty(check.triggerBinding) ? check.SyntheticMember : check.triggerMember;
+                    string binding = string.IsNullOrEmpty(check.triggerBinding) && member != null ? check.targetBinding : check.triggerBinding;
                     bool triggered = capture.events.Any(item => item.connection >= 0 && item.connection < capture.connections.Count &&
-                        capture.connections[item.connection].source == check.trigger);
+                        capture.connections[item.connection].MatchesSource(check.trigger, binding, member));
                     row.reason = !triggered ? "Supported definition; the configured trigger was not observed in this capture." :
                         !string.IsNullOrEmpty(check.approachActorPath) ? $"Trigger observed, but no completed approach/state window was verified for actor {check.approachActorPath}." :
                         "Trigger observed, but no completed outcome verdict was verified.";

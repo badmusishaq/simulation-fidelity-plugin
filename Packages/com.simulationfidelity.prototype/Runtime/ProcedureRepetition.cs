@@ -86,9 +86,9 @@ namespace SimulationFidelity
         }
         private static FieldInfo ThresholdField(Component owner, string member) => owner.GetType().GetField(member,
             BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-        private void StartRepetitions()
+        private void StartRepetitions(IEnumerable<OutcomeCheck> candidates)
         {
-            foreach (var check in checks.Where(item => item.tracking == TrackingMode.Automatic && item.repetition?.enabled == true))
+            foreach (var check in candidates.Where(item => item.tracking == TrackingMode.Automatic && item.repetition?.enabled == true))
             {
                 if (RepetitionIssues(check).Any()) continue;
                 var target = DirectField(check); var rule = JsonUtility.FromJson<RepetitionRule>(JsonUtility.ToJson(check.repetition));

@@ -43,7 +43,11 @@ namespace SimulationFidelity
                         (actorPath == null || AnimationUtility.CalculateTransformPath(node, null) == actorPath)).ToArray();
                 if (actors.Length != 1 || !owner.GetComponents<Collider>().Any(collider => collider.isTrigger)) continue;
                 setter.trigger = stateChange.trigger;
-                setter.eventGuardPath = null; setter.eventGuardComponent = null; setter.eventGuardMember = null;
+                setter.triggerBinding = stateChange.triggerBinding;
+                setter.triggerMember = stateChange.triggerMember;
+                setter.approachActorBinding = ProcedureBindingAuthoring.Id(actors[0].gameObject);
+                setter.approachTriggerBinding = ProcedureBindingAuthoring.Id(owner.gameObject);
+                setter.eventGuardPath = null; setter.eventGuardBinding = null; setter.eventGuardComponent = null; setter.eventGuardMember = null;
                 setter.approachActorPath = AnimationUtility.CalculateTransformPath(actors[0], null);
                 setter.approachTriggerPath = AnimationUtility.CalculateTransformPath(owner.transform, null);
                 setter.seconds = delay + 1; setter.requireTransition = true;

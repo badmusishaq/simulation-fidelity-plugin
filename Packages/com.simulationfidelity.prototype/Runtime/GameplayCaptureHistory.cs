@@ -101,7 +101,8 @@ namespace SimulationFidelity
                 for (int index = 0; index < report.connections.Count; index++)
                 {
                     var connection = report.connections[index];
-                    int mapped = result.connections.FindIndex(existing => existing.source == connection.source && existing.kind == connection.kind &&
+                    int mapped = result.connections.FindIndex(existing => existing.MatchesSource(connection.source, connection.bindingId, connection.bindingMember) &&
+                        (string.IsNullOrEmpty(existing.bindingId) == string.IsNullOrEmpty(connection.bindingId)) && existing.kind == connection.kind &&
                         existing.receivers.SequenceEqual(connection.receivers));
                     if (mapped < 0) { mapped = result.connections.Count; result.connections.Add(connection); }
                     connectionMap[index] = mapped;

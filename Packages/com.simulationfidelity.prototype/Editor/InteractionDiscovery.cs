@@ -360,14 +360,14 @@ namespace SimulationFidelity
                     {
                         trigger = supportedContact ? $"{path} · {owner.GetType().Name}.OnTriggerEnter2D · tag {contact.tag}" :
                             supportedMethod ? $"{path} · {owner.GetType().Name}.{method.name}()" : $"Observed field change · {path} · {name}",
-                        targetPath = path, component = owner.GetType().FullName, member = name,
+                        targetPath = path, targetBinding = ProcedureBindingAuthoring.Id(owner.gameObject), component = owner.GetType().FullName, member = name,
                         observedDirection = change.Groups["operation"].Value == "++" ? 1 : -1,
                         contactTag = supportedContact ? contact.tag : null,
                         methodTrigger = supportedMethod ? owner.GetType().FullName + "::" + method.name : null,
                         methodGuard = method.guard, methodGuardExpected = !method.negated,
                         expectationReviewed = supportedContact || supportedMethod,
                         sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · {change.Value} · {(supportedContact ? "Tag-filtered 2D contact and field transition" : supportedMethod ? "Observed method entry/exit and field transition. " + DirectCallSites(owner.GetType(), method.name) : "State observation only; unsupported execution pattern")}",
-                        participants = new[] { new GameplayProcedureTrace.Participant { path = path,
+                        participants = new[] { new GameplayProcedureTrace.Participant { path = path, binding = ProcedureBindingAuthoring.Id(owner.gameObject),
                             requiredComponents = owner.GetType().FullName } }
                     };
                     ExtendProcedure(owner, script.text, change.Index, generated);
@@ -420,23 +420,24 @@ namespace SimulationFidelity
                 !(check.trigger?.StartsWith("Observed field change ·", StringComparison.Ordinal) == true &&
                   check.sourceEvidence?.StartsWith("Packages/", StringComparison.Ordinal) == true && !check.expectationReviewed)).ToList();
             var discovered = generated.ToArray();
-            foreach (var old in result.Where(candidate => candidate.repetition?.enabled == true && !discovered.Any(item => item.discoveryId == candidate.discoveryId)))
+            foreach (var old in result.Where(candidate => candidate.repetition?.enabled == true && !discovered.Any(item => SameOutcome(candidate, item))))
             {
                 old.tracking = TrackingMode.NeedsReview; old.expectationReviewed = false;
                 old.sourceEvidence += " Latest discovery could not support this repetition rule; review required. No automatic execution claim.";
             }
             foreach (var check in discovered)
             {
-                int index = result.FindIndex(old => !string.IsNullOrEmpty(check.discoveryId) ? old.discoveryId == check.discoveryId :
-                    old.targetPath == check.targetPath && old.component == check.component && old.member == check.member);
+                int index = result.FindIndex(old => SameOutcome(old, check));
                 if (index < 0 && check.discoveryId?.StartsWith("Event outcome ·", StringComparison.Ordinal) == true)
-                    index = result.FindIndex(old => old.trigger == check.trigger && old.targetPath == check.targetPath &&
+                    index = result.FindIndex(old => string.IsNullOrEmpty(old.targetBinding) && old.trigger == check.trigger && old.targetPath == check.targetPath &&
                         (old.component == check.component || check.component.EndsWith("." + old.component, StringComparison.Ordinal)) && old.member == check.member &&
                         (string.IsNullOrEmpty(check.approachActorPath) || string.IsNullOrEmpty(old.approachActorPath) || old.approachActorPath == check.approachActorPath));
                 if (index >= 0 && !string.IsNullOrEmpty(check.approachTriggerPath) && string.IsNullOrEmpty(result[index].approachTriggerPath))
                 {
                     result[index].approachTriggerPath = check.approachTriggerPath;
                     result[index].approachActorPath = check.approachActorPath;
+                    result[index].approachActorBinding = check.approachActorBinding;
+                    result[index].approachTriggerBinding = check.approachTriggerBinding;
                     result[index].requireTransition = check.requireTransition;
                     result[index].seconds = Math.Max(result[index].seconds, check.seconds);
                     result[index].sourceEvidence = check.sourceEvidence;
@@ -456,6 +457,19 @@ namespace SimulationFidelity
                 }
             }
             return result.ToArray();
+        }
+
+        private static bool SameOutcome(GameplayProcedureTrace.OutcomeCheck saved, GameplayProcedureTrace.OutcomeCheck discovered)
+        {
+            if (!string.IsNullOrEmpty(saved.targetBinding) && !string.IsNullOrEmpty(discovered.targetBinding))
+                return saved.targetBinding == discovered.targetBinding && saved.component == discovered.component &&
+                    saved.member == discovered.member && saved.triggerBinding == discovered.triggerBinding &&
+                    saved.triggerMember == discovered.triggerMember && saved.methodTrigger == discovered.methodTrigger &&
+                    saved.approachActorBinding == discovered.approachActorBinding &&
+                    (saved.repetition?.enabled == true) == (discovered.repetition?.enabled == true);
+
+            return !string.IsNullOrEmpty(discovered.discoveryId) ? saved.discoveryId == discovered.discoveryId :
+                saved.targetPath == discovered.targetPath && saved.component == discovered.component && saved.member == discovered.member;
         }
 
         private static string KeyCodeName(string input)

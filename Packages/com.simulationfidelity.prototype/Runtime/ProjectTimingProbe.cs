@@ -70,6 +70,9 @@ namespace SimulationFidelity
             public float seconds = 1;
             public int x, y;
             public string actorPath, destinationPath, cameraPath, observedObjectPath, attachmentPath;
+            public string actorBinding, destinationBinding, cameraBinding, observedObjectBinding, attachmentBinding;
+            public string eventBinding, eventMember;
+            internal bool HasDestination => !string.IsNullOrWhiteSpace(destinationPath) || !string.IsNullOrEmpty(destinationBinding);
             public bool expectDetached;
             public float aimTolerance = 2;
             public bool invertAimX, invertAimY;
@@ -81,10 +84,10 @@ namespace SimulationFidelity
             public bool Valid => seconds >= 0.05f && seconds <= 120 && (action switch
             {
                 ProcedureAction.Wait => true,
-                ProcedureAction.Aim => !string.IsNullOrWhiteSpace(destinationPath) && aimTolerance >= 0.25f && aimTolerance <= 10,
+                ProcedureAction.Aim => HasDestination && aimTolerance >= 0.25f && aimTolerance <= 10,
                 ProcedureAction.Interact => ProjectReplayKeyboard.TryVirtualKey(input, out _) &&
-                    (string.IsNullOrWhiteSpace(destinationPath) || (aimTolerance >= 0.25f && aimTolerance <= 10)),
-                ProcedureAction.Navigate => !string.IsNullOrWhiteSpace(actorPath) &&
+                    (!HasDestination || (aimTolerance >= 0.25f && aimTolerance <= 10)),
+                ProcedureAction.Navigate => (!string.IsNullOrWhiteSpace(actorPath) || !string.IsNullOrEmpty(actorBinding)) &&
                     arrivalRadius >= 0.1f && arrivalRadius <= 10 &&
                     ProjectReplayKeyboard.TryVirtualKey(forward, out _) && ProjectReplayKeyboard.TryVirtualKey(backward, out _) &&
                     ProjectReplayKeyboard.TryVirtualKey(left, out _) && ProjectReplayKeyboard.TryVirtualKey(right, out _) &&
@@ -93,7 +96,7 @@ namespace SimulationFidelity
                 ProcedureAction.MouseLook => (x != 0 || y != 0) && x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000,
                 ProcedureAction.HoldMouseButton => input != null && input.StartsWith("mouse ", StringComparison.Ordinal)
                     && int.TryParse(input.Substring(6), out _) && ProjectReplayMouse.IsSupported(input),
-                ProcedureAction.WaitForEvent => !string.IsNullOrWhiteSpace(input),
+                ProcedureAction.WaitForEvent => !string.IsNullOrWhiteSpace(input) || !string.IsNullOrEmpty(eventBinding),
                 _ => false
             });
         }
@@ -316,10 +319,6 @@ namespace SimulationFidelity
             trace.report.plannedInteractions = steps.Select(DescribeReplayStep).ToArray();
             int eventCursor = 0;
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            var objects = steps.Where(step => step.action == ProcedureAction.Interact)
-                .SelectMany(step => new[] { step.observedObjectPath, step.attachmentPath })
-                .Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.Ordinal)
-                .ToDictionary(path => path, path => VisualOutputCapture.FindUnique(scene, path), StringComparer.Ordinal);
             for (int i = 0; i < steps.Length; i++)
             {
                 trace.report.completedReplaySteps = i;
@@ -341,7 +340,7 @@ namespace SimulationFidelity
                 }
 
                 if (step.action == ProcedureAction.Aim ||
-                    (step.action == ProcedureAction.Interact && !string.IsNullOrWhiteSpace(step.destinationPath)))
+                    (step.action == ProcedureAction.Interact && step.HasDestination))
                 {
                     string aimError = null;
                     yield return AimProcedure(trace, step, detail => aimError = detail);
@@ -357,22 +356,22 @@ namespace SimulationFidelity
 
                 bool usesInput = step.action != ProcedureAction.Wait && step.action != ProcedureAction.WaitForEvent;
                 string expectedEvent = step.action == ProcedureAction.WaitForEvent ? step.input : usesInput ? step.untilEvent : null;
-                bool expectsEvent = !string.IsNullOrWhiteSpace(expectedEvent);
+                bool expectsEvent = !string.IsNullOrWhiteSpace(expectedEvent) ||
+                    (step.action != ProcedureAction.Wait && !string.IsNullOrEmpty(step.eventBinding));
                 if (usesInput && expectsEvent)
                     eventCursor = trace.report.events.Count;
-                int connectionIndex = expectsEvent
-                    ? trace.report.connections.FindIndex(connection => connection.observedByProbe && connection.source == expectedEvent)
-                    : -1;
-                string error = expectsEvent && connectionIndex < 0
+                bool MatchesEvent(int index) => trace.MatchesObservedEvent(index, expectedEvent, step.eventBinding, step.eventMember);
+                string error = expectsEvent && string.IsNullOrEmpty(step.eventBinding) &&
+                    !Enumerable.Range(0, trace.report.connections.Count).Any(MatchesEvent)
                     ? "Event is unavailable to the trace." : null;
                 bool watchesAttachment = step.action == ProcedureAction.Interact &&
-                    (!string.IsNullOrWhiteSpace(step.observedObjectPath) || !string.IsNullOrWhiteSpace(step.attachmentPath));
-                GameObject observedObject = null, attachment = null;
-                if (watchesAttachment &&
-                    (string.IsNullOrWhiteSpace(step.observedObjectPath) || string.IsNullOrWhiteSpace(step.attachmentPath) ||
-                    !objects.TryGetValue(step.observedObjectPath, out observedObject) ||
-                    !objects.TryGetValue(step.attachmentPath, out attachment) ||
-                    observedObject == null || attachment == null || observedObject == attachment))
+                    (!string.IsNullOrWhiteSpace(step.observedObjectPath) || !string.IsNullOrWhiteSpace(step.attachmentPath) ||
+                    !string.IsNullOrEmpty(step.observedObjectBinding) || !string.IsNullOrEmpty(step.attachmentBinding));
+                GameObject observedObject = watchesAttachment
+                    ? ProcedureSceneBindings.Resolve(scene, step.observedObjectBinding, step.observedObjectPath) : null;
+                GameObject attachment = watchesAttachment
+                    ? ProcedureSceneBindings.Resolve(scene, step.attachmentBinding, step.attachmentPath) : null;
+                if (watchesAttachment && (observedObject == null || attachment == null || observedObject == attachment))
                     error = "The watched object or attachment could not be resolved uniquely.";
                 else if (watchesAttachment && AttachmentReached())
                     error = "The expected attachment state was already present before interaction.";
@@ -400,10 +399,10 @@ namespace SimulationFidelity
                     while (error == null && !FinishRequested)
                     {
                         trace.SampleOutcomes();
-                        if (connectionIndex >= 0)
+                        if (expectsEvent)
                         {
                             while (eventCursor < trace.report.events.Count && !observed)
-                                observed = trace.report.events[eventCursor++].connection == connectionIndex;
+                                observed = MatchesEvent(trace.report.events[eventCursor++].connection);
                         }
                         if ((expectsEvent || watchesAttachment) && (!expectsEvent || observed) &&
                             (!watchesAttachment || AttachmentReached()))
@@ -417,7 +416,7 @@ namespace SimulationFidelity
                             break;
                         yield return null;
                     }
-                    if (connectionIndex >= 0 && !observed && error == null)
+                    if (expectsEvent && !observed && error == null)
                         error = $"Event timed out: {expectedEvent}";
                     if (watchesAttachment && error == null && !AttachmentReached())
                         error = "The expected object attachment transition did not occur.";
@@ -468,9 +467,9 @@ namespace SimulationFidelity
         private IEnumerator AimProcedure(GameplayProcedureTrace trace, ProcedureStep step, Action<string> fail)
         {
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            var target = VisualOutputCapture.FindUnique(scene, step.destinationPath);
-            var camera = string.IsNullOrWhiteSpace(step.cameraPath) ? Camera.main :
-                VisualOutputCapture.FindUnique(scene, step.cameraPath)?.GetComponent<Camera>();
+            var target = ProcedureSceneBindings.Resolve(scene, step.destinationBinding, step.destinationPath);
+            var camera = string.IsNullOrWhiteSpace(step.cameraPath) && string.IsNullOrEmpty(step.cameraBinding) ? Camera.main :
+                ProcedureSceneBindings.Resolve(scene, step.cameraBinding, step.cameraPath)?.GetComponent<Camera>();
             if (target == null || camera == null || camera.gameObject.scene != scene)
             {
                 fail("Aim requires a unique target and a camera in the active scene.");
@@ -524,9 +523,9 @@ namespace SimulationFidelity
         private IEnumerator NavigateProcedure(GameplayProcedureTrace trace, ProcedureStep step, Action<string> fail)
         {
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
-            var actor = VisualOutputCapture.FindUnique(scene, step.actorPath);
-            bool usesTarget = !string.IsNullOrWhiteSpace(step.destinationPath);
-            var target = usesTarget ? VisualOutputCapture.FindUnique(scene, step.destinationPath) : null;
+            var actor = ProcedureSceneBindings.Resolve(scene, step.actorBinding, step.actorPath);
+            bool usesTarget = step.HasDestination;
+            var target = usesTarget ? ProcedureSceneBindings.Resolve(scene, step.destinationBinding, step.destinationPath) : null;
             if (actor == null || (usesTarget && target == null))
             {
                 fail("Actor or destination path is missing or ambiguous.");

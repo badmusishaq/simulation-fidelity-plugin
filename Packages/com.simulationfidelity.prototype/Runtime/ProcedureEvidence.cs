@@ -181,7 +181,7 @@ namespace SimulationFidelity
                 if (!configurationOnly) report.outcomes[Array.IndexOf(checks, check)].observedState = $"{check.noCodeState} · {binding}: {value}";
                 return matches(value);
             };
-            var target = VisualOutputCapture.FindUnique(scene, check.targetPath);
+            var target = ProcedureSceneBindings.Resolve(scene, check.targetBinding, check.targetPath);
             if (target == null) return null;
             if (check.noCodeState == NoCodeState.ObjectActive) return Compare(() => target.activeInHierarchy, value => (bool)value == check.expected);
             var owners = target.GetComponents<Component>().Where(item => item != null &&

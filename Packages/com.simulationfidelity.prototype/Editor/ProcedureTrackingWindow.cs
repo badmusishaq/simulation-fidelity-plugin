@@ -77,11 +77,15 @@ namespace SimulationFidelity
             if (check.tracking == TrackingMode.NoCode)
             {
                 var scene = SceneManager.GetSceneByPath(scenePath);
-                var current = scene.IsValid() && scene.isLoaded ? VisualOutputCapture.FindUnique(scene, check.targetPath) : null;
+                var current = scene.IsValid() && scene.isLoaded ? ProcedureBindingAuthoring.Resolve(scene, check.targetBinding, check.targetPath) : null;
                 var target = (GameObject)EditorGUILayout.ObjectField("Scene object", current, typeof(GameObject), true);
                 if (target != null && target.scene.path == scenePath)
+                {
+                    if (target != current) check.targetBinding = ProcedureBindingAuthoring.Id(target);
                     check.targetPath = AnimationUtility.CalculateTransformPath(target.transform, null);
+                }
                 else if (target != null) EditorGUILayout.HelpBox("Choose an object in the profile's scene.", MessageType.Warning);
+                check.targetBinding = EditorGUILayout.TextField("Target binding ID", check.targetBinding);
                 check.noCodeState = (NoCodeState)EditorGUILayout.EnumPopup("State to verify", check.noCodeState);
                 if (target != null && target.scene.path == scenePath)
                 {
@@ -106,9 +110,21 @@ namespace SimulationFidelity
                 check.observeAtCaptureStart = EditorGUILayout.Toggle("Start window at capture start", check.observeAtCaptureStart);
                 if (!check.observeAtCaptureStart)
                 {
+                    check.triggerBinding = EditorGUILayout.TextField("Trigger binding ID", check.triggerBinding);
+                    if (!string.IsNullOrEmpty(check.triggerBinding))
+                        check.triggerMember = EditorGUILayout.TextField("Trigger member", check.triggerMember);
                     var events = checks.Where(item => item.tracking == TrackingMode.Automatic && item.expectationReviewed).Select(item => item.trigger).Distinct().ToArray();
                     if (events.Length == 0) EditorGUILayout.HelpBox("No supported trigger event is available. Use capture start or keep this untested.", MessageType.Warning);
-                    else check.trigger = events[EditorGUILayout.Popup("Observed trigger", Math.Max(0, Array.IndexOf(events, check.trigger)), events)];
+                    else if (string.IsNullOrEmpty(check.triggerBinding))
+                    {
+                        string trigger = events[EditorGUILayout.Popup("Observed trigger", Math.Max(0, Array.IndexOf(events, check.trigger)), events)];
+                        if (check.trigger != trigger)
+                        {
+                            check.triggerBinding = null;
+                            check.triggerMember = null;
+                            check.trigger = trigger;
+                        }
+                    }
                 }
                 check.seconds = EditorGUILayout.Slider("Window (seconds)", check.seconds, 0, 120);
                 check.holdForWindow = EditorGUILayout.Toggle("Hold throughout window", check.holdForWindow);
@@ -117,7 +133,7 @@ namespace SimulationFidelity
                 check.repetition = null;
                 check.contactTag = null; check.methodTrigger = null; check.methodGuard = null;
                 check.animationStates = null; check.completionMethod = null; check.completionAnimationStates = null; check.terminalHandoff = false;
-                check.participants = new[]{new GameplayProcedureTrace.Participant { path = check.targetPath,
+                check.participants = new[]{new GameplayProcedureTrace.Participant { path = check.targetPath, binding = check.targetBinding,
                     requiredComponents = check.noCodeState == NoCodeState.ObjectActive ? "" : check.component }};
             }
             DrawDesignApproval(check);

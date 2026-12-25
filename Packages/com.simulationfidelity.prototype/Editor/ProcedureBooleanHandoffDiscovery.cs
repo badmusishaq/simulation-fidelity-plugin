@@ -35,6 +35,8 @@ namespace SimulationFidelity
                     var check = InferBooleanReceiver(receiver, method, script.text, argument);
                     if (check == null) continue;
                     check.trigger = trigger;
+                    check.triggerBinding = ProcedureBindingAuthoring.Id(owner.gameObject);
+                    check.triggerMember = field.DeclaringType.FullName + "." + field.Name;
                     check.discoveryId = "Event outcome · " + trigger + " → " + check.targetPath + " · " + check.component + "." + check.member;
                     check.sourceEvidence = $"{AssetDatabase.GetAssetPath(script)} · persistent receiver {receiver.GetType().Name}.{method} · {check.sourceEvidence}";
                     yield return check;
@@ -62,9 +64,9 @@ namespace SimulationFidelity
             if (body == null) return null;
             var assignment = Regex.Match(body, @"^\s*(?:this\.)?(?<field>\w+)\s*=\s*(?<value>true|false)\s*;\s*$");
             string path = AnimationUtility.CalculateTransformPath(owner.transform, null);
-            var check = new GameplayProcedureTrace.OutcomeCheck { targetPath = path, component = owner.GetType().FullName,
+            var check = new GameplayProcedureTrace.OutcomeCheck { targetPath = path, targetBinding = ProcedureBindingAuthoring.Id(owner.gameObject), component = owner.GetType().FullName,
                 seconds = 0, expectationReviewed = true,
-                participants = new[] { new GameplayProcedureTrace.Participant { path = path, requiredComponents = owner.GetType().FullName } } };
+                participants = new[] { new GameplayProcedureTrace.Participant { path = path, binding = ProcedureBindingAuthoring.Id(owner.gameObject), requiredComponents = owner.GetType().FullName } } };
             const BindingFlags fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             if (assignment.Success && owner.GetType().GetField(assignment.Groups["field"].Value, fields)?.FieldType == typeof(bool))
             {
@@ -81,7 +83,7 @@ namespace SimulationFidelity
             {
                 string member = guard.Groups["field"].Value;
                 if (owner.GetType().GetField(member, fields)?.FieldType != typeof(bool)) return null;
-                check.eventGuardPath = path; check.eventGuardComponent = owner.GetType().FullName;
+                check.eventGuardPath = path; check.eventGuardBinding = ProcedureBindingAuthoring.Id(owner.gameObject); check.eventGuardComponent = owner.GetType().FullName;
                 check.eventGuardMember = member; check.eventGuardExpected = !guard.Groups["neg"].Success;
                 body = guard.Groups["body"].Value;
             }
@@ -95,6 +97,7 @@ namespace SimulationFidelity
             else if (declaration.Groups["arg"].Value == value && argument.HasValue) expected = argument.Value;
             else return null;
             check.targetPath = AnimationUtility.CalculateTransformPath(animator.transform, null);
+            check.targetBinding = ProcedureBindingAuthoring.Id(animator.gameObject);
             check.component = typeof(Animator).FullName; check.animatorParameter = true;
             check.member = setter.Groups["parameter"].Value; check.expected = expected;
             check.sourceEvidence = $"Animator Boolean setter {setter.Value.Trim()}" +

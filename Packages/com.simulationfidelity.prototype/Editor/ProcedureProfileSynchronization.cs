@@ -99,13 +99,19 @@ namespace SimulationFidelity
                 throw new InvalidOperationException("Save cancelled; procedure edits remain in the window.");
             Undo.RecordObject(procedureProfile, "Save gameplay procedure");
             var copy = JsonUtility.FromJson<ProcedureReplayConfiguration>(ProcedureDraftJson);
+            bool sceneNeedsSave = ProcedureBindingAuthoring.Persist(procedureProfile, copy.checks, copy.steps);
+            gameplayOutcomes.Clear();
+            var draft = JsonUtility.FromJson<ProcedureReplayConfiguration>(JsonUtility.ToJson(copy));
+            gameplayOutcomes.AddRange(draft.checks);
+            procedureSteps.Clear();
+            procedureSteps.AddRange(draft.steps);
             procedureProfile.gameplayProcedureOutcomes = copy.checks;
             procedureProfile.gameplayProcedureReplay = copy.steps;
             EditorUtility.SetDirty(procedureProfile);
             AssetDatabase.SaveAssetIfDirty(procedureProfile);
             procedureSavedSnapshot = ProcedureDraftJson;
             if (projectProfile != null && AssetDatabase.Contains(projectProfile)) SessionState.SetString(ProcedureDraftKey, "");
-            message = "Saved gameplay procedure to the selected profile.";
+            message = sceneNeedsSave ? "Saved gameplay procedure. Save the scene to persist its binding table." : "Saved gameplay procedure to the selected profile.";
         }
     }
 }

@@ -38,6 +38,7 @@ namespace SimulationFidelity
                 profile.interactionDiscoveryDiagnostics = interactionDiscovery.InputDiscoveryDiagnostics()
                     .Concat(interactionDiscovery.ProcedureDiscoveryDiagnostics).ToArray();
                 ProcedureConfigurationDiscovery.Populate(scene,profile.gameplayProcedureOutcomes);
+                ProcedureBindingAuthoring.Persist(scene, profile.gameplayProcedureOutcomes);
                 profile.discoveredLighting = LightingEvidence.Collect(scene, includeLoadedLighting: false);
                 profile.checklist ??= new ProjectReplayChecklist();
                 profile.checklist.Upgrade();

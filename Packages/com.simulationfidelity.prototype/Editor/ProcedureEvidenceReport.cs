@@ -20,11 +20,14 @@ namespace SimulationFidelity
         {
             ProcedureTrackingWindow.Open(gameplayOutcomes.ToArray(), AssetDatabase.GetAssetPath(projectProfile.scene), checks =>
             {
+                bool sceneNeedsSave = ProcedureBindingAuthoring.Persist(projectProfile, checks);
                 gameplayOutcomes.Clear(); gameplayOutcomes.AddRange(checks);
                 Undo.RecordObject(projectProfile, "Configure procedure tracking");
                 projectProfile.gameplayProcedureOutcomes = checks.Select(item => JsonUtility.FromJson<GameplayProcedureTrace.OutcomeCheck>(JsonUtility.ToJson(item))).ToArray();
                 EditorUtility.SetDirty(projectProfile); AssetDatabase.SaveAssetIfDirty(projectProfile);
-                message = "Saved tracking definitions. Run a new capture to evaluate this configuration."; Repaint();
+                message = sceneNeedsSave ? "Saved tracking definitions. Save the scene to persist its binding table." :
+                    "Saved tracking definitions. Run a new capture to evaluate this configuration.";
+                Repaint();
             });
         }
         private void DrawEvidenceCoverage(GameplayProcedureTrace.Capture capture)
