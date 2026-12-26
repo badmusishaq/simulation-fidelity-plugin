@@ -4,10 +4,18 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing package version tag
+        required: true
+        type: string
 
 jobs:
   draft-release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     permissions:
       contents: write
     steps:
@@ -15,15 +23,16 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Validate and pack the Unity package
-        run: bash .github/scripts/pack-unity-package.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/unity-release"
+        run: bash .github/scripts/pack-unity-package.sh "$RELEASE_TAG" "$RUNNER_TEMP/unity-release"
 
       - name: Create draft GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           release_dir="$RUNNER_TEMP/unity-release"
-          gh release create "$GITHUB_REF_NAME" "$release_dir"/*.tgz \
-            --verify-tag --draft --title "$GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" "$release_dir"/*.tgz \
+            --verify-tag --draft --title "$RELEASE_TAG" \
             --notes-file "$release_dir/release-notes.md"
