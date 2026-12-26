@@ -20,6 +20,9 @@ namespace SimulationFidelity
             public int schema, frames, overBudget, cpuSamples, gpuSamples;
             public string profileGuid, scenePath, intendedPlatform, platform, device, cpu, gpu, graphicsApi, unity, quality, timestamp;
             public int width, height, systemMemoryMiB, graphicsMemoryMiB;
+            public string presentationMode;
+            public bool hasVSyncSetting;
+            public int vSyncCount;
             public float targetFps;
             public float timingToleranceMs;
             public int overPacingBudget;
@@ -242,6 +245,12 @@ namespace SimulationFidelity
                 graphicsApi = SystemInfo.graphicsDeviceType.ToString(), unity = Application.unityVersion,
                 quality = QualitySettings.names[QualitySettings.GetQualityLevel()], timestamp = DateTime.UtcNow.ToString("O"),
                 width = Screen.width, height = Screen.height, targetFps = settings.targetFps,
+                hasVSyncSetting = true, vSyncCount = QualitySettings.vSyncCount,
+                presentationMode = Application.platform == RuntimePlatform.WindowsPlayer
+                    ? Screen.fullScreenMode == FullScreenMode.Windowed &&
+                      System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => string.Equals(arg, "-popupwindow", System.StringComparison.OrdinalIgnoreCase))
+                        ? "Borderless" : Screen.fullScreenMode.ToString()
+                    : null,
                 timingToleranceMs = tolerance, overPacingBudget = overPacingBudget,
                 systemMemoryMiB = SystemInfo.systemMemorySize, graphicsMemoryMiB = SystemInfo.graphicsMemorySize,
                 passingMissRate = settings.passingMissRate, zeroScoreMissRate = settings.zeroScoreMissRate,

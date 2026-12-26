@@ -5,12 +5,69 @@ using System.Threading.Tasks;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
+using PlayerReport = SimulationFidelity.DevicePerformanceCapture.Report;
 
 namespace SimulationFidelity
 {
     public sealed partial class FidelityWindow
     {
         [SerializeField] private bool prepareGameplayProcedures = true;
+        private enum WindowsPresentation { Windowed, Borderless }
+        [SerializeField] private WindowsPresentation windowsPresentation;
+        [SerializeField] private int windowsWidth = 1280, windowsHeight = 720;
+        [SerializeField] private bool repeatWindows;
+        private bool benchmarkExpanded;
+
+        internal static bool SamePresentation(PlayerReport a, PlayerReport b) =>
+            a.width == b.width && a.height == b.height && (a.presentationMode ?? "") == (b.presentationMode ?? "") &&
+            a.displayRefreshHz == b.displayRefreshHz && a.hasVSyncSetting == b.hasVSyncSetting &&
+            a.vSyncCount == b.vSyncCount && a.applicationTargetFps == b.applicationTargetFps &&
+            a.targetFps == b.targetFps && (a.quality ?? "") == (b.quality ?? "");
+
+        internal static int MedianRun(float[] totals) =>
+            Enumerable.Range(0, totals.Length).OrderBy(i => totals[i]).ElementAt(totals.Length / 2);
+
+        internal static bool LowRepeatability(float[] totals, float[] performance, bool[] failed) =>
+            totals.Max() - totals.Min() > .050001f || performance.Max() - performance.Min() > .050001f ||
+            failed.Any(value => value != failed[0]);
+
+        private void PublishBenchmark(ProjectFidelityProfile profile, string[] packets)
+        {
+            var runs = packets.Select(data => ValidateCapture(data, profile)).ToArray();
+            var scores = runs.Select(run => EvaluateDevice(profile, run)).ToArray();
+            var totals = new float[runs.Length];
+            bool comparable = runs.All(r => SamePresentation(runs[0], r) && r.frames == runs[0].frames &&
+                r.buildGuid == runs[0].buildGuid && r.graphicsApi == runs[0].graphicsApi);
+            var details = new string[runs.Length];
+            for (int i = 0; i < runs.Length; i++)
+            {
+                var r = runs[i];
+                var s = scores[i];
+                var weights = r.measurementManifest?.weights?.Select(w => w / 100).ToArray();
+                bool valid = TryWeightedScore(s.visual, s.interaction, s.procedural, s.performance, weights, out totals[i])
+                    && !s.diagnosticOnly && s.performance.HasScore;
+                comparable &= valid;
+                string points = valid ? $"XFAM {100 * totals[i]:F2} · Performance {100 * s.performance.score:F2}" : "Incomplete";
+                string work = r.mainThreadSamples > 0 ? $"{r.mainThreadP95Ms:F2}" : "n/a";
+                string wait = r.presentWaitSamples > 0 ? $"{r.presentWaitP95Ms:F2}" : "n/a";
+                details[i] = $"Run {i+1} · {points}\n{r.overPacingBudget}/{r.frames} late · CPU work {work} ms · present wait {wait} ms (p95)";
+            }
+            int selected = comparable ? MedianRun(totals) : runs.Length - 1;
+            string summary = "Median unavailable · Low repeatability confidence\nIncomplete evidence or different settings. Showing the last run.";
+            if (comparable)
+            {
+                var performance = scores.Select(s => s.performance.score).ToArray();
+                var failed = scores.Select(s => new[]{s.visual,s.interaction,s.procedural,s.performance}.Any(c => IsFailure(c?.status))).ToArray();
+                bool low = LowRepeatability(totals, performance, failed);
+                summary = $"Median XFAM {totals[selected]*100:F2} · Run {selected+1} of {runs.Length} · {(low ? "Low" : "High")} repeatability confidence\n" +
+                    $"XFAM range {totals.Min()*100:F2}–{totals.Max()*100:F2} · spread {(totals.Max()-totals.Min())*100:F2} points\n" +
+                    $"Performance range {performance.Min()*100:F2}–{performance.Max()*100:F2}";
+            }
+            for (int i = 0; i < runs.Length; i++)
+                if (i != selected) ReadOrArchiveDevice(profile, runs[i], packets[i]);
+            PublishDeviceCapture(packets[selected], profile, summary, string.Join("\n", details) +
+                "\nConfidence drops when XFAM or Performance varies by over 5 points, or the overall verdict changes.");
+        }
         internal static bool HasCompletedGameplayCapture(DevicePerformanceCapture.Report report) =>
             report?.gameplayProcedure != null &&
             !string.IsNullOrEmpty(report.gameplayProcedure.capturedUtc) &&
@@ -56,23 +113,51 @@ namespace SimulationFidelity
                 if (build.summary.result != BuildResult.Succeeded) throw new IOException("Desktop Development Build failed; see Unity Console.");
                 string persistent = Application.persistentDataPath;
                 string reportFile=Path.Combine(persistent,$"xfam-device-performance-{token}.json");
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName=executable,Arguments="-screen-fullscreen 0 -screen-width 1280 -screen-height 720",UseShellExecute=true });
-                message = "Desktop XFAM is recording gameplay. Play the route, then press F8 in the player. The report imports automatically."; Repaint();
-                double deadline=EditorApplication.timeSinceStartup+1800;
-                while(EditorApplication.timeSinceStartup<deadline)
+                string arguments = $"-screen-fullscreen 0 -screen-width {windowsWidth} -screen-height {windowsHeight}";
+                if (windowsPresentation == WindowsPresentation.Borderless) arguments += " -popupwindow";
+                var packets = new string[repeatWindows ? 3 : 1];
+                for (int i = 0; i < packets.Length; i++)
                 {
-                    await Task.Delay(1000);
-                    if (this == null) return;
-                    if (!File.Exists(reportFile)) continue;
-                    string data;
-                    try { data=File.ReadAllText(reportFile); } catch(IOException) { continue; }
-                    DevicePerformanceCapture.Report report;
-                    try { report=JsonUtility.FromJson<DevicePerformanceCapture.Report>(data); } catch(ArgumentException) { continue; }
-                    if(report?.captureToken!=token || !HasCompletedGameplayCapture(report))continue;
-                    StoreDeviceCapture(data,profile);
-                    message="Desktop gameplay report imported. Procedural scoring uses the shared evaluator; unsupported checks remain labelled."; return;
+                    using var player = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        { FileName=executable, Arguments=arguments, UseShellExecute=true });
+                    message = $"Run {i+1} of {packets.Length}. Play the route, then press F8 to save."; Repaint();
+                    double deadline = EditorApplication.timeSinceStartup + 1800;
+                    while (EditorApplication.timeSinceStartup < deadline)
+                    {
+                        await Task.Delay(1000);
+                        if (this == null) return;
+                        bool exited = player.HasExited;
+                        if (File.Exists(reportFile))
+                        {
+                            try
+                            {
+                                string data = File.ReadAllText(reportFile);
+                                var report = JsonUtility.FromJson<PlayerReport>(data);
+                                if (report?.captureToken == token && HasCompletedGameplayCapture(report))
+                                {
+                                    packets[i] = data;
+                                    break;
+                                }
+                            }
+                            catch (IOException) when (!exited) { continue; }
+                            catch (ArgumentException) when (!exited) { continue; }
+                        }
+                        if (exited) break;
+                    }
+                    if (packets[i] == null) { message = $"Run {i+1} did not finish. No benchmark median."; return; }
+                    if (i+1 == packets.Length) break;
+                    message = $"Run {i+1} saved. Close the player to continue."; Repaint();
+                    while (!player.HasExited && EditorApplication.timeSinceStartup < deadline)
+                    {
+                        await Task.Delay(500);
+                        if (this == null) return;
+                    }
+                    if (!player.HasExited) { message = "Timed out waiting for player exit."; return; }
+                    File.Move(reportFile, Path.Combine(persistent, $"xfam-device-performance-{token}-run{i+1}.json"));
                 }
-                message="Player capture wait expired. You can still import the saved report manually.";
+                if (packets.Length == 1) StoreDeviceCapture(packets[0],profile);
+                else PublishBenchmark(profile, packets);
+                message = packets.Length == 1 ? "Desktop gameplay report imported." : "Three Windows runs archived. Expand Benchmark runs to compare.";
             }
             catch(Exception error) { message=error.Message; Debug.LogException(error); }
             finally

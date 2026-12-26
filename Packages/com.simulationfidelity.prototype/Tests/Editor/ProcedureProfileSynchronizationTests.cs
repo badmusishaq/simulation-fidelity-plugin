@@ -10,6 +10,31 @@ namespace SimulationFidelity.Tests
     public sealed class ProcedureProfileSynchronizationTests
     {
         FidelityWindow window;
+        [Test]
+        public void BenchmarkSelectsActualMiddleRunAndFlagsInconsistentEvidence()
+        {
+            var totals = new[] { .98f, .95f, 1f };
+            Assert.AreEqual(0, FidelityWindow.MedianRun(totals));
+            Assert.AreEqual(1, FidelityWindow.MedianRun(new[] { 1f, 1f, 1f }));
+            Assert.IsFalse(FidelityWindow.LowRepeatability(totals, totals, new bool[3]));
+            var variable = new[] { 1f, .94f, .99f };
+            Assert.IsTrue(FidelityWindow.LowRepeatability(totals, variable, new bool[3]));
+            Assert.IsTrue(FidelityWindow.LowRepeatability(variable, totals, new bool[3]));
+            Assert.IsTrue(FidelityWindow.LowRepeatability(totals, totals, new[] { false, true, false }));
+        }
+
+        [Test]
+        public void BenchmarkRejectsDifferentPresentationSettings()
+        {
+            var a = new DevicePerformanceCapture.Report { hasVSyncSetting = true, vSyncCount = 1, displayRefreshHz = 240 };
+            var b = JsonUtility.FromJson<DevicePerformanceCapture.Report>(JsonUtility.ToJson(a));
+            Assert.IsTrue(FidelityWindow.SamePresentation(a,b));
+            b.vSyncCount = 0;
+            Assert.IsFalse(FidelityWindow.SamePresentation(a,b));
+            b.vSyncCount = 1;
+            b.displayRefreshHz = 60;
+            Assert.IsFalse(FidelityWindow.SamePresentation(a,b));
+        }
         ProjectFidelityProfile first, second;
         static readonly BindingFlags Fields = BindingFlags.Instance | BindingFlags.NonPublic;
         List<GameplayProcedureTrace.OutcomeCheck> Draft => (List<GameplayProcedureTrace.OutcomeCheck>)typeof(FidelityWindow).GetField("gameplayOutcomes", Fields).GetValue(window);

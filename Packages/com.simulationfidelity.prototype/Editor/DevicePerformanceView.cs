@@ -33,6 +33,12 @@ namespace SimulationFidelity
                     "Include gameplay recording in Android and manual builds. The automatic desktop gameplay build always records it."), prepareGameplayProcedures);
                 if (windows)
                 {
+                    windowsPresentation = (WindowsPresentation)EditorGUILayout.EnumPopup("Presentation", windowsPresentation);
+                    windowsWidth = Mathf.Clamp(EditorGUILayout.DelayedIntField("Width (px)", windowsWidth), 1, 16384);
+                    windowsHeight = Mathf.Clamp(EditorGUILayout.DelayedIntField("Height (px)", windowsHeight), 1, 16384);
+                    repeatWindows = EditorGUILayout.ToggleLeft("Benchmark · 3 consecutive player runs", repeatWindows);
+                    if (repeatWindows)
+                        EditorGUILayout.LabelField("Repeat the same route each time. After saving with F8, close the player to start the next run.", EditorStyles.wordWrappedMiniLabel);
                     EditorGUILayout.LabelField("The desktop build records gameplay. Play the route and press F8 in the player to finish and import the report.",
                         EditorStyles.wordWrappedMiniLabel);
                     if (GUILayout.Button("Build and test desktop gameplay"))
@@ -322,6 +328,9 @@ namespace SimulationFidelity
         }
 
         private void StoreDeviceCapture(string data, ProjectFidelityProfile profile)
+            => PublishDeviceCapture(data, profile, null, null);
+
+        private static DevicePerformanceCapture.Report ValidateCapture(string data, ProjectFidelityProfile profile)
         {
             var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
             if (report == null || report.schema != DevicePerformanceCapture.Schema ||
@@ -336,16 +345,22 @@ namespace SimulationFidelity
                 !Finite(report.geometryWeight) || report.geometryWeight < 0 || report.geometryWeight > 1 ||
                 !Finite(report.geometryScore) || report.geometryScore < 0 || report.geometryScore > 1)
                 throw new IOException("The capture is invalid or was prepared from a different profile or scene.");
+            return report;
+        }
+
+        private void PublishDeviceCapture(string data, ProjectFidelityProfile profile, string summary, string details)
+        {
+            var report = ValidateCapture(data, profile);
             string key = "SimulationFidelity.DevicePerformance/" + report.profileGuid;
             string previousData = SessionState.GetString(key, "");
             var previous = string.IsNullOrEmpty(previousData) ? null : JsonUtility.FromJson<DevicePerformanceCapture.Report>(previousData);
             if (previous != null && previous.timestamp != report.timestamp &&
                 previous.scenePath == report.scenePath && previous.device == report.device && previous.graphicsApi == report.graphicsApi &&
-                previous.emulatorDetected == report.emulatorDetected && previous.targetFps == report.targetFps)
+                previous.emulatorDetected == report.emulatorDetected && SamePresentation(previous, report))
                 SessionState.SetString(key + "/Previous", previousData);
             else if (previous == null || previous.timestamp != report.timestamp)
                 SessionState.EraseString(key + "/Previous");
-            ReadOrArchiveDevice(profile, report, data);
+            ReadOrArchiveDevice(profile, report, data, summary, details);
             SessionState.SetString(key, data);
             string directory = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures");
             Directory.CreateDirectory(directory);
@@ -464,8 +479,11 @@ namespace SimulationFidelity
             if (report == null)
                 return;
             EditorGUILayout.Space();
-            if (report.visualOutput != null)
-                EditorGUILayout.LabelField($"{report.visualOutput.pipeline}  ·  {report.visualOutput.frames} frames  ·  {report.width} × {report.height}", EditorStyles.wordWrappedMiniLabel);
+            string presentation = string.IsNullOrEmpty(report.presentationMode) ? "" : report.presentationMode + "  ·  ";
+            string visual = report.visualOutput == null ? "" : $"  ·  {report.visualOutput.pipeline}  ·  {report.visualOutput.frames} frames";
+            EditorGUILayout.LabelField($"{presentation}{report.width} × {report.height}{visual}", EditorStyles.wordWrappedMiniLabel);
+            if (report.hasVSyncSetting)
+                EditorGUILayout.LabelField($"{report.displayRefreshHz:0.##} Hz display  ·  VSync count {report.vSyncCount}  ·  {report.frames} intervals", EditorStyles.miniLabel);
             bool targetMatches = MatchesDevicePlatform(report.intendedPlatform, report.platform);
             var record = ReadOrArchiveDevice(projectProfile, report, data);
             var scores = record.savedScores;

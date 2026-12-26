@@ -7,6 +7,8 @@
 3. Click **+**, choose **Add package from tarball**, and select the downloaded file.
 4. Once **Simulation Fidelity 0.1.0** appears in Package Manager, open **Window → Simulation Fidelity**.
 
+This guide describes the current repository version. The published v0.1.0 tarball uses an earlier interface and launches a single 1280 × 720 windowed Windows player. For configurable presentation, resolution and the three-run benchmark, use the package from this checkout. In Package Manager, choose **+ → Add package from disk** and select `Packages/com.simulationfidelity.prototype/package.json`.
+
 ## XFAM-1.0 project policy
 
 Project Profile and target-player reports show **quality against approved requirements**, **verification coverage**, and **evidence confidence** separately. Only quality earns XFAM points. The total is the weighted sum of the four quality dimensions and stays pending until every positively weighted dimension has complete required evidence. Device totals also require the requested physical target.
@@ -77,6 +79,23 @@ Triangle and vertex counts contribute through the Performance geometry budget. L
 
 ## Measure a target player
 
+### Windows gameplay capture and repeatability
+
+1. With Windows x64 active, open **Run Test → Device**. Choose **Windowed** or **Borderless** and set the width and height in pixels. The default is a 1280 × 720 window with borders.
+2. Leave **Benchmark** off for a single capture. Enable **Benchmark · 3 consecutive player runs** to launch the same build three times. Each run uses the full interval count configured in the profile.
+3. Select **Build and test desktop gameplay**. Play the same route each time, press **F8** to save when recording is ready, then close the player so the next run can start.
+4. **Report** opens automatically. Check the actual resolution, presentation mode, display refresh rate and VSync count. Expand **Benchmark runs** to compare XFAM, Performance, late intervals, and the 95th percentile of CPU main-thread work and presentation wait time.
+
+**Reading the result.** The Editor archives all three completed reports. It ranks them by XFAM and shows the middle run with its own dimension scores, verdict and evidence. The spread is the highest XFAM score minus the lowest. If any run lacks a valid XFAM or Performance score, or the runs differ in build, graphics API, quality, presentation settings, frame rate settings or interval count, the report shows the last run and withholds the median.
+
+**Repeatability confidence** is low if the XFAM or Performance spread exceeds five points or the overall pass/fail verdict changes. Otherwise it is high for three comparable runs. This flag describes consistency across runs. It is separate from evidence confidence and never changes scores or verdicts.
+
+**Why a high median can have low confidence.** At 60 FPS with the default 0.75 ms tolerance, intervals longer than 17.42 ms count as late. The default 5% allowance permits 30 late intervals out of 600. A run can exceed that limit even when its average FPS is above target.
+
+In a Windows x64 Built-in test with Unity 2022.3.6f1, Direct3D 11, borderless 1280 × 720, a 240 Hz display and VSync count 1, the three runs recorded 18, 21 and 36 late intervals out of 600 each. XFAM scored 100.00, 100.00 and 98.83. The **median was 100.00** and the **spread was 1.17 points**. Confidence was **low** because the third run failed Performance. These measurements describe one machine and workload.
+
+### Manual capture and import
+
 Select the platform and FPS, then open **Run Test → Device → Manual capture and import** and click **1. Prepare device capture**. Build the assigned scene as a Unity Development Build using the intended quality and pipeline. On the device, open the configured scene and press **Capture XFAM device performance** when the workload is ready. The player saves a JSON report under its persistent data path. Transfer that file and use **3. Import device performance report** in the same Unity profile. Re-prepare after scene or budget changes. Use **Disable capture for future builds** when finished.
 
 The imported report identifies the observed device and graphics API and lists actual versus target FPS, rendered triangle and vertex counts where available, CPU/GPU frame times, and Unity and system-used memory counters. The target Performance score combines device frame timing and measured geometry. A prepared geometry estimate remains diagnostic when required player counters are unavailable. The Editor XFAM total retains its own evidence. Raw intervals beyond the target period and intervals beyond the configurable pacing tolerance are both reported. An Android-targeted Editor run leaves device Visual and Performance pending. Physical Android results can contribute to a target XFAM total. Incompatible routes are called out in mobile coverage. Automatic startup captures replay compatible configured Input System touch or controller gameplay checks after capturing visual evidence when **Tester-led gameplay capture** is off. The player observes a no-input window first and scores movement or rotation only after it observes the injected input. Approved routes with missing response evidence remain pending.
@@ -86,6 +105,8 @@ The visual number is an **automated visual-check score**, not comprehensive perc
 Each visual report separates **Automatically evaluated properties** from **Needs tester assessment**. Aliasing/temporal stability, readability/contrast, material appearance, required world content, lighting correctness and geometry/LOD appearance remain explicitly unassessed and unscored by these automatic checks. No tester verdict is inferred. A 100/100 automated score or weighted XFAM total does not certify these properties. Coverage snapshots persist with new scored reports; older reports disclose that structured coverage was not recorded.
 
 Persistent nearly uniform output where the reference had visible content scores zero, but this is a blank-output heuristic, not object-completeness detection. Shader-error-colored pixels remain diagnostic candidates because magenta may be intentional. Optional matched-frame RGB similarity contributes 25% when camera and aspect are comparable; it is a whole-image proxy, not semantic material, lighting or geometry verification. Missing raster-scale evidence leaves visual scoring pending. Geometry workload and timing belong to Performance. Legacy visual inventory ranges are unscored diagnostics; the old hidden `scoreVisualGeometry` field migrates to `includeLegacyGeometryInventory` and never applies geometry ranges as appearance credit.
+
+### Android startup capture
 
 For physical Android startup tests, connect one USB-debuggable phone, authorize ADB and unlock it. Some phones also require approval when the test APK is installed for the first time. With Android active, open **Run Test → Device** and select **Connected Phone** as the Android device, and choose **Build and test Android**. Both Android device options build a Development APK with a separate application ID and the assigned scene first. XFAM installs and launches the APK and imports the startup report automatically. With **Tester-led gameplay capture** enabled, play the route and select **Finish gameplay and save report (F8)** in the player so the Editor can import the gameplay report automatically.
 

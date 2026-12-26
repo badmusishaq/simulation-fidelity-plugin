@@ -25,7 +25,7 @@ namespace SimulationFidelity
         }
 
         private StoredFidelityReports ReadOrArchiveDevice(ProjectFidelityProfile profile,
-            DevicePerformanceCapture.Report report, string data)
+            DevicePerformanceCapture.Report report, string data, string summary = null, string details = null)
         {
             string key = FidelityReportStore.Hash(report.profileGuid + data);
             if (key == deviceRecordKey && deviceRecord != null) return deviceRecord;
@@ -56,6 +56,8 @@ namespace SimulationFidelity
                 profileId = report.profileGuid, reportKind = "Device", savedUtc = manifest.savedUtc,
                 manifest = manifest, evidenceJson = data, savedScores = EvaluateDevice(profile, report)
             };
+            record.savedScores.benchmarkSummary = summary;
+            record.savedScores.benchmarkDetails = details;
             store.Save(record, archiveOnly: true);
             historyProfile = null;
             return Cache(record);

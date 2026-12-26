@@ -21,6 +21,7 @@ namespace SimulationFidelity
     {
         public string target, unity, graphics, capturedUtc, scoringPolicy;
         public bool diagnosticOnly;
+        public string benchmarkSummary, benchmarkDetails;
         public bool UsesCurrentPolicy => scoringPolicy == MeasurementManifest.CurrentScoringModel;
         public ScoredCheck visual, interaction, procedural, performance;
     }

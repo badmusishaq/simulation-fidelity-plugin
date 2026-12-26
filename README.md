@@ -10,6 +10,16 @@ Simulation Fidelity is a Unity package for measuring visual, interaction, proced
 
 The [package guide](Packages/com.simulationfidelity.prototype/README.md) covers the bundled example, scoring, device capture, and verified render pipelines.
 
+## Check repeatability on Windows
+
+The three-run benchmark is available in the repository version. The published v0.1.0 tarball supports single captures only. To use the benchmark, clone this repository and choose **Add package from disk** in Unity Package Manager. Select [the package manifest](Packages/com.simulationfidelity.prototype/package.json).
+
+With Windows x64 active, open **Run Test → Device**, choose **Windowed** or **Borderless**, set the resolution, and enable **Benchmark**. Select **Build and test desktop gameplay**. Unity launches the same build three times. Follow the same route each time, press **F8** to save, then close the player to continue.
+
+**Report** shows the run with the median XFAM score, its evidence, and the spread across all three scores. A passing median can still have **low repeatability confidence** if the verdict changes or XFAM or Performance varies by more than five points. Confidence never changes the score.
+
+Expand **Benchmark runs** to compare late frames, CPU work, and presentation waits. The [Windows benchmark guide](Packages/com.simulationfidelity.prototype/README.md#windows-gameplay-capture-and-repeatability) explains how to interpret the results and when the median is unavailable.
+
 ## Project resources
 
 - [GitHub releases](https://github.com/badmusishaq/simulation-fidelity-plugin/releases) and [package changelog](Packages/com.simulationfidelity.prototype/CHANGELOG.md)

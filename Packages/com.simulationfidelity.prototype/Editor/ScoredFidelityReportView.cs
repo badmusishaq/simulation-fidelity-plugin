@@ -63,7 +63,16 @@ namespace SimulationFidelity
                 EditorGUILayout.LabelField($"{result.target}  ·  {FormatLocalReportTime(result.capturedUtc)} (local)", EditorStyles.wordWrappedMiniLabel);
                 string status = failed ? "Needs attention" : pending ? "Evidence pending" : "All checks passed";
                 string score = pending ? "Pending" : $"{total * 100:0.##} / 100";
+                if (!string.IsNullOrEmpty(result.benchmarkSummary))
+                    status = failed ? "Run failed" : pending ? "Run pending" : "Run passed";
                 EditorGUILayout.LabelField(status, $"XFAM   {score}", EditorStyles.boldLabel);
+                if (!string.IsNullOrEmpty(result.benchmarkSummary))
+                {
+                    EditorGUILayout.LabelField(result.benchmarkSummary, EditorStyles.wordWrappedLabel);
+                    benchmarkExpanded = EditorGUILayout.Foldout(benchmarkExpanded, "Benchmark runs", true);
+                    if (benchmarkExpanded)
+                        EditorGUILayout.LabelField(result.benchmarkDetails, EditorStyles.wordWrappedLabel);
+                }
                 if (weighted)
                 {
                     int required = weights.Count(weight => weight > 0);
