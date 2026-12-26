@@ -25,7 +25,7 @@ namespace SimulationFidelity
             {
                 CaptureGeometryBenchmark(target);
                 showGeometryReport = true;
-                projectScroll = Vector2.zero;
+                OpenLiveReport();
             });
         }
 

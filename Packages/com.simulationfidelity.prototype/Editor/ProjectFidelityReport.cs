@@ -8,13 +8,15 @@ namespace SimulationFidelity
     public sealed partial class FidelityWindow
     {
         [SerializeField] private ProjectFidelityProfile projectProfile;
-        private Vector2 projectScroll, procedureScroll, projectLayoutScroll;
-        [SerializeField] private float outcomePaneHeight = 190, replayPaneHeight = 130, reportPaneHeight = 300, discoveryPaneHeight = 160;
+        private Vector2 procedureScroll, projectLayoutScroll;
+        [SerializeField] private float outcomePaneHeight = 190, replayPaneHeight = 130, discoveryPaneHeight = 160;
         [SerializeField] private bool showConfigurationReport, showConnectivityReport, showOutcomeReport = true, showEventTimeline;
         private bool customProjectFrameRate;
         [SerializeField] private bool showGameplayProcedure, showProcedureConnections, showProcedureOutcomes, showReplayPlan;
         [SerializeField] private System.Collections.Generic.List<GameplayProcedureTrace.OutcomeCheck> gameplayOutcomes = new();
-        [SerializeField] private bool showProfileSetup, showProcedureReplay, showDiscoveredProcedureSteps;
+        private enum GameplayCaptureMode { TesterLed, ReplaySequence }
+        [SerializeField] private GameplayCaptureMode gameplayCaptureMode;
+        [SerializeField] private bool showGameplaySetup, showProcedureReplay, showDiscoveredProcedureSteps;
         private GameplayProcedureTrace.Connection[] discoveredProcedureSteps;
         private string discoveredProcedureScenePath;
         private MovementReplay[] discoveredProcedureInputs;
@@ -28,155 +30,217 @@ namespace SimulationFidelity
         [SerializeField] private System.Collections.Generic.List<ProjectTimingProbe.ProcedureStep> procedureSteps = new();
         [SerializeField] private int referenceQualityChoice;
 
-        private void DrawProjectProfile(string target)
+        private enum ProjectTab { Setup, RunTest, Report }
+        private enum TestMode { Editor, Gameplay, Device }
+        private static readonly string[] Tabs = { "Setup", "Run Test", "Report" };
+        [SerializeField] private ProjectTab projectTab;
+        [SerializeField] private TestMode testMode;
+        private bool showHistory;
+
+        private void OpenLiveReport()
         {
-            using var scroll = new EditorGUILayout.ScrollViewScope(projectLayoutScroll);
-            projectLayoutScroll = scroll.scrollPosition;
-            DrawProjectProfileContent(target);
+            projectTab = ProjectTab.Report;
+            selectedReportHistoryId = "";
+            compareReportHistory = showHistory = false;
+            projectLayoutScroll = Vector2.zero;
+            Repaint();
         }
 
-        private void DrawProjectProfileContent(string target)
+        private void DrawProjectProfile(string target)
         {
-            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode || runningAndroidEmulator))
-            {
-                SynchronizeProcedureProfile();
-                var selectedProfile = (ProjectFidelityProfile)EditorGUILayout.ObjectField("Profile", projectProfile, typeof(ProjectFidelityProfile), false);
-                if (selectedProfile != projectProfile)
-                    WithErrorHandling(() => SelectProcedureProfile(selectedProfile, ResolveProcedureEdits));
-                if (ProcedureEditsPending)
-                    EditorGUILayout.HelpBox("Unsaved procedure edits. Save to profile, or reload its saved checks. Switching profiles and starting capture will ask how to handle these edits.", MessageType.Warning);
-                if (projectProfile != null)
-                    EditorGUILayout.LabelField($"Loaded procedure: {gameplayOutcomes.Count} outcome checks · {procedureSteps.Count} replay steps", EditorStyles.wordWrappedMiniLabel);
-                if (projectProfile != null)
-                    DrawProjectTarget();
-                bool validWeights = projectProfile == null || XfamWeightPresets.IsValid(projectProfile.weights);
-                if (!validWeights)
-                    XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
-                if (projectProfile == null)
-                {
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        if (GUILayout.Button("Create profile asset"))
-                            CreateProjectProfile();
-                        if (GUILayout.Button("Generate profile in Edit Mode"))
-                            GenerateProjectProfile();
-                    }
-                }
-                else
-                {
-                    if (!ProjectTimingProbe.SupportsNativeReplay(Application.platform))
-                        EditorGUILayout.HelpBox(ProjectTimingProbe.NativeReplayGuidance, MessageType.Info);
-                    using (new EditorGUI.DisabledScope(!validWeights || projectProfile.scene == null))
-                        if (GUILayout.Button("Run project profile"))
-                            RunProjectProfile(target);
-                    using (new EditorGUI.DisabledScope(projectProfile.scene == null))
-                        if (GUILayout.Button("Start tester-led capture"))
-                            StartGameplayProcedureCapture(target);
-                    DrawGameplayOutcomeSettings();
-                    DrawProcedureReplay(target);
-
-                    showProfileSetup = EditorGUILayout.Foldout(showProfileSetup, "Profile setup and references", true);
-                    if (showProfileSetup)
-                    {
-                        if (GUILayout.Button("Verify scoring safeguards"))
-                            FidelitySafeguardWindow.Open(projectProfile);
-                        using (new EditorGUILayout.HorizontalScope())
-                        {
-                            if (GUILayout.Button("Edit profile in Inspector"))
-                                Selection.activeObject = projectProfile;
-                            if (GUILayout.Button("Create profile asset"))
-                                CreateProjectProfile();
-                        }
-                        if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
-                            "Discover graphics, milestones, movement, input and lighting without entering Play Mode.")))
-                            GenerateProjectProfile();
-                        using (new EditorGUI.DisabledScope(!validWeights))
-                        {
-                            DrawInteractionApproval();
-                            DrawReferenceQuality();
-                            if (GUILayout.Button(new GUIContent("Capture rendered baseline",
-                                "Save a rendered reference. The quality override applies only to this capture.")))
-                                GenerateProjectBaseline(target);
-                        }
-                        using (new EditorGUI.DisabledScope(projectProfile.scene == null))
-                            if (GUILayout.Button("Run geometry benchmark in Edit Mode"))
-                                RunGeometryBenchmark(target);
-                    }
-
-                    if (projectProfile.scene != null)
-                        DrawTargetDeviceCapture(target);
-                }
-            }
-            if (!string.IsNullOrEmpty(message))
-                EditorGUILayout.HelpBox(message, MessageType.Info);
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false) && GUILayout.Button("Finish gameplay capture"))
-                    SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
-                if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false) && GUILayout.Button(new GUIContent("Mark new procedure attempt",
-                    "Scene reload respawns are automatic. Use this for an in-place respawn or test restart without a scene reload; it resets prerequisites and outcome windows, not gameplay.")))
-                    SessionState.SetBool(GameplayProcedureTrace.NewAttemptKey, true);
-                string progress = SessionState.GetString(ProjectTimingProbe.ProgressKey, "");
-                if (!string.IsNullOrEmpty(progress))
-                    EditorGUILayout.HelpBox(progress, MessageType.Info);
-            }
-            if (projectProfile == null || EditorApplication.isPlayingOrWillChangePlaymode)
+                DrawActiveEditorCapture();
                 return;
+            }
 
+            using var busy = new EditorGUI.DisabledScope(runningAndroidEmulator);
+            SynchronizeProcedureProfile();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("Profile", GUILayout.ExpandWidth(false));
+                var selected = (ProjectFidelityProfile)EditorGUILayout.ObjectField(projectProfile, typeof(ProjectFidelityProfile), false);
+                if (selected != projectProfile)
+                    WithErrorHandling(() =>
+                    {
+                        if (SelectProcedureProfile(selected, ResolveProcedureEdits))
+                        {
+                            projectTab = ProjectTab.Setup;
+                            projectLayoutScroll = Vector2.zero;
+                        }
+                    });
+                if (GUILayout.Button("New profile…", GUILayout.ExpandWidth(false)))
+                    WithErrorHandling(CreateProjectProfile);
+                if (EditorGUILayout.DropdownButton(new GUIContent("Diagnostics"), FocusType.Passive, GUILayout.ExpandWidth(false)))
+                    ShowDiagnostics(target);
+            }
+            using (new EditorGUI.DisabledScope(projectProfile == null))
+            {
+                var tab = (ProjectTab)GUILayout.Toolbar((int)projectTab, Tabs, GUILayout.Height(25));
+                if (tab != projectTab)
+                {
+                    projectTab = tab;
+                    projectLayoutScroll = Vector2.zero;
+                    message = null;
+                }
+            }
+            if (projectProfile == null)
+            {
+                EditorGUILayout.HelpBox(message ?? "Select a profile or create one for a saved scene.", MessageType.Info);
+                return;
+            }
+
+            using var scroll = new EditorGUILayout.ScrollViewScope(projectLayoutScroll);
+            projectLayoutScroll = scroll.scrollPosition;
+            if (!string.IsNullOrEmpty(message))
+                EditorGUILayout.HelpBox(message, MessageType.Info);
+            if (ProcedureEditsPending)
+                EditorGUILayout.HelpBox("Unsaved gameplay edits. Save or reload them in Setup → Gameplay setup.", MessageType.Warning);
+
+            FidelityReportPersistence.SaveSession(ProcedureProfileId);
+            if (projectTab == ProjectTab.Report)
+            {
+                DrawProjectReport();
+                return;
+            }
+            if (projectTab == ProjectTab.Setup)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    var scene = (SceneAsset)EditorGUILayout.ObjectField("Scene", projectProfile.scene, typeof(SceneAsset), false);
+                    if (scene != projectProfile.scene)
+                    {
+                        Undo.RecordObject(projectProfile, "Assign fidelity scene");
+                        projectProfile.scene = scene;
+                        EditorUtility.SetDirty(projectProfile);
+                        AssetDatabase.SaveAssetIfDirty(projectProfile);
+                        discoveredProcedureScenePath = null;
+                        procedureConfiguration = null;
+                        message = "Generate and review checks for the selected scene. Verify any existing references before testing.";
+                    }
+                    if (GUILayout.Button("Inspector", GUILayout.ExpandWidth(false)))
+                        Selection.activeObject = projectProfile;
+                }
+                DrawProjectTarget();
+            }
+            if (projectProfile.scene == null)
+            {
+                EditorGUILayout.HelpBox("Choose a saved scene in Setup to enable discovery and testing.", MessageType.Info);
+                return;
+            }
+            bool validWeights = XfamWeightPresets.IsValid(projectProfile.weights);
+            if (!validWeights)
+                XfamWeightPresets.DrawTotalWarning(projectProfile.weights);
+            if (projectTab == ProjectTab.Setup)
+            {
+                DrawProfileSetup(target, validWeights);
+                DrawGameplaySetup();
+                return;
+            }
+
+            EditorGUILayout.LabelField("Scene", projectProfile.scene.name);
+            testMode = (TestMode)EditorGUILayout.EnumPopup("Test mode", testMode);
+            if (testMode == TestMode.Device)
+                DrawTargetDeviceCapture(target);
+            else
+                DrawEditorCapture(target, validWeights);
+        }
+
+        private void ShowDiagnostics(string target)
+        {
+            var menu = new GenericMenu();
+            if (projectProfile != null)
+                menu.AddItem(new GUIContent("Verify scoring safeguards"), false, () => FidelitySafeguardWindow.Open(projectProfile));
+            else
+                menu.AddDisabledItem(new GUIContent("Verify scoring safeguards"));
+            if (projectProfile != null && projectProfile.scene != null)
+                menu.AddItem(new GUIContent("Run geometry benchmark in Edit Mode"), false, () => RunGeometryBenchmark(target));
+            else
+                menu.AddDisabledItem(new GUIContent("Run geometry benchmark in Edit Mode"));
+            menu.ShowAsContext();
+        }
+
+        private void DrawProjectReport()
+        {
             string data = FidelityReportPersistence.ProjectResult(ProcedureProfileId);
             var run = string.IsNullOrEmpty(data) ? null : JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (run != null && run.profileId != AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(projectProfile)))
                 run = null;
-            FidelityReportPersistence.SaveSession(ProcedureProfileId);
-            DrawReportHistoryControls();
-            projectScroll = EditorGUILayout.BeginScrollView(projectScroll, GUILayout.Height(PaneHeight(reportPaneHeight)));
-            try
-            {
-                FidelityReportPersistence.SaveSession(ProcedureProfileId);
-                string storage = FidelityReportPersistence.Status(ProcedureProfileId);
-                DrawReportText(storage, storage.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || storage.Contains("could not be read"));
-                var gameplay = ReadGameplayProcedureCapture();
-                if (DrawSelectedReportHistory(run, gameplay)) return;
-                if (!compareReportHistory) DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
-                DrawGameplayProcedureCapture(gameplay);
-                DrawLightingInventory(projectProfile.discoveredLighting, true);
-                DrawGeometryBenchmark();
-                DrawRenderScaleRecommendation();
+            showHistory = EditorGUILayout.Foldout(showHistory, "Report history and comparison", true);
+            if (showHistory)
+                DrawReportHistoryControls();
+            else if (!string.IsNullOrEmpty(selectedReportHistoryId) || compareReportHistory)
+                EditorGUILayout.HelpBox("Viewing saved history or comparison. Expand Report history to return to the live report.", MessageType.Info);
+            string storage = FidelityReportPersistence.Status(ProcedureProfileId);
+            DrawReportText(storage, storage.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || storage.Contains("could not be read"));
+            var gameplay = ReadGameplayProcedureCapture();
+            if (DrawSelectedReportHistory(run, gameplay)) return;
+            if (testMode == TestMode.Editor && run != null)
+                DrawEditorResult(run, gameplay);
+            if (testMode == TestMode.Device)
                 DrawDeviceReport();
-                if (run == null)
-                    return;
-                if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
-                    run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
-                    (run.result.UsesCurrentPolicy
-                        ? GameplayProcedureTrace.SameApprovedRequirements(gameplay.procedureDefinition, run.procedureDefinition)
-                        : SameProcedureDefinition(gameplay.procedureDefinition, JsonUtility.ToJson(CurrentOutcomeConfiguration()))) &&
-                    CompatibleRevisions(run, gameplay))
-                {
-                    run.result.procedural = gameplay.QualityFor(run.result.UsesCurrentPolicy);
-                    if (gameplay.CanCombineInteraction(run))
-                        run.result.interaction = gameplay.ScoreInteraction(run.result.UsesCurrentPolicy);
-                    if(gameplay.testerInteractionObservations!=null)
-                        DrawReportText($"Combined report: interaction/procedural capture {FormatLocalReportTime(gameplay.capturedUtc)}; visual/performance use the existing project-profile run.",false);
-                }
-                DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
-                {
-                    if (dimension == 0)
-                    {
-                        DrawVisualEvidence(run);
-                        DrawLightingInventory(run.renderedOutput?.lighting, false);
-                    }
-                    if (dimension != 1 || (run.inputObservations?.Length ?? run.inputEvidence?.Length ?? 0) == 0)
-                        return;
-                    EditorGUILayout.LabelField("Input delivery diagnostics", EditorStyles.boldLabel);
-                    if (run.inputObservations != null)
-                        foreach (var evidence in run.inputObservations)
-                            DrawObservation(evidence);
-                    else
-                        foreach (string evidence in run.inputEvidence)
-                            DrawLegacyObservations(evidence);
-                });
+            if (!compareReportHistory) DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
+            DrawGameplayProcedureCapture(gameplay);
+            DrawLightingInventory(projectProfile.discoveredLighting, true);
+            DrawGeometryBenchmark();
+            DrawRenderScaleRecommendation();
+            if (testMode != TestMode.Device)
+                DrawDeviceReport();
+            if (testMode != TestMode.Editor && run != null)
+                DrawEditorResult(run, gameplay);
+        }
+
+        private void DrawEditorResult(ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture gameplay)
+        {
+            if (!run.requiresPlayerCapture && gameplay?.procedural != null &&
+                run.editorTarget == gameplay.editorTarget && run.scenePath == gameplay.scene &&
+                (run.result.UsesCurrentPolicy
+                    ? GameplayProcedureTrace.SameApprovedRequirements(gameplay.procedureDefinition, run.procedureDefinition)
+                    : SameProcedureDefinition(gameplay.procedureDefinition, JsonUtility.ToJson(CurrentOutcomeConfiguration()))) &&
+                CompatibleRevisions(run, gameplay))
+            {
+                run.result.procedural = gameplay.QualityFor(run.result.UsesCurrentPolicy);
+                if (gameplay.CanCombineInteraction(run))
+                    run.result.interaction = gameplay.ScoreInteraction(run.result.UsesCurrentPolicy);
+                if(gameplay.testerInteractionObservations!=null)
+                    DrawReportText($"Combined report: interaction/procedural capture {FormatLocalReportTime(gameplay.capturedUtc)}; visual/performance use the existing project-profile run.",false);
             }
-            finally { EditorGUILayout.EndScrollView(); DrawPaneResize("Report", ref reportPaneHeight); }
+            DrawSceneResult(run.result, run.weights, $"{run.scene} results", dimension =>
+            {
+                if (dimension == 0)
+                {
+                    DrawVisualEvidence(run);
+                    DrawLightingInventory(run.renderedOutput?.lighting, false);
+                }
+                if (dimension != 1 || (run.inputObservations?.Length ?? run.inputEvidence?.Length ?? 0) == 0)
+                    return;
+                EditorGUILayout.LabelField("Input delivery diagnostics", EditorStyles.boldLabel);
+                if (run.inputObservations != null)
+                    foreach (var evidence in run.inputObservations)
+                        DrawObservation(evidence);
+                else
+                    foreach (string evidence in run.inputEvidence)
+                        DrawLegacyObservations(evidence);
+            });
+        }
+
+        private void DrawActiveEditorCapture()
+        {
+            string progress = SessionState.GetString(ProjectTimingProbe.ProgressKey, "");
+            if (!string.IsNullOrEmpty(progress))
+                EditorGUILayout.HelpBox(progress, MessageType.Info);
+            else if (!string.IsNullOrEmpty(message))
+                EditorGUILayout.HelpBox(message, MessageType.Info);
+            else
+                EditorGUILayout.HelpBox("Return to Edit Mode to configure or start a capture.", MessageType.Info);
+
+            if (!SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false))
+                return;
+            if (GUILayout.Button("Finish gameplay capture"))
+                SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
+            if (GUILayout.Button(new GUIContent("Mark new procedure attempt",
+                "Use after an in-place respawn or restart. Scene reloads already start a new attempt.")))
+                SessionState.SetBool(GameplayProcedureTrace.NewAttemptKey, true);
         }
 
         [Serializable]
@@ -186,13 +250,82 @@ namespace SimulationFidelity
             public GameplayProcedureTrace.OutcomeCheck[] checks;
         }
 
-        private void DrawProcedureReplay(string target)
+        private void DrawProfileSetup(string target, bool validWeights)
         {
-            showProcedureReplay = EditorGUILayout.Foldout(showProcedureReplay, "Gameplay procedure setup and optional replay", true);
-            if (!showProcedureReplay)
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("1. Discover and review checks", EditorStyles.boldLabel);
+            if (GUILayout.Button(new GUIContent("Generate profile in Edit Mode",
+                "Discover graphics, milestones, movement, input and lighting without entering Play Mode.")))
+                GenerateProjectProfile();
+            using (new EditorGUI.DisabledScope(!validWeights))
+            {
+                DrawInteractionApproval();
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("2. Visual reference", HasBaseline ? "Baseline saved" : "No rendered baseline", EditorStyles.boldLabel);
+                DrawReferenceQuality();
+                if (GUILayout.Button("Capture rendered baseline"))
+                    GenerateProjectBaseline(target);
+            }
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("3. Configure gameplay if needed", EditorStyles.boldLabel);
+        }
+
+        private bool HasBaseline => projectProfile.renderedVisualReference?.frames == VisualOutputCapture.ExpectedFrames;
+
+        private void DrawEditorCapture(string target, bool validWeights)
+        {
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                if (testMode == TestMode.Editor)
+                {
+                    EditorGUILayout.LabelField("Measure the scene in Play Mode. The report opens automatically.", EditorStyles.wordWrappedLabel);
+                    if (!HasBaseline)
+                        EditorGUILayout.HelpBox("For visual scoring, capture a rendered baseline in Setup first.", MessageType.Info);
+                    using (new EditorGUI.DisabledScope(!validWeights))
+                        if (GUILayout.Button("Run project profile", GUILayout.Height(28)))
+                            RunProjectProfile(target);
+                    return;
+                }
+
+                gameplayCaptureMode = (GameplayCaptureMode)EditorGUILayout.EnumPopup("Gameplay capture", gameplayCaptureMode);
+                bool replay = gameplayCaptureMode == GameplayCaptureMode.ReplaySequence;
+                bool replaySupported = ProjectTimingProbe.SupportsNativeReplay(Application.platform);
+                if (!replaySupported && !replay)
+                    EditorGUILayout.LabelField(ProjectTimingProbe.NativeReplayGuidance, EditorStyles.wordWrappedMiniLabel);
+                string guidance = !replay
+                    ? "Play the route yourself, then click Finish gameplay capture in this window."
+                    : !replaySupported
+                        ? "Keyboard and mouse sequence replay requires the Windows Editor."
+                        : HasValidProcedureReplay
+                            ? "The configured sequence runs automatically and saves its capture."
+                            : "Add a valid sequence under Setup → Gameplay setup → Replay sequence.";
+                EditorGUILayout.LabelField(guidance, EditorStyles.wordWrappedMiniLabel);
+                using (new EditorGUI.DisabledScope(replay && (!replaySupported || !HasValidProcedureReplay)))
+                    if (GUILayout.Button("Start gameplay capture"))
+                        StartGameplayProcedureCapture(target, replay);
+            }
+        }
+
+        private bool HasValidProcedureReplay => procedureSteps.Count > 0 && procedureSteps.All(step => step.Valid);
+
+        private void DrawGameplaySetup()
+        {
+            showGameplaySetup = EditorGUILayout.Foldout(showGameplaySetup,
+                $"Gameplay setup ({gameplayOutcomes.Count} checks, {procedureSteps.Count} replay steps)", true);
+            if (!showGameplaySetup)
                 return;
+
             DrawProcedureProfileActions();
             DrawDiscoveredProcedureSteps();
+            DrawGameplayOutcomeSettings();
+            DrawProcedureReplay();
+        }
+
+        private void DrawProcedureReplay()
+        {
+            showProcedureReplay = EditorGUILayout.Foldout(showProcedureReplay, "Replay sequence", true);
+            if (!showProcedureReplay)
+                return;
             EditorGUILayout.LabelField("Add steps in execution order. Use a discovered event name to verify a checkpoint.", EditorStyles.wordWrappedMiniLabel);
             if (GUILayout.Button("Load replay sequence…"))
                 WithErrorHandling(() =>
@@ -285,15 +418,8 @@ namespace SimulationFidelity
             DrawPaneResize("Replay sequence", ref replayPaneHeight);
             if (GUILayout.Button("Add replay step"))
                 procedureSteps.Add(new ProjectTimingProbe.ProcedureStep());
-            bool valid = procedureSteps.Count > 0 && procedureSteps.All(step => step.Valid);
-            if (procedureSteps.Count > 0 && !valid)
+            if (procedureSteps.Count > 0 && !HasValidProcedureReplay)
                 EditorGUILayout.HelpBox("Complete each step. Durations must be 0.05–120 seconds, mouse deltas within ±1000, and arrival radii 0.1–10.", MessageType.Warning);
-            bool nativeReplayAvailable = ProjectTimingProbe.SupportsNativeReplay(Application.platform);
-            if (!nativeReplayAvailable)
-                EditorGUILayout.HelpBox("Keyboard and mouse sequence replay requires the Windows Editor.", MessageType.Info);
-            using (new EditorGUI.DisabledScope(!valid || projectProfile.scene == null || !nativeReplayAvailable))
-                if (GUILayout.Button("Run gameplay sequence"))
-                    StartGameplayProcedureCapture(target, procedureSteps.ToArray());
         }
 
         private GameplayOutcomeConfiguration CurrentOutcomeConfiguration() =>
@@ -331,15 +457,18 @@ namespace SimulationFidelity
         {
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Save to profile"))
-                    WithErrorHandling(SaveProcedureProfile);
-                if (GUILayout.Button("Load from profile"))
-                    WithErrorHandling(() =>
-                    {
-                        if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
-                        LoadProcedureProfile();
-                        message = "Loaded gameplay procedure from the selected profile.";
-                    });
+                using (new EditorGUI.DisabledScope(!ProcedureEditsPending))
+                {
+                    if (GUILayout.Button("Save gameplay setup"))
+                        WithErrorHandling(SaveProcedureProfile);
+                    if (GUILayout.Button("Reload saved setup…"))
+                        WithErrorHandling(() =>
+                        {
+                            if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
+                            LoadProcedureProfile();
+                            message = "Loaded gameplay procedure from the selected profile.";
+                        });
+                }
             }
 
             string path = AssetDatabase.GetAssetPath(projectProfile.scene);
@@ -550,8 +679,6 @@ namespace SimulationFidelity
                             if (check.tracking != TrackingMode.Automatic)
                             {
                                 DrawObservation(check.sourceEvidence, false);
-                                DrawObservation("Use Configure discovered tracking to select a no-code state check or define tester-assessment criteria. Unconfigured candidates stay untested.", false);
-                                if (GUILayout.Button("Configure tracking…")) OpenProcedureTracking();
                                 if (GUILayout.Button("Remove outcome check")) { gameplayOutcomes.RemoveAt(i); break; }
                                 continue;
                             }
@@ -783,7 +910,7 @@ namespace SimulationFidelity
             AssetDatabase.SaveAssetIfDirty(projectProfile);
         }
 
-        private void StartGameplayProcedureCapture(string target, ProjectTimingProbe.ProcedureStep[] steps = null)
+        private void StartGameplayProcedureCapture(string target, bool replay)
         {
             WithErrorHandling(() =>
             {
@@ -791,11 +918,13 @@ namespace SimulationFidelity
                 if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
                 if (gameplayOutcomes.Any(check => !ValidGameplayOutcome(check)))
                     throw new InvalidOperationException("Complete each gameplay outcome check before capturing.");
+                if (replay && !HasValidProcedureReplay)
+                    throw new InvalidOperationException("Add a valid replay sequence under Gameplay setup before capturing.");
                 var run = new ProjectTimingProbe.ProjectRun
                 {
                     sceneDependencyHash = AssetDatabase.GetAssetDependencyHash(AssetDatabase.GetAssetPath(projectProfile.scene)).ToString(),
                     captureGameplayProcedure = true, profileId = ProcedureProfileId, scenePath = AssetDatabase.GetAssetPath(projectProfile.scene),
-                    gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = steps,
+                    gameplayOutcomes = gameplayOutcomes.ToArray(), procedureSteps = replay ? procedureSteps.ToArray() : null,
                     editorTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
                     procedureDefinition = JsonUtility.ToJson(CurrentOutcomeConfiguration())
                 };
@@ -819,7 +948,7 @@ namespace SimulationFidelity
                 });
                 showGameplayProcedure = true;
                 selectedReportHistoryId = "";
-                projectScroll = Vector2.zero;
+                projectLayoutScroll = Vector2.zero;
             });
         }
 
@@ -1138,6 +1267,9 @@ namespace SimulationFidelity
                 UnityEngine.SceneManagement.SceneManager.GetActiveScene().path);
             AssetDatabase.CreateAsset(projectProfile, path);
             LoadProcedureProfile();
+            projectTab = ProjectTab.Setup;
+            message = null;
+            projectLayoutScroll = Vector2.zero;
             Selection.activeObject = projectProfile;
         }
 
@@ -1183,7 +1315,12 @@ namespace SimulationFidelity
             {
                 SynchronizeProcedureProfile();
                 if (!ResolvePendingProcedureEdits(ResolveProcedureEdits)) return;
-                ProjectProfileDiscovery.Generate(projectProfile);
+                try
+                {
+                    EditorUtility.DisplayProgressBar("Simulation Fidelity", $"Discovering checks in {projectProfile.scene.name}…", 0.5f);
+                    ProjectProfileDiscovery.Generate(projectProfile);
+                }
+                finally { EditorUtility.ClearProgressBar(); }
                 LoadProcedureProfile();
                 discoveredProcedureScenePath = null;
                 Selection.activeObject = projectProfile;
@@ -1315,17 +1452,21 @@ namespace SimulationFidelity
             {
                 SessionState.EraseBool(GameplayProcedureTrace.ActiveKey);
                 SessionState.EraseBool(GameplayProcedureTrace.FinishKey);
+                OpenLiveReport();
                 return;
             }
             SessionState.EraseString(ProjectTimingProbe.ProjectRunKey);
             SessionState.EraseString(ProjectTimingProbe.ProgressKey);
-            projectScroll = Vector2.zero;
+            projectLayoutScroll = Vector2.zero;
             string data = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
             if (string.IsNullOrEmpty(data))
                 return;
             var run = JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (!run.generateBaseline)
+            {
+                OpenLiveReport();
                 return;
+            }
             if (!string.IsNullOrEmpty(run.requestedReferenceQuality) && run.requestedReferenceQuality != run.renderedOutput?.quality)
             {
                 message = $"Unity did not activate “{run.requestedReferenceQuality}” reference quality. Switch to a build target that includes that quality level.";

@@ -12,7 +12,9 @@ namespace SimulationFidelity
     public sealed partial class FidelityWindow
     {
         private const string CaptureAssetPath = "Assets/Resources/" + DevicePerformanceSettings.ResourceName + ".asset";
-        [SerializeField] private bool showTargetDeviceCapture, showManualDeviceCapture;
+        private enum AndroidCaptureDevice { ConnectedPhone, Emulator }
+        [SerializeField] private bool showManualDeviceCapture;
+        [SerializeField] private AndroidCaptureDevice androidCaptureDevice;
         private bool runningAndroidEmulator;
         private bool showPlayerVisualPreview;
         private Texture2D playerVisualThumbnail;
@@ -23,37 +25,48 @@ namespace SimulationFidelity
 
         private void DrawTargetDeviceCapture(string target)
         {
-            showTargetDeviceCapture = EditorGUILayout.Foldout(showTargetDeviceCapture, "Device testing", true);
-            if (!showTargetDeviceCapture)
-                return;
-
             bool android = EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android;
+            bool windows = EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64;
             using (new EditorGUI.IndentLevelScope())
             {
-                prepareGameplayProcedures = EditorGUILayout.ToggleLeft("Tester-led gameplay capture", prepareGameplayProcedures);
-                EditorGUILayout.LabelField("Exports the selected profile's gameplay checks and weights. Finish in the player; unsupported checks remain explicit.", EditorStyles.wordWrappedMiniLabel);
-                using (new EditorGUI.DisabledScope(EditorUserBuildSettings.activeBuildTarget != BuildTarget.StandaloneWindows64))
+                prepareGameplayProcedures = EditorGUILayout.ToggleLeft(new GUIContent("Tester-led gameplay capture",
+                    "Include gameplay recording in Android and manual builds. The automatic desktop gameplay build always records it."), prepareGameplayProcedures);
+                if (windows)
+                {
+                    EditorGUILayout.LabelField("The desktop build records gameplay. Play the route and press F8 in the player to finish and import the report.",
+                        EditorStyles.wordWrappedMiniLabel);
                     if (GUILayout.Button("Build and test desktop gameplay"))
                     {
-                        message="Desktop capture queued; waiting for the current Inspector drawing pass to finish.";
-                        EditorApplication.delayCall+=()=>{if(this!=null)RunDesktopGameplayCapture(target);};
+                        message = "Desktop capture queued.";
+                        EditorApplication.delayCall += () => { if (this != null) RunDesktopGameplayCapture(target); };
                     }
-                using (new EditorGUI.DisabledScope(!android || !XfamWeightPresets.IsValid(projectProfile.weights)))
-                {
-                    if (GUILayout.Button("Build and test on connected Android phone"))
-                        RunAndroidPhone(target);
-                    if (GUILayout.Button("Build and test on Android emulator"))
-                        RunAndroidEmulator(target);
                 }
-                DrawRenderScaleRunButton(target);
+                else if (android)
+                {
+                    androidCaptureDevice = (AndroidCaptureDevice)EditorGUILayout.EnumPopup("Android device", androidCaptureDevice);
+                    EditorGUILayout.LabelField(prepareGameplayProcedures
+                        ? "Imports a startup report automatically. Play the route and use Finish gameplay in the player to import gameplay evidence."
+                        : "Builds, installs, launches, and imports the startup report automatically.",
+                        EditorStyles.wordWrappedMiniLabel);
+                    using (new EditorGUI.DisabledScope(!XfamWeightPresets.IsValid(projectProfile.weights)))
+                        if (GUILayout.Button("Build and test Android"))
+                            RunAndroid(target, androidCaptureDevice == AndroidCaptureDevice.ConnectedPhone);
+                    DrawRenderScaleRunButton(target);
+                }
+                else
+                    EditorGUILayout.LabelField("Automatic builds use the Windows x64 or Android build target. Use manual capture for other targets.",
+                        EditorStyles.wordWrappedMiniLabel);
 
                 showManualDeviceCapture = EditorGUILayout.Foldout(showManualDeviceCapture, "Manual capture and import", true);
                 if (!showManualDeviceCapture)
                     return;
-                EditorGUILayout.LabelField("Prepare before making a Development Build. Capture in the running player, then import the report.", EditorStyles.wordWrappedMiniLabel);
-                if (GUILayout.Button("Prepare device capture"))
+                if (GUILayout.Button("1. Prepare device capture"))
                     WithErrorHandling(() => PrepareDeviceCapture(target));
                 var prepared = AssetDatabase.LoadAssetAtPath<DevicePerformanceSettings>(CaptureAssetPath);
+                EditorGUILayout.LabelField("2. Make a Development Build in Unity and capture in the running player.",
+                    EditorStyles.wordWrappedMiniLabel);
+                if (GUILayout.Button("3. Import device performance report"))
+                    WithErrorHandling(ImportDeviceCapture);
                 if (prepared != null && prepared.armed && GUILayout.Button("Disable capture for future builds"))
                 {
                     Undo.RecordObject(prepared, "Disable XFAM device capture");
@@ -61,13 +74,8 @@ namespace SimulationFidelity
                     EditorUtility.SetDirty(prepared);
                     AssetDatabase.SaveAssetIfDirty(prepared);
                 }
-                if (GUILayout.Button("Import device performance report"))
-                    WithErrorHandling(ImportDeviceCapture);
             }
         }
-
-        private void RunAndroidEmulator(string target) => RunAndroid(target, false);
-        private void RunAndroidPhone(string target) => RunAndroid(target, true);
 
         private async void RunAndroid(string target, bool physical, bool recommend = false)
         {
@@ -342,7 +350,8 @@ namespace SimulationFidelity
             string directory = Path.Combine("Library", "SimulationFidelity", "PlayerCaptures");
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, report.profileGuid + ".json"), data);
-            projectScroll = Vector2.zero;
+            if (profile == projectProfile)
+                OpenLiveReport();
         }
 
         private ScoredFidelityReport EvaluateDevice(ProjectFidelityProfile profile, DevicePerformanceCapture.Report report)
