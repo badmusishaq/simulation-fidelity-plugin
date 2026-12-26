@@ -92,6 +92,19 @@ namespace SimulationFidelity
                     if (result.UsesCurrentPolicy) DrawEvidenceSummary(check, Dimensions[dimension]);
                     drawEvidence?.Invoke(dimension);
                 });
+                if (!check.HasScore)
+                {
+                    string reason = check.observed;
+                    if (string.IsNullOrWhiteSpace(reason) || reason == "Evidence unavailable.")
+                        reason = i switch
+                        {
+                            0 => "Capture a baseline in Setup and run a separate measurement.",
+                            1 => "Approve a response in Setup and exercise its binding during capture.",
+                            2 => "Review the required outcomes in Gameplay setup and capture the procedure.",
+                            _ => "Collect timing and required geometry counters on the target device."
+                        };
+                    EditorGUILayout.LabelField(reason, EditorStyles.wordWrappedMiniLabel);
+                }
             }
             EditorGUILayout.LabelField("Visual scores cover automated checks only. Expand a row to see its evidence and limits.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.LabelField($"Unity {result.unity}  ·  {result.graphics}  ·  {result.scoringPolicy}", EditorStyles.wordWrappedMiniLabel);

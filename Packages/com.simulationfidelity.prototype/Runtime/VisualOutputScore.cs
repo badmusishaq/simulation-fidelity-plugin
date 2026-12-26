@@ -71,12 +71,16 @@ namespace SimulationFidelity
             if (actual.safeArea.width > 0 && actual.safeArea.height > 0)
                 rows.Add(new ReportObservation($"Device safe area · {actual.safeArea.width:N0} × {actual.safeArea.height:N0} at ({actual.safeArea.x:N0}, {actual.safeArea.y:N0})", null));
             rows.Add(new ReportObservation($"Nearly uniform frames: {actual.nearUniformFrames}/{actual.frames}. Shader-error-color candidates: {actual.errorColorFrames}/{actual.frames}.", null));
-            if (reference == null || reference.frames != VisualOutputCapture.ExpectedFrames ||
-                !(reference.rasterScale > 0) || !(actual.rasterScale > 0) || float.IsInfinity(reference.rasterScale) || float.IsInfinity(actual.rasterScale))
+            if (reference == null || reference.frames != VisualOutputCapture.ExpectedFrames)
+            {
+                check.observed = "No complete approved baseline. Capture a rendered baseline in Setup or approve a matching player reference, then run again.";
+                check.observations = rows.ToArray();
+                return check;
+            }
+            if (!(reference.rasterScale > 0) || !(actual.rasterScale > 0) || float.IsInfinity(reference.rasterScale) || float.IsInfinity(actual.rasterScale))
             {
                 bool hdrp = actual.pipeline == "HDRenderPipelineAsset" || reference?.pipeline == "HDRenderPipelineAsset";
-                check.observed = reference == null ? "Capture an approved rendered reference in the Editor before scoring." :
-                    hdrp ? "HDRP raster evidence requires rendered dimensions for one full-screen, non-stereo Game camera on every sampled frame." :
+                check.observed = hdrp ? "HDRP raster evidence requires rendered dimensions for one full-screen, non-stereo Game camera on every sampled frame." :
                     "The render pipeline must expose its internal resolution scale for a complete score.";
                 check.observations = rows.ToArray();
                 return check;

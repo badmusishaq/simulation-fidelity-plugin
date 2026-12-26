@@ -72,10 +72,36 @@ public static class DiscoveryCaptureMatrix
             AssetDatabase.DeleteAsset(profilePath);
             var profile = ScriptableObject.CreateInstance<ProjectFidelityProfile>();
             profile.scene = AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath);
-            profile.frameSamples = 30;
+            profile.frameSamples = Environment.GetCommandLineArgs().Contains("-xfamBenchmark")
+                ? FrameTimingProbe.DefaultSampleCount : 30;
             AssetDatabase.CreateAsset(profile, profilePath);
             var discovery = typeof(FidelityWindow).Assembly.GetType("SimulationFidelity.ProjectProfileDiscovery", true);
             discovery.GetMethod("Generate", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { profile });
+            profile.mobileInputRequirement = MobileInputRequirement.TouchOrController;
+            profile.checklist.interactionChecks = new[]
+            {
+                new MovementReplay
+                {
+                    name = "Move right on South", backend = ReplayBackend.InputSystem,
+                    input = "<Gamepad>/buttonSouth", targetPath = driver.name,
+                    expectation = ReplayExpectation.Movement, measure = MovementAxis.Right,
+                    minimumDistance = .5f, holdSeconds = .15f
+                }
+            };
+            var candidates = typeof(ProjectFidelityProfile).GetMethod("InteractionCandidates", Internal).Invoke(profile, null);
+            typeof(ProjectFidelityProfile).GetMethod("ApproveInteractions", Internal).Invoke(profile, new[] { candidates });
+            if (!Environment.GetCommandLineArgs().Contains("-xfamCollectReference"))
+            {
+                var prior = JsonUtility.FromJson<DevicePerformanceCapture.Report>(File.ReadAllText(Argument("-xfamReference")));
+                var reference = prior.visualOutput;
+                Require(prior.scenePath == scenePath && prior.intendedPlatform == target.ToString() &&
+                    reference != null && reference.frames == VisualOutputCapture.ExpectedFrames &&
+                    reference.nearUniformFrames == 0 && reference.errorColorFrames == 0 && reference.rasterScale > 0 &&
+                    !string.IsNullOrEmpty(reference.capturedUtc) &&
+                    reference.pipeline == (pipeline == null ? "Built-in" : pipeline.GetType().Name),
+                    "Provide a complete independent reference from this fixture, platform and pipeline.");
+                profile.renderedVisualReference = reference;
+            }
             var outcomes = typeof(ProjectFidelityProfile).GetField("gameplayProcedureOutcomes", Internal);
             var checks = (GameplayProcedureTrace.OutcomeCheck[])outcomes.GetValue(profile);
             var handoff = checks.Single(check => check.component == typeof(DiscoveryFixtureState).FullName && check.member == "ready");
@@ -108,6 +134,8 @@ public static class DiscoveryCaptureMatrix
             typeof(FidelityWindow).GetField("prepareGameplayProcedures", Internal).SetValue(window, true);
             var settings = (DevicePerformanceSettings)Call(window, "PrepareDeviceCapture", target.ToString(), true);
             Require(settings.procedureChecks.Length == 3, "Prepared build did not export the reviewed checks.");
+            Require(settings.playerInteractions.Length == 1 && settings.requiredInteractionRoutes.Length == 1,
+                "Prepared build did not export the approved controller response.");
             AssetDatabase.SaveAssets();
             string buildPath = Path.GetFullPath(Path.Combine(output, android ? "DiscoveryCapture.apk" : "DiscoveryCapture.exe"));
             var build = BuildPipeline.BuildPlayer(new BuildPlayerOptions
@@ -157,6 +185,7 @@ public static class DiscoveryCaptureMatrix
         string json = File.ReadAllText(Argument("-xfamReport"));
         var packet = JsonUtility.FromJson<DevicePerformanceCapture.Report>(json);
         Require(packet.captureToken == fixture[1], "Capture token does not match the generated build.");
+        Require(packet.frames == profile.frameSamples, "Player did not sample the configured performance window.");
         var procedure = packet.gameplayProcedure;
         Require(procedure != null && procedure.procedureDefinition == packet.procedureDefinition &&
             procedure.scene == packet.scenePath && procedure.attempts.Count == 1, "Missing or incompatible captured procedure evidence.");
@@ -194,6 +223,12 @@ public static class DiscoveryCaptureMatrix
                 JsonUtility.FromJson<DevicePerformanceCapture.Report>(saved));
             Require(imported.procedural.status == "pass" && Mathf.Approximately(imported.procedural.score, 1),
                 "Imported approved procedure did not pass at full credit: " + imported.procedural.observed);
+            Require(packet.inputObservations?.Length == 1 && packet.inputObservations[0].responseTimings?.Length > 0 &&
+                imported.interaction.HasScore && imported.interaction.status == "pass",
+                "Expected a measured button-to-motion response: " + imported.interaction.observed);
+            Require(imported.visual.HasScore && imported.visual.status == "pass" &&
+                packet.visualOutput.capturedUtc != profile.renderedVisualReference.capturedUtc,
+                "Expected an independent visual verdict: " + imported.visual.observed);
             File.WriteAllText(Path.Combine(output, "imported-verdict.json"), JsonUtility.ToJson(imported, true));
             Debug.Log($"XFAM integration passed: {packet.platform}, {packet.visualOutput.pipeline}, three captured passes, imported Procedural 100/100.");
         }

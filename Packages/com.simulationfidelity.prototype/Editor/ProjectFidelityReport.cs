@@ -145,6 +145,7 @@ namespace SimulationFidelity
 
             EditorGUILayout.LabelField("Scene", projectProfile.scene.name);
             testMode = (TestMode)EditorGUILayout.EnumPopup("Test mode", testMode);
+            DrawTestReadiness(target);
             if (testMode == TestMode.Device)
                 DrawTargetDeviceCapture(target);
             else
@@ -265,6 +266,7 @@ namespace SimulationFidelity
                     foreach (string evidence in run.inputEvidence)
                         DrawLegacyObservations(evidence);
             });
+            if (!run.requiresPlayerCapture) DrawRepeatMeasurement(run.frameSamples);
         }
 
         private void DrawActiveEditorCapture()
@@ -313,7 +315,62 @@ namespace SimulationFidelity
             EditorGUILayout.LabelField("3. Configure gameplay if needed", EditorStyles.boldLabel);
         }
 
-        private bool HasBaseline => projectProfile.renderedVisualReference?.frames == VisualOutputCapture.ExpectedFrames;
+        private bool HasBaseline => UsableBaseline(projectProfile.renderedVisualReference);
+
+        private bool UsableBaseline(VisualOutputCapture reference) =>
+            reference?.frames == VisualOutputCapture.ExpectedFrames && reference.rasterScale > 0 &&
+            Finite(reference.rasterScale) && (string.IsNullOrEmpty(reference.scenePath) ||
+                reference.scenePath == AssetDatabase.GetAssetPath(projectProfile.scene));
+
+        private void DrawTestReadiness(string target)
+        {
+            var platform = projectProfile.geometryBenchmark?.platform ?? GeometryPlatform.ActiveBuildTarget;
+            if (testMode != TestMode.Gameplay && platform != GeometryPlatform.ActiveBuildTarget && platform != GeometryPlatform.Custom)
+                target = platform.ToString();
+            var approval = projectProfile.ApprovedInteractions;
+            if (approval.Routes.Length == 0)
+                EditorGUILayout.HelpBox(projectProfile.InteractionCandidates().Routes.Length == 0
+                    ? "Interaction needs a response check. Configure a binding and expected response in the profile Inspector, then approve it in Setup."
+                    : "Interaction is pending. In Setup, review and approve the interaction requirements.", MessageType.Info);
+            else
+            {
+                var inputTarget = ResolveInteractionTarget(target, projectProfile.mobileInputRequirement);
+                if (approval.replays.Any(replay => !ProjectTimingProbe.MatchesTarget(replay, inputTarget) &&
+                    !approval.replays.Any(other => other.GameplayRoute == replay.GameplayRoute && ProjectTimingProbe.MatchesTarget(other, inputTarget))))
+                    EditorGUILayout.HelpBox("An approved response lacks a compatible binding for this target. Review the input requirements in Setup.", MessageType.Warning);
+            }
+            if (testMode == TestMode.Gameplay) return;
+
+            var reference = testMode == TestMode.Device ? projectProfile.ResolveVisualReference(target) : projectProfile.renderedVisualReference;
+            if (!UsableBaseline(reference))
+                EditorGUILayout.HelpBox(testMode == TestMode.Device
+                    ? "Visual needs a matching reference. Capture a baseline in Setup or approve a player capture for the target before scoring."
+                    : "For visual scoring, capture a rendered baseline in Setup first.", MessageType.Info);
+            if (!ShortWindow(projectProfile.frameSamples)) return;
+            EditorGUILayout.HelpBox($"Short sample ({projectProfile.frameSamples} intervals). A few stalls can dominate the score.", MessageType.Warning);
+            if (GUILayout.Button($"Use {FrameTimingProbe.DefaultSampleCount} intervals for this profile"))
+            {
+                Undo.RecordObject(projectProfile, "Set performance sample count");
+                projectProfile.frameSamples = FrameTimingProbe.DefaultSampleCount;
+                EditorUtility.SetDirty(projectProfile);
+                AssetDatabase.SaveAssetIfDirty(projectProfile);
+            }
+        }
+
+        internal static bool ShortWindow(int frames) => frames > 0 && frames < FrameTimingProbe.DefaultSampleCount;
+
+        private void DrawRepeatMeasurement(int frames)
+        {
+            if (!ShortWindow(frames)) return;
+            EditorGUILayout.HelpBox($"Short sample · {frames} intervals. Repeat under comparable conditions with {FrameTimingProbe.DefaultSampleCount} or more intervals before judging sustained performance.", MessageType.Warning);
+            if (GUILayout.Button("Return to Run Test to repeat measurement"))
+            {
+                testMode = reportSource;
+                projectTab = ProjectTab.RunTest;
+                projectLayoutScroll = Vector2.zero;
+                message = null;
+            }
+        }
 
         private void DrawEditorCapture(string target, bool validWeights)
         {
@@ -322,8 +379,6 @@ namespace SimulationFidelity
                 if (testMode == TestMode.Editor)
                 {
                     EditorGUILayout.LabelField("Measure the scene in Play Mode. The report opens automatically.", EditorStyles.wordWrappedLabel);
-                    if (!HasBaseline)
-                        EditorGUILayout.HelpBox("For visual scoring, capture a rendered baseline in Setup first.", MessageType.Info);
                     using (new EditorGUI.DisabledScope(!validWeights))
                         if (GUILayout.Button("Run project profile", GUILayout.Height(28)))
                             RunProjectProfile(target);

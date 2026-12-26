@@ -2,7 +2,10 @@ param(
     [Parameter(Mandatory)] [string] $Unity,
     [Parameter(Mandatory)] [string] $Project,
     [Parameter(Mandatory)] [string] $Output,
-    [string[]] $Pipelines = @('builtin')
+    [string[]] $Pipelines = @('builtin'),
+    [hashtable] $References = @{},
+    [switch] $CollectReference,
+    [switch] $Benchmark
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +42,12 @@ foreach ($pipeline in $Pipelines) {
     $run = (New-Item -ItemType Directory -Force (Join-Path $Output ($name + '-' + [Guid]::NewGuid().ToString('N')))).FullName
     $editor = @('-batchmode', '-nographics', '-quit', '-projectPath', $Project, '-buildTarget', 'Win64', '-xfamOutput', $run)
     $buildLog = Join-Path $run 'build.log'
-    Invoke-CheckedProcess $Unity ($editor + @('-executeMethod', 'DiscoveryCaptureMatrix.Build', '-xfamPipeline', $pipeline, '-logFile', $buildLog)) 900 $buildLog
+    $options = @()
+    if ($CollectReference) { $options += '-xfamCollectReference' }
+    elseif ($References[$name]) { $options += @('-xfamReference', (Resolve-Path -LiteralPath $References[$name]).Path) }
+    else { throw "Supply a reviewed reference for $name or use -CollectReference first." }
+    if ($Benchmark) { $options += '-xfamBenchmark' }
+    Invoke-CheckedProcess $Unity ($editor + @('-executeMethod', 'DiscoveryCaptureMatrix.Build', '-xfamPipeline', $pipeline, '-logFile', $buildLog) + $options) 900 $buildLog
 
     $playerLog = Join-Path $run 'player.log'
     $player = Join-Path $run 'DiscoveryCapture.exe'
@@ -52,6 +60,10 @@ foreach ($pipeline in $Pipelines) {
     $report = $entry.Line.Substring($entry.Line.IndexOf($prefix) + $prefix.Length).Trim()
     $packet = Join-Path $run 'player-report.json'
     Copy-Item -LiteralPath $report -Destination $packet
+    if ($CollectReference) {
+        Write-Output "Review $name reference before scoring: $packet"
+        continue
+    }
     $importLog = Join-Path $run 'import.log'
     Invoke-CheckedProcess $Unity ($editor + @('-executeMethod', 'DiscoveryCaptureMatrix.Import', '-xfamReport', $packet, '-logFile', $importLog)) 300 $importLog
     Write-Output "Passed $pipeline. Evidence: $run"

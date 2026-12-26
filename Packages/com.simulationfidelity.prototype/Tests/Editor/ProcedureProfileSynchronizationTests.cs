@@ -28,6 +28,14 @@ namespace SimulationFidelity.Tests
             UnityEngine.Object.DestroyImmediate(first);
             UnityEngine.Object.DestroyImmediate(second);
         }
+        [TestCase(0, false)]
+        [TestCase(30, true)]
+        [TestCase(599, true)]
+        [TestCase(600, false)]
+        [TestCase(3600, false)]
+        public void PerformanceWarningUsesRecordedWindow(int intervals, bool warn) =>
+            Assert.That(FidelityWindow.ShortWindow(intervals), Is.EqualTo(warn));
+
         [Test] public void FinishedGameplayOpensLiveGameplayEvenAfterProbeClearsActiveFlag()
         {
             string request = SessionState.GetString(ProjectTimingProbe.ProjectRunKey, "");

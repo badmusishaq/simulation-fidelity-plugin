@@ -487,6 +487,7 @@ namespace SimulationFidelity
                 if (dimension == 2 && report.gameplayProcedure != null)
                     DrawGameplayProcedureCapture(report.gameplayProcedure, readOnly: true);
             });
+            DrawRepeatMeasurement(report.frames);
             if (targetMatches && !report.emulatorDetected && report.visualOutput?.frames == VisualOutputCapture.ExpectedFrames &&
                 report.visualOutput.rasterScale > 0 &&
                 GUILayout.Button($"Approve this capture as {report.intendedPlatform} visual reference") &&

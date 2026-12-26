@@ -33,6 +33,20 @@ namespace SimulationFidelity.Tests
             textureInputs = Array.Empty<VisualOutputCapture.TextureInput>()
         };
 
+        [TestCase(null)]
+        [TestCase("Built-in")]
+        [TestCase("HDRenderPipelineAsset")]
+        public void MissingBaselineIsDistinctFromMissingRasterEvidence(string pipeline)
+        {
+            var actual = Capture();
+            actual.pipeline = pipeline;
+            var reference = pipeline == null ? null : JsonUtility.FromJson<VisualOutputCapture>("{}");
+            var check = VisualOutputScore.Evaluate(reference, actual, approvedOnly: true);
+            Assert.That(check.HasScore, Is.False);
+            Assert.That(check.observed, Does.Contain("baseline").And.Contain("Setup"));
+            Assert.That(check.observations, Is.Not.Empty);
+        }
+
         [Test] public void FullAutomatedCreditDoesNotClaimPerceptualCoverage()
         {
             var check=VisualOutputScore.Evaluate(Capture(),Capture());

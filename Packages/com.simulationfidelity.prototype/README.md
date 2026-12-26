@@ -55,6 +55,8 @@ In **Setup**, choose **Capture rendered baseline** in a representative Game view
 
 Game view and the plugin window display the current procedural milestone, frame sample count, visual check, or input replay. Performance timing defaults to 600 frames and supports an optional warm-up. The run waits for configured readiness milestones and ends automatically after the checks. Use comparable frame sample counts and scene states when comparing performance scores.
 
+**Run Test** flags missing visual references, interaction requirements and short timing windows. You can still run a partial test. For Interaction, configure a binding and expected gameplay response in the Inspector and approve the route in **Setup**. An input delivery check alone cannot earn response credit. For Performance, use the 600-interval option for a longer measurement. **Report** flags shorter captures and links back to **Run Test** for a repeat. The warning does not change the score. A few late frames can dominate a short sample even when average FPS is high.
+
 **Report** opens on the capture you just finished or imported. Use **Capture source** to switch between Editor, Gameplay and Device results for the selected profile. Expand a score row to inspect the expected behaviour, observations and supporting evidence. In Gameplay, expand **Gameplay procedure trace** for individual outcomes or **Compare with previous gameplay capture** to review changes. A pending score means the evidence is incomplete. Emulator captures cannot verify physical device performance.
 
 For gameplay evidence in the Editor, open **Setup → Gameplay setup** to review outcome checks and configure an optional replay sequence. Use **Save gameplay setup** to keep changes. In **Run Test**, select **Gameplay** and set **Gameplay capture** to **Tester Led** to play the route yourself, or **Replay Sequence** to run configured steps in the Windows Editor. Both modes start with **Start gameplay capture**. In tester-led mode, use **Finish gameplay capture** when the route is complete.
@@ -131,7 +133,7 @@ XFAM detected the active pipeline, collected rendered frames and raster evidence
 
 ### Discovery-to-capture player integration
 
-The fixture generates checks from a persistent UnityEvent hand-off and a direct method mutation. It renames the bound scene objects, exercises both routes in a Development Player, and imports the resulting report in the Editor. Each configuration below captured three frames with zero near-uniform frames and recorded three passing procedure checks. The imported approved Procedural requirement scored 100/100.
+The fixture generates checks from a persistent UnityEvent hand-off and a direct method mutation. It renames the bound scene objects, exercises both routes in a Development Player, and imports the resulting report in the Editor. For Visual, it compares three new frames with a previously approved capture of the same fixture and pipeline. For Interaction, a virtual gamepad button press triggers movement in the scene and the observer measures the response. The fixture requires passing Visual, Interaction and Procedural verdicts and rejects near-uniform frames.
 
 | Player | Unity | Pipeline | Graphics API |
 | --- | --- | --- | --- |
@@ -139,7 +141,7 @@ The fixture generates checks from a persistent UnityEvent hand-off and a direct 
 | Android API 36 x86-64 emulator, IL2CPP Development Player | 2022.3.6f1 | Built-in | OpenGL ES 3 |
 | Android API 36 x86-64 emulator, IL2CPP Development Player | 6000.0.29f1 | URP 17.0.3 | OpenGL ES 3 |
 
-The Windows fixture presents the player window during capture. The Android emulator results verify the emulator workflow and remain diagnostic for physical-device scoring. Physical Android, Android HDRP, and other player targets or graphics APIs remain untested in this integration matrix. Input delivery and Visual Fidelity against an approved reference are outside this matrix. See the [integration fixture and runner](../../qa/fixtures~/discovery-capture/README.md).
+All five configurations captured three non-blank frames each and scored 100/100 for automated Visual, Interaction and Procedural Fidelity. Windows runs used a visible player and 600 timing intervals. Each scored 100/100 for Performance on the test machine. Android emulator runs used 30 intervals for integration checks and cannot establish physical-device Performance. The virtual gamepad test measures an engine-observed response. Physical input devices, touch, perceptual visual quality, physical Android, Android HDRP and other player targets or graphics APIs remain untested in this matrix. See the [integration fixture and runner](../../qa/fixtures~/discovery-capture/README.md).
 
 ### Recommend Render Scale
 
