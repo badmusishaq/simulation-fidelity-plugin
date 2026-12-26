@@ -1,5 +1,12 @@
 # Simulation Fidelity for Unity
 
+## Install v0.1.0
+
+1. Download [com.simulationfidelity.prototype-0.1.0.tgz](https://github.com/badmusishaq/simulation-fidelity-plugin/releases/download/v0.1.0/com.simulationfidelity.prototype-0.1.0.tgz) and keep it as a .tgz file.
+2. In your Unity 2022.3 or newer project, open **Window → Package Manager**.
+3. Click **+**, choose **Add package from tarball**, and select the downloaded file.
+4. Once **Simulation Fidelity 0.1.0** appears in Package Manager, open **Window → Simulation Fidelity**.
+
 ## XFAM-1.0 project policy
 
 Project Profile and target-player reports show **quality against approved requirements**, **verification coverage**, and **evidence confidence** separately. Only quality earns XFAM points. The total is the weighted sum of the four quality dimensions and stays pending until every positively weighted dimension has complete required evidence. Device totals also require the requested physical target.
@@ -90,7 +97,7 @@ The weight presets are starting points for the task, with editable values under 
 
 The bundled bench assembly scenario demonstrates visual, interaction, procedural, and performance checks. To measure your own scene, assign a saved scene to a profile, run **Generate profile in Edit Mode**, then review and configure the generated checks for your procedure.
 
-1. In a Unity 2022.3 or newer project, open **Window → Package Manager**, choose **Add package from disk**, and select this folder's `package.json`. Unity 6 labels the action **Install package from disk** in some versions.
+1. [Install v0.1.0](#install-v010). If you are working from a local checkout, use **Add package from disk** in Package Manager and select this folder's `package.json`. Unity 6 labels that action **Install package from disk** in some versions.
 2. Open **Window → Simulation Fidelity QA → Bench Assembly**. Leave **Report target** on **Active build target** or choose a target for the report. The picker leaves the project's build target and settings intact.
 3. Click **Run in Editor**. The package opens its bundled `Sample/BenchAssembly.unity` scene in Play Mode and runs the baseline and four variants. Keep Game view visible for screenshot capture. The suite returns to Edit Mode and opens the report.
 4. For each visual check, click **View screenshot** and mark **Cue visible** if both the arrow and notch are fully visible and distinguishable, or **Cue obscured** otherwise. Visual verdicts are saved to the report. Use **Load latest Editor report** to reopen it later. Unity stores reports and screenshots under `Library/SimulationFidelity`.

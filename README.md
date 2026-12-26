@@ -1,4 +1,21 @@
-# simulation-fidelity-plugin
+# Simulation Fidelity for Unity
+
+Simulation Fidelity is a Unity package for measuring visual, interaction, procedural, and performance fidelity. Generate a profile from a saved scene, review the suggested checks, and capture evidence in the Editor or a Development Player. The bundled Bench Assembly scene demonstrates the workflow.
+
+## Get started
+
+1. Download the [v0.1.0 Unity package tarball](https://github.com/badmusishaq/simulation-fidelity-plugin/releases/download/v0.1.0/com.simulationfidelity.prototype-0.1.0.tgz).
+2. In Unity 2022.3 or newer, open **Window → Package Manager → + → Add package from tarball** and select the downloaded file.
+3. Open **Window → Simulation Fidelity**, create a profile, and assign a saved scene. Use **Generate profile in Edit Mode** to discover checks, then review and configure them before running the profile.
+
+The [package guide](Packages/com.simulationfidelity.prototype/README.md) covers the bundled example, scoring, device capture, and verified render pipelines.
+
+## Project resources
+
+- [GitHub releases](https://github.com/badmusishaq/simulation-fidelity-plugin/releases) and [package changelog](Packages/com.simulationfidelity.prototype/CHANGELOG.md)
+- [Discovery-to-capture integration fixtures](qa/fixtures~/discovery-capture/README.md) for Windows Development Players and Android
+- [MIT license](Packages/com.simulationfidelity.prototype/LICENSE)
+
 ## Procedure bindings
 
 Saving procedure checks upgrades legacy paths that resolve uniquely and stores
