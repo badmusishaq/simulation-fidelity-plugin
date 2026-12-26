@@ -10,7 +10,10 @@ discovery and approves a configured check derived from the discovered hand-off.
 A run requires stable bindings on the generated checks, all three prepared
 checks, actual event and method evidence, three rendered frames from the
 requested pipeline, and a matching capture token and procedure snapshot. The
-imported approved procedure must earn full credit. The fixture drives gameplay
+imported approved procedure must earn full credit. The import also checks
+that the window switches from Run Test to Report, selects the Device source
+and clears the old history selection. This checks window state in batch
+mode. Inspect the rendered layout separately in the Editor. The fixture drives gameplay
 calls directly. The pipeline assertion checks frame count, dimensions and
 pipeline identity, and rejects any near-uniform frame. Input delivery and
 visual quality against an approved reference are outside its assertions.

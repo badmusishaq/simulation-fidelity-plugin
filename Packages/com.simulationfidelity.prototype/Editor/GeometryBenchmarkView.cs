@@ -26,6 +26,7 @@ namespace SimulationFidelity
                 CaptureGeometryBenchmark(target);
                 showGeometryReport = true;
                 OpenLiveReport();
+                showReportDiagnostics = true;
             });
         }
 

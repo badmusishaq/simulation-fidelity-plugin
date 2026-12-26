@@ -50,48 +50,58 @@ namespace SimulationFidelity
 
         private void DrawSceneResult(ScoredFidelityReport result, float[] weights, string title, Action<int> drawEvidence, string variant = null)
         {
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
-            if (!string.IsNullOrEmpty(variant))
-                EditorGUILayout.LabelField("QA variant", variant);
-            EditorGUILayout.LabelField($"Unity {result.unity} · {result.graphics}", EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField($"Report target {result.target}. Captured {FormatLocalReportTime(result.capturedUtc)} (local time).", EditorStyles.wordWrappedLabel);
             var checks = new[] { result.visual, result.interaction, result.procedural, result.performance };
             bool pending = !TryWeightedScore(result.visual, result.interaction, result.procedural, result.performance, weights, out float total)
                 || result.diagnosticOnly;
             bool failed = checks.Any(check => IsFailure(check?.status));
-            DrawObservation(failed ? "Checks · Needs attention" : pending ? "Checks · Evidence pending" : "Checks · All passed", failed);
-            if (result.UsesCurrentPolicy)
+            bool weighted = weights?.Length == checks.Length;
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                DrawReportText($"XFAM scoring policy {result.scoringPolicy}", false);
-                string quality = pending ? "Pending" : $"{total * 100:F2} / 100";
-                DrawReportText($"Quality against approved requirements · {quality}", false, heading: true);
-                int required = weights?.Count(weight => weight > 0) ?? 0;
-                int complete = weights?.Length == checks.Length
-                    ? checks.Where((check, index) => weights[index] > 0 && check?.HasScore == true).Count() : 0;
-                DrawReportText($"Verification coverage · {complete}/{required} weighted dimensions complete", false);
+                EditorGUILayout.LabelField(title, EditorStyles.boldLabel);
+                if (!string.IsNullOrEmpty(variant))
+                    EditorGUILayout.LabelField("QA variant", variant);
+                EditorGUILayout.LabelField($"{result.target}  ·  {FormatLocalReportTime(result.capturedUtc)} (local)", EditorStyles.wordWrappedMiniLabel);
+                string status = failed ? "Needs attention" : pending ? "Evidence pending" : "All checks passed";
+                string score = pending ? "Pending" : $"{total * 100:0.##} / 100";
+                EditorGUILayout.LabelField(status, $"XFAM   {score}", EditorStyles.boldLabel);
+                if (weighted)
+                {
+                    int required = weights.Count(weight => weight > 0);
+                    int complete = checks.Where((check, index) => weights[index] > 0 && check?.HasScore == true).Count();
+                    EditorGUILayout.LabelField($"{complete} of {required} weighted dimensions scored");
+                }
                 if (result.diagnosticOnly)
-                    DrawReportText("Evidence confidence · diagnostic capture for this target", false);
+                    EditorGUILayout.LabelField("Diagnostic capture only. Target performance is unverified.", EditorStyles.wordWrappedLabel);
+                if (!result.UsesCurrentPolicy)
+                    EditorGUILayout.LabelField("Legacy scoring policy", EditorStyles.miniLabel);
             }
-            else
-                EditorGUILayout.LabelField("XFAM score · legacy policy", pending ? "Pending" : $"{total * 100:F2} / 100");
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Scores and evidence", EditorStyles.boldLabel);
             for (int i = 0; i < checks.Length; i++)
             {
-                string name=i==0&&checks[i]?.visualCoverage!=null?"Visual · automated checks":Dimensions[i];
                 var check = checks[i] ?? new ScoredCheck("Capture the required evidence.");
-                bool hasWeights = weights?.Length == checks.Length;
-                string label = !hasWeights ? name : $"{name} ({weights[i]:P1} weight)";
-                if (check.HasScore)
-                {
-                    label += $" · {check.score * 100:F2}/100";
-                    if (hasWeights)
-                        label += $" · {weights[i] * check.score * 100:F2}/{weights[i] * 100:F2} points";
-                }
-                if (result.UsesCurrentPolicy && !check.HasScore) label += " · Pending";
                 int dimension = i;
-                if (result.UsesCurrentPolicy) DrawEvidenceSummary(check, Dimensions[i]);
-                DrawReportDetails(title, Dimensions[i], label, check, () => drawEvidence?.Invoke(dimension));
+                DrawReportDetails(title, Dimensions[i], DimensionLabel(Dimensions[i], check), check, () =>
+                {
+                    if (weighted)
+                    {
+                        string points = check.HasScore ? $"   ·   {weights[dimension] * check.score * 100:0.##} points" : "";
+                        EditorGUILayout.LabelField($"Weight {weights[dimension]:P1}{points}");
+                    }
+                    if (result.UsesCurrentPolicy) DrawEvidenceSummary(check, Dimensions[dimension]);
+                    drawEvidence?.Invoke(dimension);
+                });
             }
+            EditorGUILayout.LabelField("Visual scores cover automated checks only. Expand a row to see its evidence and limits.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField($"Unity {result.unity}  ·  {result.graphics}  ·  {result.scoringPolicy}", EditorStyles.wordWrappedMiniLabel);
+        }
+
+        private static string DimensionLabel(string dimension, ScoredCheck check)
+        {
+            string score = check.HasScore ? $"{check.score * 100:0.##} / 100" : "Pending";
+            string verdict = ObjectNames.NicifyVariableName(check.status ?? "");
+            return $"{dimension}    ·    {score}" + (string.IsNullOrEmpty(verdict) || verdict == score ? "" : $"    ·    {verdict}");
         }
 
         private void DrawEvidenceSummary(ScoredCheck check, string dimension)
@@ -110,13 +120,12 @@ namespace SimulationFidelity
 
         private void DrawReportDetails(string report, string dimension, string heading, CheckResult check, Action drawEvidence = null)
         {
-            DrawReportText($"{heading} — {ObjectNames.NicifyVariableName(check.status)}", IsFailure(check.status), heading: true);
-            bool visual=dimension.StartsWith("Visual",StringComparison.Ordinal);
-            if(visual)DrawReportText((check as ScoredCheck)?.visualCoverage!=null?VisualCoverageReport.ScopeNotice:
-                "Visual scope is limited to the checks recorded in this saved/legacy report; structured coverage was not recorded. Its number does not certify unassessed properties.",false);
-
+            using var row = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            bool visual = dimension.StartsWith("Visual", StringComparison.Ordinal);
+            if (!(check is ScoredCheck))
+                heading += $" — {ObjectNames.NicifyVariableName(check.status)}";
             var key = (report, dimension);
-            if (!DrawReportFoldout(expandedReportDetails.Contains(key), $"{dimension} report details", IsFailure(check.status)))
+            if (!DrawReportFoldout(expandedReportDetails.Contains(key), heading, IsFailure(check.status)))
             {
                 expandedReportDetails.Remove(key);
                 return;
@@ -125,7 +134,12 @@ namespace SimulationFidelity
             expandedReportDetails.Add(key);
             using (new EditorGUI.IndentLevelScope())
             {
-                if(visual)DrawVisualCoverage(report,(check as ScoredCheck)?.visualCoverage);
+                if (visual)
+                {
+                    var coverage = (check as ScoredCheck)?.visualCoverage;
+                    if (coverage != null) DrawReportText(VisualCoverageReport.ScopeNotice, false);
+                    DrawVisualCoverage(report, coverage);
+                }
                 EditorGUILayout.LabelField("Expected", EditorStyles.miniBoldLabel);
                 EditorGUILayout.LabelField(check.expected, EditorStyles.wordWrappedLabel);
                 EditorGUILayout.LabelField("Observed", EditorStyles.miniBoldLabel);

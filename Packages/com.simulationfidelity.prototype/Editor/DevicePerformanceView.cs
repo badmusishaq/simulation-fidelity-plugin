@@ -351,7 +351,10 @@ namespace SimulationFidelity
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, report.profileGuid + ".json"), data);
             if (profile == projectProfile)
+            {
+                testMode = TestMode.Device;
                 OpenLiveReport();
+            }
         }
 
         private ScoredFidelityReport EvaluateDevice(ProjectFidelityProfile profile, DevicePerformanceCapture.Report report)
@@ -453,23 +456,23 @@ namespace SimulationFidelity
                 }
             }
             if (string.IsNullOrEmpty(data))
+            {
+                EditorGUILayout.HelpBox("Choose Run Test → Device to build a player or import a report.", MessageType.Info);
                 return;
+            }
             var report = JsonUtility.FromJson<DevicePerformanceCapture.Report>(data);
             if (report == null)
                 return;
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField($"{report.intendedPlatform} player capture", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField($"{report.platform} · {report.device} · {report.cpu} · {report.gpu} · {report.graphicsApi}",
-                EditorStyles.wordWrappedLabel);
-            EditorGUILayout.LabelField($"{report.width} × {report.height} · {report.quality} · Unity {report.unity} · {FormatLocalReportTime(report.timestamp)} (local time)",
-                EditorStyles.wordWrappedLabel);
+            if (report.visualOutput != null)
+                EditorGUILayout.LabelField($"{report.visualOutput.pipeline}  ·  {report.visualOutput.frames} frames  ·  {report.width} × {report.height}", EditorStyles.wordWrappedMiniLabel);
             bool targetMatches = MatchesDevicePlatform(report.intendedPlatform, report.platform);
             var record = ReadOrArchiveDevice(projectProfile, report, data);
             var scores = record.savedScores;
             scores.diagnosticOnly |= report.emulatorDetected || !targetMatches;
             var weights = record.manifest.weights;
             var renderedGeometry = RenderedGeometry.Score(report.renderedGeometry, report.renderedTriangleBudget, report.renderedVertexBudget);
-            DrawSceneResult(scores, weights?.Select(weight => weight / 100).ToArray(), "Player XFAM results", dimension =>
+            DrawSceneResult(scores, weights?.Select(weight => weight / 100).ToArray(), $"{report.intendedPlatform} player · {report.device}", dimension =>
             {
                 if (dimension == 0)
                 {
@@ -477,7 +480,10 @@ namespace SimulationFidelity
                     DrawLightingInventory(report.visualOutput?.lighting, false);
                 }
                 if (dimension == 3)
+                {
+                    EditorGUILayout.LabelField($"{report.platform} · {report.cpu} · {report.gpu} · {report.graphicsApi} · {report.quality}", EditorStyles.wordWrappedLabel);
                     DrawPlayerPerformance(report, renderedGeometry);
+                }
                 if (dimension == 2 && report.gameplayProcedure != null)
                     DrawGameplayProcedureCapture(report.gameplayProcedure, readOnly: true);
             });

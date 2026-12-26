@@ -55,6 +55,8 @@ In **Setup**, choose **Capture rendered baseline** in a representative Game view
 
 Game view and the plugin window display the current procedural milestone, frame sample count, visual check, or input replay. Performance timing defaults to 600 frames and supports an optional warm-up. The run waits for configured readiness milestones and ends automatically after the checks. Use comparable frame sample counts and scene states when comparing performance scores.
 
+**Report** opens on the capture you just finished or imported. Use **Capture source** to switch between Editor, Gameplay and Device results for the selected profile. Expand a score row to inspect the expected behaviour, observations and supporting evidence. In Gameplay, expand **Gameplay procedure trace** for individual outcomes or **Compare with previous gameplay capture** to review changes. A pending score means the evidence is incomplete. Emulator captures cannot verify physical device performance.
+
 For gameplay evidence in the Editor, open **Setup → Gameplay setup** to review outcome checks and configure an optional replay sequence. Use **Save gameplay setup** to keep changes. In **Run Test**, select **Gameplay** and set **Gameplay capture** to **Tester Led** to play the route yourself, or **Replay Sequence** to run configured steps in the Windows Editor. Both modes start with **Start gameplay capture**. In tester-led mode, use **Finish gameplay capture** when the route is complete.
 
 ## Benchmark geometry in Edit Mode

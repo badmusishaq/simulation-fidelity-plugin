@@ -35,11 +35,16 @@ namespace SimulationFidelity
         private static readonly string[] Tabs = { "Setup", "Run Test", "Report" };
         [SerializeField] private ProjectTab projectTab;
         [SerializeField] private TestMode testMode;
-        private bool showHistory;
+        private bool showHistory, showReportDiagnostics, showPreviousCapture;
+        [SerializeField] private TestMode reportSource;
 
         private void OpenLiveReport()
         {
             projectTab = ProjectTab.Report;
+            reportSource = testMode;
+            showReportDiagnostics = false;
+            showPreviousCapture = false;
+            expandedReportDetails.Clear();
             selectedReportHistoryId = "";
             compareReportHistory = showHistory = false;
             projectLayoutScroll = Vector2.zero;
@@ -172,22 +177,60 @@ namespace SimulationFidelity
             else if (!string.IsNullOrEmpty(selectedReportHistoryId) || compareReportHistory)
                 EditorGUILayout.HelpBox("Viewing saved history or comparison. Expand Report history to return to the live report.", MessageType.Info);
             string storage = FidelityReportPersistence.Status(ProcedureProfileId);
-            DrawReportText(storage, storage.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || storage.Contains("could not be read"));
+            bool storageError = storage.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0 || storage.Contains("could not be read");
+            if (showHistory || storageError) DrawReportText(storage, storageError);
             var gameplay = ReadGameplayProcedureCapture();
             if (DrawSelectedReportHistory(run, gameplay)) return;
-            if (testMode == TestMode.Editor && run != null)
-                DrawEditorResult(run, gameplay);
-            if (testMode == TestMode.Device)
-                DrawDeviceReport();
-            if (!compareReportHistory) DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
-            DrawGameplayProcedureCapture(gameplay);
-            DrawLightingInventory(projectProfile.discoveredLighting, true);
-            DrawGeometryBenchmark();
-            DrawRenderScaleRecommendation();
-            if (testMode != TestMode.Device)
-                DrawDeviceReport();
-            if (testMode != TestMode.Editor && run != null)
-                DrawEditorResult(run, gameplay);
+
+            reportSource = (TestMode)EditorGUILayout.EnumPopup("Capture source", reportSource);
+            switch (reportSource)
+            {
+                case TestMode.Editor:
+                    if (run == null || run.generateBaseline)
+                        EditorGUILayout.HelpBox("No scored Editor run yet. Choose Run Test → Editor to measure this profile.", MessageType.Info);
+                    else
+                        DrawEditorResult(run, gameplay);
+                    break;
+                case TestMode.Gameplay:
+                    if (gameplay == null)
+                    {
+                        EditorGUILayout.HelpBox("Choose Run Test → Gameplay to record a procedure.", MessageType.Info);
+                        break;
+                    }
+                    using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                    {
+                        EditorGUILayout.LabelField("Gameplay capture", EditorStyles.boldLabel);
+                        EditorGUILayout.LabelField($"{gameplay.editorTarget}  ·  {FormatLocalReportTime(gameplay.capturedUtc)} (local)", EditorStyles.wordWrappedMiniLabel);
+                        var quality = gameplay.QualityFor(gameplay.UsesCurrentPolicy);
+                        if (quality != null)
+                            DrawReportText(DimensionLabel("Procedural", quality), IsFailure(quality.status), true);
+                        if (gameplay.testerInteractionObservations != null)
+                        {
+                            var interaction = gameplay.ScoreInteraction(gameplay.UsesCurrentPolicy);
+                            DrawReportText(DimensionLabel("Interaction", interaction), IsFailure(interaction.status), true);
+                        }
+                        var coverage = GameplayProcedureTrace.Coverage(gameplay);
+                        EditorGUILayout.LabelField($"{coverage.automated} automated  ·  {coverage.manual} manual  ·  {gameplay.outcomes.Count} outcomes");
+                        if (quality?.HasScore != true)
+                            EditorGUILayout.LabelField("Expand the trace to review missing evidence. Check approved requirements in Setup → Gameplay setup.", EditorStyles.wordWrappedLabel);
+                        if (!string.IsNullOrEmpty(gameplay.interruption))
+                            EditorGUILayout.HelpBox(gameplay.interruption, MessageType.Warning);
+                    }
+                    DrawGameplayProcedureCapture(gameplay);
+                    if (!compareReportHistory) DrawProcedureComparison(run, gameplay, ReadGameplayProcedureCapture(previous: true));
+                    break;
+                case TestMode.Device:
+                    DrawDeviceReport();
+                    break;
+            }
+            EditorGUILayout.Space();
+            showReportDiagnostics = EditorGUILayout.Foldout(showReportDiagnostics, "Scene and rendering diagnostics", true);
+            if (showReportDiagnostics)
+            {
+                DrawLightingInventory(projectProfile.discoveredLighting, true);
+                DrawGeometryBenchmark();
+                DrawRenderScaleRecommendation();
+            }
         }
 
         private void DrawEditorResult(ProjectTimingProbe.ProjectRun run, GameplayProcedureTrace.Capture gameplay)
@@ -946,7 +989,7 @@ namespace SimulationFidelity
                     SessionState.SetBool(GameplayProcedureTrace.ActiveKey, true);
                     SessionState.SetString(ProjectTimingProbe.ProgressKey, "Preparing gameplay capture");
                 });
-                showGameplayProcedure = true;
+                showGameplayProcedure = false;
                 selectedReportHistoryId = "";
                 projectLayoutScroll = Vector2.zero;
             });
@@ -969,7 +1012,8 @@ namespace SimulationFidelity
                 current.editorTarget != previous.editorTarget)
                 return;
 
-            EditorGUILayout.LabelField("Gameplay capture comparison", EditorStyles.boldLabel);
+            showPreviousCapture = EditorGUILayout.Foldout(showPreviousCapture, "Compare with previous gameplay capture", true);
+            if (!showPreviousCapture) return;
             using (new EditorGUILayout.HorizontalScope())
             {
                 DrawProcedureComparisonColumn("Previous capture", run, previous);
@@ -1448,15 +1492,19 @@ namespace SimulationFidelity
 
         private void CompleteProjectRun()
         {
-            if (SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false))
+            // The probe clears ActiveKey when it finishes. The launch request survives Play Mode.
+            string request = SessionState.GetString(ProjectTimingProbe.ProjectRunKey, "");
+            SessionState.EraseString(ProjectTimingProbe.ProjectRunKey);
+            SessionState.EraseString(ProjectTimingProbe.ProgressKey);
+            if (!string.IsNullOrEmpty(request) && JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(request).captureGameplayProcedure)
             {
+                testMode = TestMode.Gameplay;
+                showGameplayProcedure = false;
                 SessionState.EraseBool(GameplayProcedureTrace.ActiveKey);
                 SessionState.EraseBool(GameplayProcedureTrace.FinishKey);
                 OpenLiveReport();
                 return;
             }
-            SessionState.EraseString(ProjectTimingProbe.ProjectRunKey);
-            SessionState.EraseString(ProjectTimingProbe.ProgressKey);
             projectLayoutScroll = Vector2.zero;
             string data = SessionState.GetString(ProjectTimingProbe.ProjectResultKey, "");
             if (string.IsNullOrEmpty(data))
@@ -1464,6 +1512,7 @@ namespace SimulationFidelity
             var run = JsonUtility.FromJson<ProjectTimingProbe.ProjectRun>(data);
             if (!run.generateBaseline)
             {
+                testMode = TestMode.Editor;
                 OpenLiveReport();
                 return;
             }

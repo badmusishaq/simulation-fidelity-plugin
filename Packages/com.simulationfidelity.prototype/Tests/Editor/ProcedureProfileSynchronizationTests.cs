@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace SimulationFidelity.Tests
@@ -26,6 +27,33 @@ namespace SimulationFidelity.Tests
             UnityEngine.Object.DestroyImmediate(window);
             UnityEngine.Object.DestroyImmediate(first);
             UnityEngine.Object.DestroyImmediate(second);
+        }
+        [Test] public void FinishedGameplayOpensLiveGameplayEvenAfterProbeClearsActiveFlag()
+        {
+            string request = SessionState.GetString(ProjectTimingProbe.ProjectRunKey, "");
+            string progress = SessionState.GetString(ProjectTimingProbe.ProgressKey, "");
+            bool active = SessionState.GetBool(GameplayProcedureTrace.ActiveKey, false);
+            bool finish = SessionState.GetBool(GameplayProcedureTrace.FinishKey, false);
+            try
+            {
+                SessionState.SetString(ProjectTimingProbe.ProjectRunKey,
+                    JsonUtility.ToJson(new ProjectTimingProbe.ProjectRun { captureGameplayProcedure = true }));
+                SessionState.SetBool(GameplayProcedureTrace.ActiveKey, false);
+                SessionState.SetBool(GameplayProcedureTrace.FinishKey, true);
+                var history = typeof(FidelityWindow).GetField("selectedReportHistoryId", Fields);
+                history.SetValue(window, "previous");
+                typeof(FidelityWindow).GetMethod("CompleteProjectRun", Fields).Invoke(window, null);
+                Assert.That(typeof(FidelityWindow).GetField("projectTab", Fields).GetValue(window).ToString(), Is.EqualTo("Report"));
+                Assert.That(typeof(FidelityWindow).GetField("reportSource", Fields).GetValue(window).ToString(), Is.EqualTo("Gameplay"));
+                Assert.That(history.GetValue(window), Is.EqualTo(""));
+            }
+            finally
+            {
+                SessionState.SetString(ProjectTimingProbe.ProjectRunKey, request);
+                SessionState.SetString(ProjectTimingProbe.ProgressKey, progress);
+                SessionState.SetBool(GameplayProcedureTrace.ActiveKey, active);
+                SessionState.SetBool(GameplayProcedureTrace.FinishKey, finish);
+            }
         }
         [Test] public void SelectionLoadsSavedChecksWithoutSharingReferences()
         {

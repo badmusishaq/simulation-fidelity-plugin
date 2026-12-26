@@ -178,7 +178,16 @@ public static class DiscoveryCaptureMatrix
         var window = ScriptableObject.CreateInstance<FidelityWindow>();
         try
         {
+            typeof(FidelityWindow).GetField("projectProfile", Internal).SetValue(window, profile);
+            var tab = typeof(FidelityWindow).GetField("projectTab", Internal);
+            tab.SetValue(window, Enum.Parse(tab.FieldType, "RunTest"));
+            typeof(FidelityWindow).GetField("selectedReportHistoryId", Internal).SetValue(window, "older");
             Call(window, "StoreDeviceCapture", json, profile);
+            Require(tab.GetValue(window).ToString() == "Report" &&
+                typeof(FidelityWindow).GetField("reportSource", Internal).GetValue(window).ToString() == "Device" &&
+                typeof(FidelityWindow).GetField("testMode", Internal).GetValue(window).ToString() == "Device" &&
+                string.IsNullOrEmpty((string)typeof(FidelityWindow).GetField("selectedReportHistoryId", Internal).GetValue(window)),
+                "Import did not open the live Device report.");
             string saved = SessionState.GetString("SimulationFidelity.DevicePerformance/" + packet.profileGuid, "");
             Require(saved == json, "The importer did not persist the original completed report.");
             var imported = (ScoredFidelityReport)Call(window, "EvaluateDevice", profile,
