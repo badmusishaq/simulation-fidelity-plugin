@@ -1,0 +1,29 @@
+name: Unity package release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  draft-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate and pack the Unity package
+        run: bash .github/scripts/pack-unity-package.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/unity-release"
+
+      - name: Create draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_dir="$RUNNER_TEMP/unity-release"
+          gh release create "$GITHUB_REF_NAME" "$release_dir"/*.tgz \
+            --verify-tag --draft --title "$GITHUB_REF_NAME" \
+            --notes-file "$release_dir/release-notes.md"

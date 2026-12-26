@@ -4,6 +4,7 @@
   "displayName": "Simulation Fidelity",
   "description": "Editor-first fidelity checks and a bench assembly sample.",
   "unity": "2022.3",
+  "license": "MIT",
   "dependencies": {
     "com.unity.nuget.mono-cecil": "1.11.4",
     "com.unity.inputsystem": "1.7.0",
