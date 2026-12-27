@@ -43,6 +43,17 @@ namespace SimulationFidelity
                 profile.checklist ??= new ProjectReplayChecklist();
                 profile.checklist.Upgrade();
                 var known = new HashSet<string>(profile.previouslyGeneratedInteractions ?? Array.Empty<string>(), StringComparer.Ordinal);
+                foreach (var jump in generatedChecks.Where(c => c.impulseResponse))
+                {
+                    var delivery = profile.checklist.interactionChecks.FirstOrDefault(c => c != null && (c.expectation == ReplayExpectation.InputDelivery ||
+                        c.expectation == ReplayExpectation.Movement && c.measure == MovementAxis.VerticalUp) &&
+                        c.BindingIdentity == jump.BindingIdentity && known.Contains(c.BindingIdentity));
+                    if (delivery == null) continue;
+                    delivery.expectation = jump.expectation;
+                    delivery.measure = jump.measure;
+                    delivery.name = jump.name;
+                    delivery.impulseResponse = true;
+                }
                 var existing = new HashSet<string>(profile.checklist.interactionChecks.Where(check => check != null)
                     .Select(check => check.BindingIdentity), StringComparer.Ordinal);
                 var additions = generatedChecks.Where(check => known.Add(check.BindingIdentity) && existing.Add(check.BindingIdentity)).ToArray();

@@ -36,6 +36,46 @@ namespace SimulationFidelity
         }
         private static string Clean(string source)=>Regex.Replace(source,@"/\*[\s\S]*?\*/|//[^\r\n]*",m=>new string(' ',m.Length));
         private static string PathOf(Component c)=>AnimationUtility.CalculateTransformPath(c.transform,null);
+        private static IEnumerable<(string method, string input, string body)> DirectKeyBranches(string source)
+        {
+            foreach (Match method in Regex.Matches(source, @"\bvoid\s+(\w+)\s*\(\s*\)\s*\{"))
+            {
+                string body = Body(source, method.Index + method.Length);
+                if (body == null) continue;
+                foreach (var branch in Branches(body))
+                {
+                    var key = Regex.Match(branch.condition, @"^\s*Input\s*\.\s*GetKey(?:Down)?\s*\(\s*KeyCode\.(\w+)\s*\)\s*$");
+                    if (key.Success) yield return (method.Groups[1].Value, KeyCodeName(key.Groups[1].Value), branch.body);
+                }
+            }
+        }
+
+        private static bool WritesUpwardVelocity(MonoBehaviour owner, string source, string body)
+        {
+            var write = Regex.Match(body, @"\b(\w+)\.(velocity|linearVelocity)\s*=\s*new\s+Vector2\s*\(\s*\1\.\2\.x\s*,\s*(\w+)\s*\)");
+            if (!write.Success || !owner.TryGetComponent<Rigidbody2D>(out _)) return false;
+            string receiver = write.Groups[1].Value;
+            var fields = Fields(owner.GetType()).ToArray();
+            return fields.Any(f => f.Name == receiver && f.FieldType == typeof(Rigidbody2D)) &&
+                Regex.IsMatch(source, @"\b" + Regex.Escape(receiver) + @"\s*=\s*GetComponent\s*<\s*Rigidbody2D\s*>\s*\(") &&
+                fields.FirstOrDefault(f => f.Name == write.Groups[3].Value)?.GetValue(owner) is float impulse && impulse > 0;
+        }
+
+        private static InteractionEffect DirectSpawn(MonoBehaviour owner, Signal signal, string method, string body)
+        {
+            var spawn = Regex.Match(body, @"\b(\w+)\s*=\s*Instantiate\s*\(\s*(\w+)\s*,");
+            if (!spawn.Success) return null;
+            var prefab = Fields(owner.GetType()).FirstOrDefault(f => f.Name == spawn.Groups[2].Value)?.GetValue(owner) as GameObject;
+            var read = Regex.Match(body.Substring(spawn.Index + spawn.Length), @"\b" + Regex.Escape(spawn.Groups[1].Value) + @"\.GetComponent\s*<\s*(\w+)\s*>");
+            if (!prefab || !read.Success) return null;
+            var marker = prefab.GetComponents<MonoBehaviour>().FirstOrDefault(c => c && c.GetType().Name == read.Groups[1].Value);
+            if (!marker) return null;
+            var rule = Rule(signal, owner, InteractionEffectKind.DirectProjectileSpawn, "Spawn " + marker.GetType().Name);
+            rule.member = spawn.Groups[2].Value;
+            rule.expectedType = marker.GetType().FullName;
+            rule.method = owner.GetType().FullName + "::" + method;
+            return rule;
+        }
         private static IEnumerable<FieldInfo> Fields(Type type)
         {for(var t=type;t!=null && t!=typeof(MonoBehaviour);t=t.BaseType)foreach(var f in t.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly))yield return f;}
         internal InteractionEffect[] DiscoverInteractionEffects()
@@ -64,6 +104,12 @@ namespace SimulationFidelity
                         var signal=new Signal {provider=provider,member=member,binding=Delivery(PathOf(provider),member??"Direct input",input)};
                         if(read.Value.Contains("KeyUp")||read.Value.Contains("ButtonUp"))signal.binding.responsePhase=InteractionResponsePhase.Release;
                         var found=new List<InteractionEffect>();
+                        if (direct)
+                            foreach (var branch in DirectKeyBranches(source).Where(b => b.input == input))
+                            {
+                                var spawn = DirectSpawn(provider, signal, branch.method, branch.body);
+                                if (spawn != null) found.Add(spawn);
+                            }
                         var aliases=new List<string>();
                         var consumers=new List<string>();
                         foreach(var consumer in owners)

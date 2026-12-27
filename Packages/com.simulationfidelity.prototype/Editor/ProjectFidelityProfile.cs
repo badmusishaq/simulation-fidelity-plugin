@@ -171,11 +171,48 @@ namespace SimulationFidelity
         private int graphicCandidate;
         private int canvasCandidate;
 
+        private bool showInputs = true;
+        private bool showEffectSettings;
+        private bool unresolvedInputsOnly;
+        private string inputFilter = "";
+        private void DrawInputMappings(ProjectFidelityProfile profile)
+        {
+            showInputs = EditorGUILayout.Foldout(showInputs, "Discovered inputs and response checks", true);
+            if (!showInputs) return;
+            inputFilter = EditorGUILayout.TextField("Find key or target", inputFilter);
+            unresolvedInputsOnly = EditorGUILayout.ToggleLeft("Only inputs needing a response check", unresolvedInputsOnly);
+            var effects = profile.interactionEffects ?? System.Array.Empty<InteractionEffect>();
+            var checks = profile.checklist?.Interactions ?? System.Array.Empty<MovementReplay>();
+            var bindings = checks.Concat(effects.Where(e => e != null).Select(e => e.binding))
+                .Where(b => b != null).GroupBy(b => b.BindingIdentity);
+            foreach (var group in bindings)
+            {
+                var binding = group.First();
+                if ((binding.input + " " + binding.targetPath).IndexOf(inputFilter, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var linked = effects.Where(e => e?.binding?.BindingIdentity == group.Key).ToArray();
+                var routes = checks.Where(c => c != null && c.BindingIdentity == group.Key && c.expectation != ReplayExpectation.InputDelivery)
+                    .Select(c => c.GameplayRoute).Concat(linked.Where(e => e.kind != InteractionEffectKind.Unsupported ||
+                        e.representedByRoutes?.Length > 0).SelectMany(e => e.RequiredRoutes)).Distinct().ToArray();
+                bool unresolved = routes.Length == 0 || linked.Any(e => e.kind == InteractionEffectKind.Unsupported &&
+                    !(e.representedByRoutes?.Length > 0));
+                if (unresolvedInputsOnly && !unresolved) continue;
+                EditorGUILayout.LabelField($"{binding.input} · {binding.targetPath} · {binding.responsePhase}", EditorStyles.boldLabel);
+                if (routes.Length > 0) EditorGUILayout.LabelField(string.Join("\n", routes), EditorStyles.wordWrappedLabel);
+                foreach (var effect in linked.Where(e => e.kind == InteractionEffectKind.Unsupported))
+                    EditorGUILayout.LabelField(effect.reason, EditorStyles.wordWrappedMiniLabel);
+                if (unresolved)
+                    EditorGUILayout.HelpBox("Configure the expected response in Interaction Checks. If an existing check verifies this input, enter its exact route in the effect’s Represented By Routes, then review the requirements in Setup.", MessageType.Info);
+            }
+            showEffectSettings = EditorGUILayout.Foldout(showEffectSettings, "Edit effect definitions", true);
+            if (showEffectSettings)
+                EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interactionEffects)), true);
+        }
+
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.scene)));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interactionEffects)),new GUIContent("Discovered interaction effects and unresolved inputs"),true);
+            DrawInputMappings((ProjectFidelityProfile)target);
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.interactionDiscoveryDiagnostics)),new GUIContent("Discovery scope diagnostics (not scored)"),true);
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.checklist)),

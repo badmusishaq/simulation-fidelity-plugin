@@ -9,7 +9,7 @@ using UnityEngine.SceneManagement;
 
 namespace SimulationFidelity
 {
-    public enum InteractionEffectKind { Unsupported, Rotation, ReferenceType, Attachment, Detachment, SpawnOrActivation, EventOutcome, SpeedModifier, CollectionDispatch }
+    public enum InteractionEffectKind { Unsupported, Rotation, ReferenceType, Attachment, Detachment, SpawnOrActivation, EventOutcome, SpeedModifier, CollectionDispatch, DirectProjectileSpawn }
     [Serializable] public sealed class InteractionEffect
     {
         public MovementReplay binding;
@@ -180,7 +180,7 @@ namespace SimulationFidelity
         private static object EffectReceiver(Watch watch, Scene scene)
         {
             var rule = watch.rule;
-            if (rule.kind == InteractionEffectKind.CollectionDispatch) return watch.owner;
+            if (rule.kind == InteractionEffectKind.CollectionDispatch || rule.kind == InteractionEffectKind.DirectProjectileSpawn) return watch.owner;
             return string.IsNullOrEmpty(rule.receiverPath) ? Member(watch.owner, rule.member) :
                 ComponentAt(scene, rule.receiverPath, rule.method.Split(new[] { "::" }, StringSplitOptions.None)[0]);
         }
@@ -205,6 +205,7 @@ namespace SimulationFidelity
                     if(r.kind==InteractionEffectKind.CollectionDispatch)w.queuedBefore=Queued(w);
                     if(receiver is Component c)w.parent=c.transform.parent;
                     if(r.kind==InteractionEffectKind.SpawnOrActivation)w.activeBodies=Bodies();
+                    if(r.kind==InteractionEffectKind.DirectProjectileSpawn) w.activeBodies=ProjectileInstances(w);
                     w.before=r.kind==InteractionEffectKind.EventOutcome ? ReadOutcome(r.outcome) : w.before;
                     continue;
                 }
@@ -221,9 +222,19 @@ namespace SimulationFidelity
                     if(r.kind==InteractionEffectKind.Detachment)pass=w.parent!=null && item.transform.parent==null;
                 }
                 if(r.kind==InteractionEffectKind.SpawnOrActivation)pass=w.activeBodies!=null && Bodies().Except(w.activeBodies).Any();
+                if(r.kind==InteractionEffectKind.DirectProjectileSpawn)
+                    pass = w.activeBodies != null && ProjectileInstances(w).Except(w.activeBodies).Any();
                 if(r.kind==InteractionEffectKind.EventOutcome)pass=w.before is bool previous && previous!=r.outcome.expected && ReadOutcome(r.outcome) is bool current && current==r.outcome.expected;
                 if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+r.kind+" after "+method);w.armed=false;}
             }
+        }
+        private static HashSet<int> ProjectileInstances(Watch watch)
+        {
+            var prefab = Member(watch.owner, watch.rule.member) as GameObject;
+            var marker = prefab ? prefab.GetComponent(watch.rule.expectedType) : null;
+            if (!marker) return new HashSet<int>();
+            return new HashSet<int>(UnityEngine.Object.FindObjectsByType(marker.GetType(), FindObjectsSortMode.None)
+                .OfType<Component>().Where(c => c.gameObject.scene == watch.owner.gameObject.scene).Select(c => c.GetInstanceID()));
         }
         private static HashSet<object> Queued(Watch w)
         {

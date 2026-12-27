@@ -80,7 +80,9 @@ namespace SimulationFidelity
                     w.peak=Mathf.Max(w.peak,Mathf.Max(0,Change(w,w.origin,w.rotation)-w.baseline));
                     if(w.peak>=Mathf.Min(.005f,c.minimumDistance) && double.IsPositiveInfinity(w.latency))
                     {w.latency=Math.Max(.001,(now-w.started)*1000);w.responseEarliest=w.previousTime;w.responseLatest=now;}
-                    if(!down || now-w.started>=Mathf.Max(.05f,c.holdSeconds))
+                    bool complete = c.impulseResponse ? w.peak >= c.minimumDistance || now-w.started >= c.responseDeadlineMilliseconds/1000 :
+                        !down || now-w.started>=Mathf.Max(.05f,c.holdSeconds);
+                    if(complete)
                     {
                         bool responded=!double.IsPositiveInfinity(w.latency);
                         if(w.attribution!=null&&w.attribution.HasRequirements&&w.attribution.Verified)
@@ -174,11 +176,19 @@ namespace SimulationFidelity
         {
             supported=false; string path=ControlPath(replay);
             if(path==null)return false;
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Application.isPlaying && replay.backend == ReplayBackend.WindowsKeyboard &&
+                Enum.TryParse(replay.input, true, out KeyCode key) && key != KeyCode.None)
+            {
+                supported = true;
+                if (UnityEngine.Input.GetKey(key) || UnityEngine.Input.GetKeyDown(key)) return true;
+            }
+#endif
             try
             {
                 using(var controls=InputSystem.FindControls(path))
                 {
-                    supported=controls.Count>0;
+                    supported |= controls.Count>0;
                     foreach(var control in controls)
                     {
                         if(control is ButtonControl button && button.isPressed)return true;

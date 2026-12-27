@@ -35,6 +35,8 @@ namespace SimulationFidelity
         [Min(0.001f)] public float minimumDistance = 0.25f;
         [Min(1)] public float maximumResponseMilliseconds = 250;
         public InteractionResponsePhase responsePhase;
+        [Tooltip("For an impulse, observe motion after key release until the displacement threshold or response deadline.")]
+        public bool impulseResponse;
         [Tooltip("Discovered or editable state changes required in addition to motion. Missing evidence cannot receive response credit.")]
         public InteractionStateRequirement[] responseStates=Array.Empty<InteractionStateRequirement>();
         [Tooltip("Provisional reject deadline, in milliseconds. Must exceed the full-credit response budget.")]

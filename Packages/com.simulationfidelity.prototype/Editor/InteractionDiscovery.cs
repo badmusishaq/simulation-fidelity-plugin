@@ -501,6 +501,19 @@ namespace SimulationFidelity
 
         internal IEnumerable<MovementReplay> ForTarget(Transform target, string path)
         {
+            foreach (var owner in target.GetComponents<MonoBehaviour>().Where(c => c && c.isActiveAndEnabled))
+            {
+                var script = MonoScript.FromMonoBehaviour(owner);
+                if (!SupportedSource(script)) continue;
+                string source = Clean(script.text);
+                foreach (var branch in DirectKeyBranches(source))
+                    if (WritesUpwardVelocity(owner, source, branch.body))
+                    {
+                        var jump = Make(path, MovementAxis.VerticalUp, ReplayBackend.WindowsKeyboard, branch.input, true);
+                        jump.impulseResponse = true;
+                        yield return jump;
+                    }
+            }
             var local=new HashSet<MonoBehaviour>();FindLocalSources(target,local);
             bool continuous=local.Any(component=>
             {
