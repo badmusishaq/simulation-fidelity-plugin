@@ -783,6 +783,8 @@ namespace SimulationFidelity
             AddPerformanceEvidence(observations, "Editor frame timing", timing, timingWeight);
             AddPerformanceEvidence(observations, geometryLabel, geometry, weight);
             result.observations = observations.ToArray();
+            result.confirmedFailure = (timingWeight > 0 && timing?.status == "fail") ||
+                (weight > 0 && geometry?.status == "fail");
             if (geometry != null && geometry.HasScore && (timingWeight == 0 || timing.HasScore))
                 result.Record((timingWeight == 0 || timing.status != "fail") && geometry.status != "fail",
                     timing.score * timingWeight + geometry.score * weight, "Performance score uses the weighted results below.");
@@ -819,6 +821,7 @@ namespace SimulationFidelity
             if (run.generateBaseline || run.requiresPlayerCapture)
             {
                 check.status = "untested";
+                check.confirmedFailure = false;
                 check.observed = run.generateBaseline ? "Reference capture. Run the profile to score a separate observation." :
                     "Editor output is diagnostic for this target. Capture a player run to score target Visual Fidelity.";
             }

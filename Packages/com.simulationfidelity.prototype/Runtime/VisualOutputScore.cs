@@ -43,6 +43,7 @@ namespace SimulationFidelity
             if (approvedOnly)
             {
                 var required = check.visualCoverage.automated.Where(item => item.status != "not_applicable" && item.status != "not_enabled").ToArray();
+                check.confirmedFailure = required.Any(item => item.status == "fail");
                 check.verificationCoverage = $"{required.Count(item => item.status == "pass" || item.status == "fail")}/{required.Length} automated checks adjudicated";
                 check.evidenceConfidence = check.HasScore ? "Independent rendered samples against the approved reference" :
                     "Visual evidence incomplete for the approved reference";

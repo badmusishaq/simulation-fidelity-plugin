@@ -51,6 +51,8 @@ namespace SimulationFidelity
                 comparable &= valid && s.acceptance.Equals(scores[0].acceptance) &&
                     weights != null && weights.SequenceEqual(runs[0].measurementManifest?.weights?.Select(w => w / 100) ?? Enumerable.Empty<float>());
                 string points = valid ? $"XFAM {100 * totals[i]:F2} · Performance {100 * s.performance.score:F2}" : "Incomplete";
+                float? coverage = s.WeightedDimensionCoverage(weights);
+                if (coverage.HasValue) points += $" · Weighted coverage {coverage.Value:0.##}%";
                 points += " · Acceptance " + s.acceptance.Evaluate(s, valid ? totals[i] * 100 : (float?)null, out _);
                 string work = r.mainThreadSamples > 0 ? $"{r.mainThreadP95Ms:F2}" : "n/a";
                 string wait = r.presentWaitSamples > 0 ? $"{r.presentWaitP95Ms:F2}" : "n/a";
@@ -64,7 +66,7 @@ namespace SimulationFidelity
             if (comparable)
             {
                 var performance = scores.Select(s => s.performance.score).ToArray();
-                var failed = scores.Select(s => new[]{s.visual,s.interaction,s.procedural,s.performance}.Any(c => IsFailure(c?.status))).ToArray();
+                var failed = scores.Select(s => new[]{s.visual,s.interaction,s.procedural,s.performance}.Any(c => IsFailure(c?.status) || c?.confirmedFailure == true)).ToArray();
                 bool low = LowRepeatability(totals, performance, failed);
                 summary = $"Median XFAM {totals[selected]*100:F2} · Run {selected+1} of {runs.Length} · {(low ? "Low" : "High")} repeatability confidence\n" +
                     $"XFAM range {totals.Min()*100:F2}–{totals.Max()*100:F2} · spread {(totals.Max()-totals.Min())*100:F2} points\n" +

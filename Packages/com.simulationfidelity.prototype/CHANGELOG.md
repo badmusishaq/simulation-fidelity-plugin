@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show weighted dimension coverage and preserve confirmed mandatory failures when other evidence in the same dimension is missing. Incomplete scores remain pending.
+
 - Report application acceptance separately from weighted XFAM. Capture mandatory dimension verdicts, optional dimension floors and an overall floor with the profile used for each assessment.
 
 - Use the lower of frequency and normalized RMS severity credit for new timing windows. The report includes both credits, worst interval and longest late streak.

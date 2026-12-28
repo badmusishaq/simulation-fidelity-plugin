@@ -8,6 +8,12 @@ The report shows the weighted score and a separate application decision. A known
 
 Prepare a new player capture after changing the profile. Existing reports retain their captured settings. Older reports without a policy stay Unconfigured. Select weights and requirements before comparing runs, and compare only equivalent profiles.
 
+### Weighted dimension coverage
+
+The report calculates the share of weight supported by scored dimensions. Each complete pass or failure contributes its entire weight, even at zero credit. An incomplete dimension contributes nothing to coverage and withholds XFAM when its weight is positive. The evaluator never redistributes that weight. Within each dimension, requirement coverage still reports how many checks have a verdict.
+
+For example, if three of four procedural checks have verdicts and the fourth is untested, procedural coverage is 75%. With a 50% procedural weight and every other dimension complete, weighted dimension coverage is 50%. If a verified mandatory step failed, compliance fails even though the procedural score and XFAM remain pending. A score floor alone remains unresolved until its score exists. Older archived verdicts may lack the separate failure flag. Use a new capture to verify this behaviour.
+
 ## Install v0.1.0
 
 1. Download [com.simulationfidelity.prototype-0.1.0.tgz](https://github.com/badmusishaq/simulation-fidelity-plugin/releases/download/v0.1.0/com.simulationfidelity.prototype-0.1.0.tgz) and keep it as a .tgz file.

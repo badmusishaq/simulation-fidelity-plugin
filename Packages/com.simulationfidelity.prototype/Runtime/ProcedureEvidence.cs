@@ -134,6 +134,9 @@ namespace SimulationFidelity
                     (item.manual == null ? item.requirement.requirementEvidence : $"{item.manual.tester} · {item.manual.notes}"),
                     item.manual?.verdict ?? Verdict(item.requirement))).ToArray()
             };
+            result.confirmedFailure = assessments.Any(item =>
+                item.requirement.requirementVerdict == "fail" ||
+                (item.manual != null && item.manual.credit < 1));
             if (approved.Length > 0 && reviewed == approved.Length)
                 result.Record(credit == approved.Length, credit / approved.Length,
                     $"{credit:G}/{approved.Length} credit across approved gameplay requirements.");

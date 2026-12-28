@@ -53,7 +53,7 @@ namespace SimulationFidelity
             var checks = new[] { result.visual, result.interaction, result.procedural, result.performance };
             bool pending = !TryWeightedScore(result.visual, result.interaction, result.procedural, result.performance, weights, out float total)
                 || result.diagnosticOnly;
-            bool failed = checks.Any(check => IsFailure(check?.status));
+            bool failed = checks.Any(check => IsFailure(check?.status) || check?.confirmedFailure == true);
             bool weighted = weights?.Length == checks.Length;
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -67,7 +67,12 @@ namespace SimulationFidelity
                     status = failed ? "Run failed" : pending ? "Run pending" : "Run passed";
                 EditorGUILayout.LabelField(status, $"XFAM   {score}", EditorStyles.boldLabel);
                 string decision = result.acceptance.Evaluate(result, pending ? (float?)null : total * 100, out string reason);
-                EditorGUILayout.LabelField("Application acceptance", decision, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("Mandatory requirement compliance", decision, EditorStyles.boldLabel);
+                float? coverage = result.WeightedDimensionCoverage(weights);
+                EditorGUILayout.LabelField("Weighted dimension coverage",
+                    coverage.HasValue ? $"{coverage.Value:0.##}%" : "Unavailable");
+                if (pending && decision == "Pass")
+                    EditorGUILayout.LabelField("Selected requirements passed. Overall XFAM is still pending.", EditorStyles.wordWrappedLabel);
                 EditorGUILayout.LabelField(reason, EditorStyles.wordWrappedLabel);
                 if (!string.IsNullOrEmpty(result.benchmarkSummary))
                 {
@@ -124,8 +129,9 @@ namespace SimulationFidelity
 
         private static string DimensionLabel(string dimension, ScoredCheck check)
         {
-            string score = check.HasScore ? $"{check.score * 100:0.##} / 100" : "Pending";
-            string verdict = ObjectNames.NicifyVariableName(check.status ?? "");
+            string score = check.HasScore ? $"{check.score * 100:0.##} / 100" : "Score pending";
+            string verdict = !check.HasScore && check.confirmedFailure
+                ? "Requirement failed" : ObjectNames.NicifyVariableName(check.status ?? "");
             return $"{dimension}    ·    {score}" + (string.IsNullOrEmpty(verdict) || verdict == score ? "" : $"    ·    {verdict}");
         }
 

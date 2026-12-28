@@ -254,6 +254,7 @@ namespace SimulationFidelity
                 return (route,action,credit,verified:measured.Length>0,pass:measured.Length>0&&measured.All(r=>r.status=="pass"));
             }).ToArray();
             int unverified=routes.Count(r=>!r.verified);
+            result.confirmedFailure = routes.Any(r => r.verified && !r.pass);
             if (requireCompleteEvidence)
             {
                 result.verificationCoverage = $"{routes.Length - unverified}/{routes.Length} approved routes adjudicated";

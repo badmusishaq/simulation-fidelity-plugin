@@ -28,7 +28,13 @@ namespace SimulationFidelity
                 bool required = (selected & flag) != 0;
                 if (!required && floor == 0) return;
                 configured = true;
-                if (check?.HasScore != true) { missing.Add(flag + " evidence"); return; }
+                if (check?.HasScore != true)
+                {
+                    if (required && check?.confirmedFailure == true)
+                        failures.Add(flag + " requirement failed");
+                    missing.Add(flag + " evidence");
+                    return;
+                }
                 if (required && check.status == "fail") failures.Add(flag + " check failed");
                 if (!(check.score >= 0 && check.score <= 1)) missing.Add(flag + " invalid score");
                 else Floor(flag.ToString(), check.score * 100, floor);

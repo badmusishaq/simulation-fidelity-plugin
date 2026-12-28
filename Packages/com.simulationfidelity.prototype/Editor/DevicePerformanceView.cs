@@ -399,10 +399,14 @@ namespace SimulationFidelity
             if (!targetMatches)
             {
                 visual.status = "untested";
+                visual.confirmedFailure = false;
                 visual.observed = "Captured platform differs from the requested platform.";
                 visual.evidenceConfidence = "Diagnostic capture from a different platform";
             }
             var performance = new ScoredCheck("Frame pacing and rendered work fit the selected target budgets.");
+            performance.confirmedFailure = targetMatches && !report.emulatorDetected &&
+                ((report.geometryWeight < 1 && timing.available && !timing.passed) ||
+                 (report.geometryWeight > 0 && geometryReady && geometryStatus == "fail"));
             bool performanceFailed = (report.geometryWeight < 1 && !timing.passed) ||
                 (report.geometryWeight > 0 && geometryStatus == "fail");
             if (targetMatches && !report.emulatorDetected && geometryReady && (report.geometryWeight == 1 || timing.available))
