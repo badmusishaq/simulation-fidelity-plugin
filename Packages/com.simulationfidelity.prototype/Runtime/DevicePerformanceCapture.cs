@@ -26,6 +26,8 @@ namespace SimulationFidelity
             public float targetFps;
             public float timingToleranceMs;
             public int overPacingBudget;
+            public PacingPolicy pacing;
+            public double[] frameIntervalsMs;
             public double averageFps;
             public long renderedTriangleBudget, renderedVertexBudget;
             public RenderedGeometry renderedGeometry;
@@ -221,7 +223,7 @@ namespace SimulationFidelity
                 interval.Add(elapsed);
                 totalMs += elapsed;
                 if (elapsed > targetMs) missed++;
-                if (elapsed > targetMs + tolerance) overPacingBudget++;
+                if (elapsed > targetMs + Math.Min(tolerance, targetMs * .1)) overPacingBudget++;
                 if (FrameTimingManager.GetLatestTimings(1, timing) > 0 && timing[0].frameStartTimestamp != lastTiming)
                 {
                     lastTiming = timing[0].frameStartTimestamp;
@@ -252,6 +254,7 @@ namespace SimulationFidelity
                         ? "Borderless" : Screen.fullScreenMode.ToString()
                     : null,
                 timingToleranceMs = tolerance, overPacingBudget = overPacingBudget,
+                pacing = settings.pacing, frameIntervalsMs = interval.ToArray(),
                 systemMemoryMiB = SystemInfo.systemMemorySize, graphicsMemoryMiB = SystemInfo.graphicsMemorySize,
                 passingMissRate = settings.passingMissRate, zeroScoreMissRate = settings.zeroScoreMissRate,
                 geometryWeight = settings.geometryWeight, geometryScore = settings.geometryScore, geometryStatus = settings.geometryStatus,

@@ -89,7 +89,17 @@ namespace SimulationFidelity
         [Range(0, 5), Tooltip("Allowed timing jitter above the FPS period, capped at 10% of that period. The raw deadline misses are also shown.")]
         public float timingToleranceMs = .75f;
         [Range(0.01f, 100)] public float zeroScoreMissPercent = 20;
+        [Min(0)] public float passingRms = .05f;
+        [Min(0)] public float zeroRms = .50f;
+        [Min(0)] public float maximumIntervalMs;
+        [Min(0)] public int maximumStreak;
+        public PacingPolicy Pacing => new PacingPolicy
+        {
+            version = PacingPolicy.MaximumPenalty, passingRms = passingRms, zeroRms = zeroRms,
+            maximumIntervalMs = maximumIntervalMs, maximumStreak = maximumStreak
+        };
         [Range(0, 100)] public float geometryPerformanceWeight = 30;
+        public AcceptancePolicy acceptance;
         public Vector4 weights = new Vector4(25, 25, 25, 25);
         [SerializeField, HideInInspector] internal bool generated;
         [SerializeField, HideInInspector] internal string[] previouslyGeneratedInteractions;
@@ -230,6 +240,14 @@ namespace SimulationFidelity
                         new GUIContent("Geometry weight (%)"));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.maximumMissPercent)));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.zeroScoreMissPercent)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.timingToleranceMs)));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.passingRms)), new GUIContent("Passing RMS (frame budgets)"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.zeroRms)), new GUIContent("Zero-credit RMS"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.maximumIntervalMs)), new GUIContent("Maximum interval (ms)"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.maximumStreak)), new GUIContent("Maximum late streak"));
+                    EditorGUILayout.HelpBox("Timing uses the lower of frequency and RMS severity credit. RMS limits are provisional. Interval and streak limits affect the verdict only. Zero disables either limit.", MessageType.Info);
+                    if (!((ProjectFidelityProfile)target).Pacing.Valid)
+                        EditorGUILayout.HelpBox("Zero-credit RMS must exceed passing RMS. All limits must be finite and nonnegative.", MessageType.Error);
                     EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.frameSamples)));
                     var warmup = serializedObject.FindProperty(nameof(ProjectFidelityProfile.useWarmup));
                     EditorGUILayout.PropertyField(warmup);
@@ -323,6 +341,9 @@ namespace SimulationFidelity
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("XFAM weights (%)", EditorStyles.boldLabel);
             XfamWeightPresets.Draw(serializedObject);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(ProjectFidelityProfile.acceptance)),
+                new GUIContent("Application acceptance"), true);
+            EditorGUILayout.HelpBox("Choose mandatory check verdicts independently of weights. Minimums are in points (0 disables). All selected conditions must pass.", MessageType.Info);
             serializedObject.ApplyModifiedProperties();
             XfamWeightPresets.DrawTotalWarning(profile.weights);
         }

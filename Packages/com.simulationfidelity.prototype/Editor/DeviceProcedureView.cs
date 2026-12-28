@@ -22,6 +22,8 @@ namespace SimulationFidelity
             a.width == b.width && a.height == b.height && (a.presentationMode ?? "") == (b.presentationMode ?? "") &&
             a.displayRefreshHz == b.displayRefreshHz && a.hasVSyncSetting == b.hasVSyncSetting &&
             a.vSyncCount == b.vSyncCount && a.applicationTargetFps == b.applicationTargetFps &&
+            a.pacing.Equals(b.pacing) && a.timingToleranceMs == b.timingToleranceMs &&
+            a.passingMissRate == b.passingMissRate && a.zeroScoreMissRate == b.zeroScoreMissRate &&
             a.targetFps == b.targetFps && (a.quality ?? "") == (b.quality ?? "");
 
         internal static int MedianRun(float[] totals) =>
@@ -46,10 +48,15 @@ namespace SimulationFidelity
                 var weights = r.measurementManifest?.weights?.Select(w => w / 100).ToArray();
                 bool valid = TryWeightedScore(s.visual, s.interaction, s.procedural, s.performance, weights, out totals[i])
                     && !s.diagnosticOnly && s.performance.HasScore;
-                comparable &= valid;
+                comparable &= valid && s.acceptance.Equals(scores[0].acceptance) &&
+                    weights != null && weights.SequenceEqual(runs[0].measurementManifest?.weights?.Select(w => w / 100) ?? Enumerable.Empty<float>());
                 string points = valid ? $"XFAM {100 * totals[i]:F2} · Performance {100 * s.performance.score:F2}" : "Incomplete";
+                points += " · Acceptance " + s.acceptance.Evaluate(s, valid ? totals[i] * 100 : (float?)null, out _);
                 string work = r.mainThreadSamples > 0 ? $"{r.mainThreadP95Ms:F2}" : "n/a";
                 string wait = r.presentWaitSamples > 0 ? $"{r.presentWaitP95Ms:F2}" : "n/a";
+                var pacing = FramePacing.FromReport(r);
+                if (r.pacing.version != 0 && pacing.available)
+                    points += $" · RMS {pacing.rms:F4} · longest streak {pacing.longestStreak}";
                 details[i] = $"Run {i+1} · {points}\n{r.overPacingBudget}/{r.frames} late · CPU work {work} ms · present wait {wait} ms (p95)";
             }
             int selected = comparable ? MedianRun(totals) : runs.Length - 1;

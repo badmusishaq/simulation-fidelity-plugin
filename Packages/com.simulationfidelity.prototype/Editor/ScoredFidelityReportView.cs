@@ -66,6 +66,9 @@ namespace SimulationFidelity
                 if (!string.IsNullOrEmpty(result.benchmarkSummary))
                     status = failed ? "Run failed" : pending ? "Run pending" : "Run passed";
                 EditorGUILayout.LabelField(status, $"XFAM   {score}", EditorStyles.boldLabel);
+                string decision = result.acceptance.Evaluate(result, pending ? (float?)null : total * 100, out string reason);
+                EditorGUILayout.LabelField("Application acceptance", decision, EditorStyles.boldLabel);
+                EditorGUILayout.LabelField(reason, EditorStyles.wordWrappedLabel);
                 if (!string.IsNullOrEmpty(result.benchmarkSummary))
                 {
                     EditorGUILayout.LabelField(result.benchmarkSummary, EditorStyles.wordWrappedLabel);

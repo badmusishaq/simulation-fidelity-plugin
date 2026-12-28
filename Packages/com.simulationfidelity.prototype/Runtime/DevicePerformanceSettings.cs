@@ -9,6 +9,7 @@ namespace SimulationFidelity
         public string profileGuid, scenePath, intendedPlatform;
         public float targetFps;
         public float timingToleranceMs;
+        public PacingPolicy pacing;
         public int frameSamples;
         public float passingMissRate, zeroScoreMissRate, geometryWeight, geometryScore;
         public string geometryStatus;

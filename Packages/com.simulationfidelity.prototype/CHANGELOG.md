@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Report application acceptance separately from weighted XFAM. Capture mandatory dimension verdicts, optional dimension floors and an overall floor with the profile used for each assessment.
+
+- Use the lower of frequency and normalized RMS severity credit for new timing windows. The report includes both credits, worst interval and longest late streak.
+- Retain ordered intervals and timing thresholds. Old frequency-only device packets retain their scoring rule.
+- Add optional interval and streak limits for timing verdicts and require consistent timing settings across benchmark launches.
+
 ## [0.1.0]
 
 ### Added

@@ -28,6 +28,8 @@ namespace SimulationFidelity
             public string scene, scenePath, profileId, editorTarget, procedureDefinition, sceneDependencyHash;
             public float warmup, frameBudget, passingMissRate, zeroScoreMissRate;
             public float timingToleranceMs;
+            public PacingPolicy pacing;
+            public double[] frameIntervalsMs;
             public int frameSamples;
             public float geometryWeight;
             public ScoredCheck geometryPerformance;
@@ -623,7 +625,8 @@ namespace SimulationFidelity
                     renderedVertices.Add(UnityEditor.UnityStats.vertices);
                     if (count % 30 == 0 || count == run.frameSamples)
                         SetProgress($"Performance · sampling frame timing ({count}/{run.frameSamples})");
-                }, toleranceMs: run.timingToleranceMs);
+                }, toleranceMs: run.timingToleranceMs, policy: run.pacing,
+                retain: values => run.frameIntervalsMs = values);
             var rendered = RenderedGeometry.Score(RenderedGeometry.Summarize(renderedTriangles, renderedVertices),
                 run.renderedTriangleBudget, run.renderedVertexBudget, run.result.UsesCurrentPolicy);
             if (run.geometryWeight > 0)

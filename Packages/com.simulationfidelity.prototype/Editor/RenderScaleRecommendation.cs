@@ -78,7 +78,7 @@ namespace SimulationFidelity
             var weights = profile.weights;
             result.manifest = CreateManifest(result.scenePath, "Android", result.timestamp, reference,
                 new[]{weights.x, weights.y, weights.z, weights.w}, JsonUtility.ToJson(new DeviceScoringSettings
-                { matchedFrame = requireImage, rasterFloor = rasterFloor }));
+                { pacing = profile.Pacing, matchedFrame = requireImage, rasterFloor = rasterFloor }));
             Save();
             var capture = await Task.Run(() => tool.Deploy(serial, apk, identifier, token, true));
             int attempt = 0;
@@ -141,7 +141,8 @@ namespace SimulationFidelity
                     !((evaluated.observations ?? Array.Empty<ReportObservation>()).Any(row => row.status == "fail" &&
                         (row.text.StartsWith("Canvas viewport", StringComparison.Ordinal) ||
                          row.text.StartsWith("Matched output", StringComparison.Ordinal))));
-                bool timingPass = misses <= result.maximumMissPercent && report.averageFps >= result.targetFps * .99;
+                var pacing = FramePacing.FromReport(report);
+                bool timingPass = pacing.available && pacing.passed && report.averageFps >= result.targetFps * .99;
                 result.trials.Add(new RenderScaleTrial { percent = percent, actualScale = scale, visual = evaluated.score * 100,
                     evidenceJson = json, misses = misses, fps = report.averageFps, p95 = report.frameP95Ms, passes = visualPass && timingPass,
                     reason = visualPass ? timingPass ? "Pass" : "Frame-time requirement" : timingPass ? "Visual requirement" : "Visual and frame-time requirements" });
@@ -185,7 +186,7 @@ namespace SimulationFidelity
             EditorGUILayout.LabelField($"{run.scene} · {run.device} · {run.graphicsApi} · {run.quality}", EditorStyles.wordWrappedLabel);
             EditorGUILayout.LabelField("Run started (local time)", FormatLocalReportTime(run.timestamp));
             EditorGUILayout.LabelField($"Visual ≥ {run.minimumVisual:F0}/100 with required graphics and matched image checks passing. " +
-                $"FPS ≥ {run.targetFps * .99:F1}; tolerated deadline misses ≤ {run.maximumMissPercent:F1}%.",
+                $"FPS ≥ {run.targetFps * .99:F1}; tolerated deadline misses ≤ {run.maximumMissPercent:F1}%. Captured timing limits must pass.",
                 EditorStyles.wordWrappedLabel);
             DrawObservation(run.recommendation > 0
                 ? $"Highest tested scale passing twice: {run.recommendation / 100f:F2}"

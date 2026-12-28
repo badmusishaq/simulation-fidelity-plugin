@@ -72,6 +72,8 @@ namespace SimulationFidelity
         [Serializable]
         private sealed class DeviceScoringSettings
         {
+            public AcceptancePolicy acceptance;
+            public PacingPolicy pacing;
             public bool matchedFrame;
             public float rasterFloor;
             public string interactionApprovalJson;

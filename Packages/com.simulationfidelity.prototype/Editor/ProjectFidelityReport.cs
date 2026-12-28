@@ -1447,7 +1447,7 @@ namespace SimulationFidelity
                 (p.useWarmup && (!Finite(p.warmupSeconds) || p.warmupSeconds < 0)) ||
                 p.frameSamples < 30 || p.frameSamples > 3600 || !Finite(p.targetHz) || p.targetHz < 1 ||
                 !Finite(p.geometryPerformanceWeight) || p.geometryPerformanceWeight < 0 || p.geometryPerformanceWeight > 100 ||
-                !Finite(p.maximumMissPercent) || !Finite(p.zeroScoreMissPercent) ||
+                !p.Pacing.Valid || !Finite(p.maximumMissPercent) || !Finite(p.zeroScoreMissPercent) ||
                 p.maximumMissPercent < 0 || p.zeroScoreMissPercent > 100 || p.zeroScoreMissPercent <= p.maximumMissPercent ||
                 !Finite(p.timingToleranceMs) || p.timingToleranceMs < 0 || p.timingToleranceMs > 5 ||
                 references.Any(r => r == null || !Finite(r.referenceMinimum) || !Finite(r.referenceMaximum) ||
@@ -1477,7 +1477,7 @@ namespace SimulationFidelity
                 warmup = p.useWarmup ? p.warmupSeconds : 0,
                 frameSamples = p.frameSamples,
                 frameBudget = budget,
-                timingToleranceMs = p.timingToleranceMs,
+                timingToleranceMs = p.timingToleranceMs, pacing = p.Pacing,
                 passingMissRate = p.maximumMissPercent / 100,
                 zeroScoreMissRate = p.zeroScoreMissPercent / 100,
                 weights = weights.Select(w => w / 100).ToArray(),
@@ -1489,6 +1489,7 @@ namespace SimulationFidelity
                 visualReferences = references,
                 result = new ScoredFidelityReport
                 {
+                    acceptance = p.acceptance,
                     scoringPolicy = MeasurementManifest.CurrentScoringModel,
                     target = p.geometryBenchmark != null && p.geometryBenchmark.platform != GeometryPlatform.ActiveBuildTarget &&
                         p.geometryBenchmark.platform != GeometryPlatform.Custom
@@ -1497,7 +1498,7 @@ namespace SimulationFidelity
                     visual = new ScoredCheck("Configured Canvas graphics intersect the viewport and reference ranges pass."),
                     interaction = new ScoredCheck("Configured inputs produce the required movement within their response limits."),
                     procedural = new ScoredCheck("Configured gameplay steps complete in prerequisite order and produce verified outcomes."),
-                    performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% of intervals exceed the target period plus pacing tolerance.")
+                    performance = new ScoredCheck($"At most {p.maximumMissPercent:G}% late intervals and RMS overrun ≤ {p.passingRms:G} frame budgets.")
                 }
             };
             WithErrorHandling(() =>

@@ -71,7 +71,7 @@ namespace SimulationFidelity
                 settingsJson = run == null ? null : JsonUtility.ToJson(new ProjectTimingProbe.ProjectRun
                 {
                     frameBudget = run.frameBudget, frameSamples = run.frameSamples, warmup = run.warmup,
-                    timingToleranceMs = run.timingToleranceMs, passingMissRate = run.passingMissRate,
+                    pacing = run.pacing, timingToleranceMs = run.timingToleranceMs, passingMissRate = run.passingMissRate,
                     zeroScoreMissRate = run.zeroScoreMissRate, geometryWeight = run.geometryWeight,
                     renderedTriangleBudget = run.renderedTriangleBudget, renderedVertexBudget = run.renderedVertexBudget,
                     rasterFloor = run.rasterFloor, requireMatchedFrame = run.requireMatchedFrame, checklist = run.checklist,
