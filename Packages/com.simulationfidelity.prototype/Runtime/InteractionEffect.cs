@@ -39,7 +39,7 @@ namespace SimulationFidelity
             public bool pressed,armed,eligible,seen;
             public int attempts;
             public PlayerInputObservation result;
-            public HashSet<int> activeBodies;
+            public HashSet<Component> activeBodies;
             public Transform parent;
             public Quaternion previousRotation;
             public double previousTime;
@@ -228,13 +228,13 @@ namespace SimulationFidelity
                 if(pass) {Record(w,true,Math.Max(.001,(Time.realtimeSinceStartupAsDouble-w.start)*1000),"Verified "+r.kind+" after "+method);w.armed=false;}
             }
         }
-        private static HashSet<int> ProjectileInstances(Watch watch)
+        private static HashSet<Component> ProjectileInstances(Watch watch)
         {
             var prefab = Member(watch.owner, watch.rule.member) as GameObject;
             var marker = prefab ? prefab.GetComponent(watch.rule.expectedType) : null;
-            if (!marker) return new HashSet<int>();
-            return new HashSet<int>(UnityEngine.Object.FindObjectsByType(marker.GetType(), FindObjectsSortMode.None)
-                .OfType<Component>().Where(c => c.gameObject.scene == watch.owner.gameObject.scene).Select(c => c.GetInstanceID()));
+            if (!marker) return new HashSet<Component>();
+            return new HashSet<Component>(UnityEngine.Object.FindObjectsByType(marker.GetType(), FindObjectsSortMode.None)
+                .OfType<Component>().Where(c => c.gameObject.scene == watch.owner.gameObject.scene));
         }
         private static HashSet<object> Queued(Watch w)
         {
@@ -246,8 +246,8 @@ namespace SimulationFidelity
         }
         private static bool ExpectedType(object value,string expected)
         {for(var type=value?.GetType();type!=null;type=type.BaseType)if(type.FullName==expected)return true;return false;}
-        private static HashSet<int> Bodies()=>new HashSet<int>(UnityEngine.Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Select(b=>b.GetInstanceID())
-            .Concat(UnityEngine.Object.FindObjectsByType<Rigidbody2D>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Select(b=>b.GetInstanceID())));
+        private static HashSet<Component> Bodies()=>new HashSet<Component>(UnityEngine.Object.FindObjectsByType<Rigidbody>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Cast<Component>()
+            .Concat(UnityEngine.Object.FindObjectsByType<Rigidbody2D>(FindObjectsSortMode.None).Where(b=>b.gameObject.activeInHierarchy && Moving(b)).Cast<Component>()));
         private static bool Moving(Rigidbody body)
         {
 #if UNITY_6000_0_OR_NEWER

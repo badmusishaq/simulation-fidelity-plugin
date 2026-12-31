@@ -198,7 +198,7 @@ namespace SimulationFidelity
                 foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
                 {
                     Mesh mesh = renderer is SkinnedMeshRenderer skinned ? skinned.sharedMesh :
-                        renderer is MeshRenderer ? renderer.GetComponent<MeshFilter>()?.sharedMesh : null;
+                        renderer is MeshRenderer && renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
                     (long triangles, long vertices) counts;
                     if (mesh != null)
                     {
@@ -369,7 +369,7 @@ namespace SimulationFidelity
             foreach (var renderer in level.renderers.Distinct())
             {
                 Mesh mesh = renderer == null ? null : renderer is SkinnedMeshRenderer skinned
-                    ? skinned.sharedMesh : renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                    ? skinned.sharedMesh : renderer.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
                 if (mesh != null && counts.TryGetValue(mesh, out var count))
                     total += count.triangles;
             }

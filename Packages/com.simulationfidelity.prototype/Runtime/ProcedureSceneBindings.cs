@@ -21,7 +21,7 @@ namespace SimulationFidelity
 
         [SerializeField] internal List<Entry> entries = new();
 
-        private static readonly Dictionary<(int scene, string id), GameObject> spawned = new();
+        private static readonly Dictionary<(Scene scene, string id), GameObject> spawned = new();
         internal static event Action<Scene, string, GameObject, bool> RegistrationChanged;
         internal const string RuntimePrefix = "runtime:";
 
@@ -34,7 +34,7 @@ namespace SimulationFidelity
             if (instance == null || !instance.scene.IsValid() || !instance.scene.isLoaded)
                 throw new ArgumentException("The instance must belong to a loaded scene.", nameof(instance));
             var scene = instance.scene;
-            var slot = (scene.handle, RuntimePrefix + key);
+            var slot = (scene, RuntimePrefix + key);
             if (spawned.TryGetValue(slot, out var existing) && existing != null)
                 throw new InvalidOperationException($"A procedure instance is already registered for {key} in this scene.");
             var registration = new Registration(scene, slot, instance);
@@ -55,19 +55,19 @@ namespace SimulationFidelity
 
         private static void ForgetScene(Scene scene)
         {
-            var slots = new List<(int scene, string id)>(spawned.Keys);
+            var slots = new List<(Scene scene, string id)>(spawned.Keys);
             foreach (var slot in slots)
-                if (slot.scene == scene.handle) spawned.Remove(slot);
+                if (slot.scene == scene) spawned.Remove(slot);
         }
 
         private sealed class Registration : IDisposable
         {
             private readonly Scene scene;
-            private readonly (int scene, string id) slot;
+            private readonly (Scene scene, string id) slot;
             private readonly GameObject instance;
             private bool disposed;
 
-            internal Registration(Scene scene, (int, string) slot, GameObject instance)
+            internal Registration(Scene scene, (Scene, string) slot, GameObject instance)
             {
                 this.scene = scene;
                 this.slot = slot;
@@ -88,7 +88,7 @@ namespace SimulationFidelity
         {
             if (string.IsNullOrEmpty(id)) return VisualOutputCapture.FindUnique(scene, path);
             if (id.StartsWith(RuntimePrefix, StringComparison.Ordinal))
-                return spawned.TryGetValue((scene.handle, id), out var target) && target != null && target.scene == scene ? target : null;
+                return spawned.TryGetValue((scene, id), out var target) && target != null && target.scene == scene ? target : null;
 
             GameObject match = null;
             foreach (var root in scene.GetRootGameObjects())
@@ -121,7 +121,7 @@ namespace SimulationFidelity
         internal static IEnumerable<(string id, GameObject target)> Registered(Scene scene)
         {
             foreach (var entry in spawned)
-                if (entry.Key.scene == scene.handle && entry.Value != null && entry.Value.scene == scene)
+                if (entry.Key.scene == scene && entry.Value != null && entry.Value.scene == scene)
                     yield return (entry.Key.id, entry.Value);
         }
     }
